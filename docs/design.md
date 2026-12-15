@@ -70,10 +70,33 @@ backed up, and `memloft status` lists it with the reason. Once it has a remote, 
 ## Two layers of consolidation
 
 1. **A mechanical merge on every sync.** No model is involved. A note changed on only one machine takes that change.
-   A note both machines changed is flagged for the user, never overwritten.
+   A note both machines changed is flagged for the user, never overwritten. [How a sync
+   compares](#how-a-sync-compares) has the rules.
 2. **A semantic pass now and then,** run by Claude Code itself: it merges duplicate notes, fixes stale facts and
    settles contradictions. Its changes land as a pull request in the user's repo, and the user reviews them before
    they reach any machine.
+
+## How a sync compares
+
+Each note is compared three ways: this machine's copy, the memory repo's, and both as they were at the last sync, which
+the manifest records. If only one side changed, added or deleted a note, the other side gets the same change. The rest
+are conflicts, and a conflict loses nothing:
+
+- **Both sides changed it:** the repo's version keeps the name, and this machine's is kept next to it as
+  `<note>.conflict-<hash>.md`, on both sides. The hash comes from the contents, so every machine gives the same version
+  the same name. Every machine sees the conflict, and it is over when the second file is deleted.
+- **One side deleted it, the other changed it:** the changed version is kept. The machine that found it flags it in its
+  manifest until somebody changes or deletes the note again.
+
+Some rules are there only so that nothing is lost:
+
+- **The manifest is saved last,** after the push. If it were saved before a push that then fails, the next sync would
+  take this machine's new notes for notes deleted in the repo. A sync that stops at any point is finished by the next.
+- **A note that changes while a sync runs** is left as it is, and the next sync takes it.
+- **A memory folder with no notes and no `MEMORY.md`** was deleted or made again, not emptied note by note. Its notes
+  come back from the repo; they aren't deleted there.
+- **Some files are left out,** on both sides, and reported: links, names Windows can't have, and names that differ only
+  in upper and lower case or in how accents are stored, which would overwrite each other on Windows and macOS.
 
 ## `MEMORY.md` is rebuilt, never merged
 
@@ -115,7 +138,7 @@ memloft keeps its own files on each machine in `~/.memloft`. None of them are sy
 |---|---|
 | `config.toml` | the user's settings |
 | `repo/` | memloft's working copy of the memory repo |
-| `manifest.json` | what every synced file looked like at the last sync |
+| `manifest.json` | what every synced file looked like at the last sync, as a hash, and which memory repo that was with |
 
 Settings are read in three layers, and a later one wins: the defaults that ship in the package, `config.toml`, then
 environment variables (`MEMLOFT_<TABLE>_<KEY>`).

@@ -47,7 +47,7 @@ No option turns these off:
 - **A push to a public repo.** memloft checks before every push, and also refuses when it can't tell whether the repo
   is private.
 - **Overwriting a change that isn't synced yet,** on this machine or in the memory repo. A sync replaces a local file
-  only if it is unchanged since the last sync. When both sides changed, both versions are kept.
+  only if it is unchanged since the last sync, or once its version is saved under another name next to it.
 - **Merging a consolidation pull request.** Only the user merges it.
 - **Reading or sending anything from `~/.claude` that isn't on the [allowlist](design.md#an-allowlist).**
 - **Sending a [secret in a settings file](design.md#secrets-in-settings-files),** or printing one. Those values stay on
@@ -130,7 +130,7 @@ was at the last sync:
 |---|---|
 | one side changed, added or deleted it | the other side gets the same change |
 | both sides made the same change | nothing to do |
-| both sides changed it differently | a conflict: both versions are kept |
+| both sides changed it differently | a conflict: both versions are kept, this machine's as `<note>.conflict-<hash>.md` |
 | one side deleted it, the other changed it | a conflict: the changed version is kept |
 
 `settings.json` and `settings.local.json` merge key by key. A key both sides changed isn't a conflict: each machine
@@ -183,7 +183,7 @@ It works before `init` or `join` too. It then lists the projects it finds, and `
 | `projects` | each project on this machine: its `key` (the git remote's host, owner and name) and its `folders` under `~/.claude/projects` |
 | `skipped` | each folder there that isn't synced, and the `reason`: `checkout-gone` (its checkout was deleted or moved), `checkout-unknown` (nothing in it says which checkout it belongs to), `no-remote` (the checkout has no git remote; it syncs once it has one) or `worktree` (it uses the main checkout's memory) |
 | `waiting` | each file the next sync would move: the `change` (`added`, `changed` or `deleted`) and which side it comes `from` (`machine` or `repo`) |
-| `conflicts` | each file with two versions waiting for consolidation |
+| `conflicts` | each file with two versions waiting for consolidation, or kept though one side deleted it |
 | `own_values` | each settings `key` where this machine keeps its own value because both sides changed it; never the value, which could be private |
 | `held_back` | each settings `key` whose value stays on this machine because it is or could be a secret: `env` for the whole `env` block, or the list's key for an item in a list, such as `permissions.allow`; never the value |
 
