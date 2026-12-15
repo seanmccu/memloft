@@ -5,7 +5,10 @@
 3. environment variables: MEMLOFT_<TABLE>_<KEY>.
 """
 
+import json
 import os
+import re
+import socket
 import tomllib
 from collections.abc import Collection, Mapping
 from dataclasses import dataclass
@@ -15,6 +18,7 @@ from pathlib import Path
 from typing import Any
 
 from memloft.home import Home
+from memloft.remote import has_credentials
 
 PREFIX = "MEMLOFT_"
 
@@ -50,6 +54,7 @@ class Settings:
     all: tuple[Setting, ...]
     warnings: tuple[str, ...]
     repo_url: str | None
+    machine_name: str
     checkout_folders: tuple[Path, ...]
 
 
@@ -58,17 +63,26 @@ def env_name(key: str) -> str:
     return PREFIX + key.replace(".", "_").upper()
 
 
-def load(home: Home, environ: Mapping[str, str], config: Path | None = None) -> Settings:
+def load(
+    home: Home, environ: Mapping[str, str], config: Path | None = None, *, config_can_be_new: bool = False
+) -> Settings:
     """The settings, from the package's defaults, the settings file and environ.
 
     config names a settings file to read instead of the home folder's. It has to exist, so that a typo in its name
-    doesn't quietly leave every setting at its default."""
+    doesn't quietly leave every setting at its default, unless config_can_be_new: the command is about to write it."""
     defaults = tomllib.loads(resources.files("memloft").joinpath("defaults.toml").read_text(encoding="utf-8"))
     path = Path(os.path.abspath(config or home.config))
     table = _read(path)
-    if table is None and config is not None:
+    if table is None and config is not None and not config_can_be_new:
         raise SettingsError([f"{path} doesn't exist"])
-    return resolve(defaults, table or {}, environ, user=home.user, file=None if table is None else path)
+    return resolve(
+        defaults,
+        table or {},
+        environ,
+        user=home.user,
+        host=socket.gethostname(),
+        file=None if table is None else path,
+    )
 
 
 def resolve(
@@ -77,11 +91,12 @@ def resolve(
     environ: Mapping[str, str],
     *,
     user: Path,
+    host: str,
     file: Path | None = None,
     separator: str = os.pathsep,
 ) -> Settings:
-    """The three layers put together. table is what the settings file (file) holds; separator is what lists in
-    environment variables are split at."""
+    """The three layers put together. table is what the settings file (file) holds; host is this computer's host name;
+    separator is what lists in environment variables are split at."""
     known: dict[str, Value] = _flatten(defaults)
     in_file = _flatten(table, stop_at=known)
     in_environ = {key: text for key in known if (text := environ.get(env_name(key)))}
@@ -101,13 +116,20 @@ def resolve(
             source = Source.ENVIRONMENT
         found[key] = Setting(key, None if value == "" else value, source)
 
+    if found["machine.name"].value is None:
+        found["machine.name"] = Setting("machine.name", host, Source.DEFAULT)
+    url, name = found["repo.url"], found["machine.name"].value
+    if isinstance(url.value, str) and has_credentials(url.value):
+        where = env_name(url.key) if url.source is Source.ENVIRONMENT else f"{file}: {url.key}"
+        problems.append(f"{where} has a user name, password or token in it: take it out, and let git sign in itself")
+
     folders = found["checkouts.folders"]
     checkout_folders: list[Path] = []
     for text in folders.value or []:
         folder = _full_path(text, user)
         if folder is None:
-            name = env_name(folders.key) if folders.source is Source.ENVIRONMENT else f"{file}: {folders.key}"
-            problems.append(f"{name} has {text!r}, which isn't a full path: start it at the root or with ~/")
+            where = env_name(folders.key) if folders.source is Source.ENVIRONMENT else f"{file}: {folders.key}"
+            problems.append(f"{where} has {text!r}, which isn't a full path: start it at the root or with ~/")
         else:
             checkout_folders.append(folder)
     if problems:
@@ -120,14 +142,52 @@ def resolve(
         for name in sorted(environ)
         if name.startswith(PREFIX) and name not in names
     ]
-    url = found["repo.url"].value
     return Settings(
         file=file,
         all=tuple(found.values()),
         warnings=tuple(warnings),
-        repo_url=url if isinstance(url, str) else None,
+        repo_url=url.value if isinstance(url.value, str) else None,
+        machine_name=name if isinstance(name, str) else host,
         checkout_folders=tuple(checkout_folders),
     )
+
+
+def with_repo_url(path: Path, url: str) -> bytes:
+    """The settings file's contents with repo.url set to url, and everything else as the user wrote it. Writes nothing.
+
+    The file may not exist yet. If it names another memory repo, it isn't memloft's to change: that is an error."""
+    table = _read(path) or {}
+    data = path.read_bytes() if path.exists() else b""
+    current = _flatten(table).get("repo.url") or None
+    if current == url:
+        return data
+    by_hand = f"{path}: memloft can't add the memory repo's URL to this file. Set url under [repo] yourself"
+    if current is not None:
+        raise SettingsError([f"{path} names another memory repo, {current}: change repo.url there first"])
+    repo = table.get("repo", {})
+    if not isinstance(repo, dict) or "url" in repo:
+        raise SettingsError([by_hand])  # an empty url, say: a second one wouldn't be valid
+    newline = "\r\n" if b"\r\n" in data else "\n"
+    line = f"url = {json.dumps(url, ensure_ascii=False)}{newline}"
+    lines = data.decode("utf-8").splitlines(keepends=True)
+    if lines and not lines[-1].endswith("\n"):
+        lines[-1] += newline
+    header = next(
+        (i for i, text in enumerate(lines) if re.fullmatch(r"\s*\[\s*repo\s*\]\s*(#.*)?", text.strip())), None
+    )
+    if header is None:
+        lines += [*([newline] if lines else []), f"[repo]{newline}", line]
+    else:
+        lines.insert(header + 1, line)
+    new = "".join(lines)
+    # Read it back: the file can be written in ways this doesn't expect, and then it stays as it is
+    try:
+        result = tomllib.loads(new.removeprefix("\ufeff"))
+    except tomllib.TOMLDecodeError as e:
+        raise SettingsError([by_hand]) from e
+    if result != {**table, "repo": {**repo, "url": url}}:
+        raise SettingsError([by_hand])
+    return new.encode("utf-8")
 
 
 def _read(path: Path) -> dict[str, Any] | None:
