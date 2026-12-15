@@ -6,6 +6,8 @@ machine learned, so a correction you give Claude on one computer holds on the ot
 
 It's for people who use Claude Code on more than one computer, or in more than one clone of a project.
 
+The design is in [docs/design.md](docs/design.md).
+
 **Status:** being built, nothing to use yet. The command installs and prints its help; the work is tracked in this
 repo's issues.
 
@@ -45,6 +47,7 @@ Both run in the `pypi` environment, which only runs from `main` and `v*` tags.
 |---|---|
 | `src/memloft/` | the package; `cli.py` is the `memloft` command |
 | `tests/` | its tests (pytest) |
+| `docs/design.md` | the design |
 | `pyproject.toml`, `uv.lock` | the project, its tools, and their pinned versions |
 | `.python-version` | the Python version uv uses (patch releases are taken as they come) |
 | `AGENTS.md` | rules for coding agents working here |
