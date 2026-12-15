@@ -8,7 +8,7 @@ import re
 import string
 import unicodedata
 from collections.abc import Callable, Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import StrEnum
 from itertools import batched
 from urllib.parse import urlsplit
@@ -48,6 +48,7 @@ class Location:
 class Projects:
     found: dict[str, list[str]]  # each project's key, and its folders
     skipped: dict[str, Reason]  # every other folder
+    checkouts: dict[str, str] = field(default_factory=dict)  # for each folder in found, its checkout's path
 
 
 def find_projects(
@@ -56,6 +57,7 @@ def find_projects(
     """Sort folders into projects. folders holds each folder's name and the paths its transcripts record; look says
     what is at a path; ignore_case is for systems where paths differing only in case are the same."""
     results: dict[str, str | Reason] = {}
+    places: dict[str, Checkout] = {}
     unplaced: list[str] = []
     checkouts: list[Checkout] = []
     for folder, paths in folders.items():
@@ -67,11 +69,14 @@ def find_projects(
         results[folder] = _result(location)
         if location.checkout:
             checkouts.append(location.checkout)
+            places[folder] = location.checkout
     # A checkout used only through worktrees or subfolders has a memory folder with no transcripts in it. Its path is
     # known from theirs.
     for folder in unplaced:
         checkout = next((c for c in checkouts if is_folder_of(folder, c.path, ignore_case=ignore_case)), None)
         results[folder] = _result(Location(True, checkout)) if checkout else Reason.CHECKOUT_UNKNOWN
+        if checkout:
+            places[folder] = checkout
 
     projects = Projects({}, {})
     for folder, result in sorted(results.items()):
@@ -79,6 +84,7 @@ def find_projects(
             projects.skipped[folder] = result
         else:
             projects.found.setdefault(result, []).append(folder)
+            projects.checkouts[folder] = places[folder].path
     return projects
 
 
@@ -87,12 +93,15 @@ def add_checkouts(projects: Projects, checkouts: Iterable[Checkout], *, ignore_c
     one Claude Code hasn't opened yet, whose folder doesn't exist."""
     existing = [folder for folders in projects.found.values() for folder in folders] + list(projects.skipped)
     keys: dict[str, set[str | None]] = {}
+    paths: dict[str, str] = {}
     for checkout in checkouts:
         folder = _folder_for(checkout.path, existing, ignore_case=ignore_case)
         keys.setdefault(folder, set()).add(project_key(checkout.remote) if checkout.remote else None)
+        paths.setdefault(folder, checkout.path)
 
     found = {key: list(folders) for key, folders in projects.found.items()}
     skipped = dict(projects.skipped)
+    places = dict(projects.checkouts)
     for folder, its_keys in keys.items():
         if folder in existing and skipped.get(folder) is not Reason.CHECKOUT_UNKNOWN:
             continue  # its own transcripts say whose it is
@@ -101,7 +110,8 @@ def add_checkouts(projects: Projects, checkouts: Iterable[Checkout], *, ignore_c
         if key:
             skipped.pop(folder, None)
             found.setdefault(key, []).append(folder)
-    return Projects({key: sorted(folders) for key, folders in sorted(found.items())}, skipped)
+            places[folder] = paths[folder]
+    return Projects({key: sorted(folders) for key, folders in sorted(found.items())}, skipped, places)
 
 
 def _folder_for(path: str, existing: Iterable[str], *, ignore_case: bool) -> str:

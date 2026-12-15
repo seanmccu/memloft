@@ -127,7 +127,8 @@ def sync_files(
 def _started_over(claude: Path, manifest: Manifest) -> bool:
     """Whether every note that was ever synced is gone from ~/.claude. Then somebody deleted the folder, and Claude Code
     made it again: nobody chose to delete CLAUDE.md."""
-    synced = [pair.machine for pair, entries in manifest.folders.items() if entries and pair != HOME]
+    # The other folders in the manifest are checkouts, which say nothing about ~/.claude
+    synced = [p.machine for p, entries in manifest.folders.items() if entries and p.machine.startswith("projects/")]
     return bool(synced) and all(read(claude / place, place).new for place in synced)
 
 
