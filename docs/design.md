@@ -277,7 +277,8 @@ memloft keeps its own files on each machine in `~/.memloft`. None of them are sy
 | `repo/` | memloft's working copy of the memory repo |
 | `repo.new/` | the working copy while `init` or `join` sets it up; it becomes `repo/` as the last step, so a machine with `repo/` is set up |
 | `manifest.json` | what every synced file looked like at the last sync, as a hash for a note and as the synced values for a settings file, the machines each note named, when that was, and with which memory repo |
-| `lock` | held while memloft syncs; always empty |
+| `hooks.json` | what the hooks remember between events: when the last pull was, and which notes each open session still has to be told about |
+| `lock`, `hooks.lock` | empty files, held while memloft syncs and while it changes `hooks.json` |
 
 Settings are read in three layers, and a later one wins: the defaults that ship in the package, `config.toml`, then
 environment variables (`MEMLOFT_<TABLE>_<KEY>`).
@@ -294,7 +295,21 @@ from a turn that never reached its end are still on disk, and the next sync push
 
 **Pull when a session starts, resumes or has been compacted** (the `SessionStart` hook fires for all three), **and
 during a long session** when the user sends a message (the `UserPromptSubmit` hook) and the last pull was at least
-15 minutes ago. A setting changes the 15 minutes. An idle session doesn't pull.
+15 minutes ago. A setting changes the 15 minutes. An idle session doesn't pull. A pull that fails counts too, so being
+offline doesn't slow every message.
+
+**The check after a turn has to be quick.** Working out what waits to sync asks git about every checkout, which takes
+seconds. So memloft first compares the sizes and times of the synced files with how they were when nothing waited, which
+takes milliseconds, and looks further only if they differ.
+
+**Telling Claude what arrived.** `MEMORY.md` is loaded only [at a few points](#2-compaction), so the hook's answer names
+the notes that arrived since. One pull serves every session on the machine, and a push can bring notes in too, when
+nothing can be said: an answer to `Stop` would make Claude go on working. So memloft keeps a list of what arrived, and
+each session's place in it, and tells a session at its next message. It names the files and doesn't repeat what is in
+them. If the list is lost, a session finds the notes at its next compaction.
+
+**The hooks call `memloft` by name,** not by its full path: the line means the same in sh, Git Bash and PowerShell, and
+it keeps working when an update moves the program.
 
 ## How Claude Code behaves
 

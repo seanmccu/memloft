@@ -1,9 +1,10 @@
 """What the commands print, as text for people or JSON for scripts. Returns it; cli.py prints it."""
 
 import json
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from difflib import unified_diff
 from itertools import groupby
+from pathlib import Path
 
 from memloft.machine_sync import Change, File, Outlook, Report, State
 from memloft.projects import Projects, Reason
@@ -85,6 +86,30 @@ def diff_text(outlook: Outlook, projects: Projects) -> str:
             title = f"{edit.kind}: {_owner(edit.file)}  {edit.file.path}{which}"
             blocks.append("\n".join([title, *_lines(edit.before or b"", edit.after or b"")]))
     return _blocks(blocks)
+
+
+def hooks_text(file: Path, events: Mapping[str, bool]) -> str:
+    missing = [event for event, there in events.items() if not there]
+    if not missing:
+        return f"Automatic sync is on: memloft's hooks are in {file}."
+    if len(missing) == len(events):
+        return f"Automatic sync is off: memloft's hooks aren't in {file}. memloft hooks install adds them."
+    return (
+        f"Automatic sync is only partly on: {file} has no memloft hook for {' and '.join(missing)}. "
+        "memloft hooks install adds what is missing."
+    )
+
+
+def hooks_json(file: Path, events: Mapping[str, bool]) -> str:
+    """What memloft hooks status --json prints. Its fields are part of the interface (docs/cli.md)."""
+    return json.dumps(
+        {
+            "file": str(file),
+            "installed": all(events.values()),
+            "hooks": [{"event": event, "installed": there} for event, there in events.items()],
+        },
+        indent=2,
+    )
 
 
 def _lines(before: bytes, after: bytes) -> list[str]:
