@@ -6,8 +6,7 @@ from collections.abc import Mapping
 from pathlib import Path
 
 from memloft import files
-
-INDEX = "MEMORY.md"
+from memloft.notes import INDEX
 
 # An index line, as Claude Code or memloft writes it: "- [title](note.md)", and maybe more. A link out of the folder
 # isn't one.

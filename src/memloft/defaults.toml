@@ -5,6 +5,10 @@
 # The memory repo's URL
 url = ""
 
+[machine]
+# What this machine is called. Empty: the computer's host name
+name = ""
+
 [checkouts]
 # Folders to search for checkouts Claude Code hasn't opened on this machine yet
 folders = []

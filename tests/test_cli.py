@@ -1,12 +1,14 @@
 import json
 import os
+import re
+import socket
 import subprocess
 from importlib.metadata import version
 from pathlib import Path
 
 import pytest
 
-from memloft import __version__
+from memloft import __version__, cli
 from memloft.cli import REASONS, main
 from memloft.projects import Reason, folder_name, full_folder_name
 
@@ -17,6 +19,7 @@ def home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv("USERPROFILE", str(tmp_path))
     monkeypatch.delenv("MEMLOFT_REPO_URL", raising=False)
+    monkeypatch.delenv("MEMLOFT_MACHINE_NAME", raising=False)
     monkeypatch.delenv("MEMLOFT_CHECKOUTS_FOLDERS", raising=False)
     return tmp_path
 
@@ -65,11 +68,13 @@ def test_config_shows_each_value_and_where_it_came_from(
 ) -> None:
     path = write_config(home, '[checkouts]\nfolders = ["~/git", "~/work"]\n')
     monkeypatch.setenv("MEMLOFT_REPO_URL", "git@example.com:you/memories.git")
+    monkeypatch.setenv("MEMLOFT_MACHINE_NAME", "laptop-7")
     assert main(["config"]) == 0
     assert capsys.readouterr().out == (
         f"Settings file: {path}\n"
         "\n"
         "repo.url           git@example.com:you/memories.git  MEMLOFT_REPO_URL\n"
+        "machine.name       laptop-7                          MEMLOFT_MACHINE_NAME\n"
         "checkouts.folders  ~/git, ~/work                     file\n"
     )
 
@@ -78,7 +83,7 @@ def test_config_without_a_settings_file_says_where_it_looked(home: Path, capsys:
     assert main(["config"]) == 0
     out = capsys.readouterr().out
     assert f"Settings file: none ({home / '.memloft' / 'config.toml'} doesn't exist)" in out
-    assert "repo.url           (none)  default" in out
+    assert re.search(r"^repo.url +\(none\) +default$", out, re.MULTILINE)
 
 
 def test_config_json(home: Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -90,6 +95,7 @@ def test_config_json(home: Path, capsys: pytest.CaptureFixture[str]) -> None:
         "file": str(path),
         "settings": [
             {"key": "repo.url", "value": None, "source": "default"},
+            {"key": "machine.name", "value": socket.gethostname(), "source": "default"},
             {"key": "checkouts.folders", "value": ["~/café"], "source": "file"},
         ],
     }
@@ -177,3 +183,85 @@ def test_status_without_git_is_an_error(
 
 def test_every_reason_has_words() -> None:
     assert set(REASONS) == set(Reason)
+
+
+URL = "https://example.com/you/memories.git"
+
+
+@pytest.fixture
+def memory_repo(home: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """An empty memory repo on this disk, which git reaches at URL and memloft takes for a private one."""
+    bare = home / "remote.git"
+    subprocess.run(["git", "init", "--quiet", "--bare", str(bare)], check=True)
+    (home / "gitconfig").write_text(f'[url "{bare.as_posix()}"]\n\tinsteadOf = {URL}\n')
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(home / "gitconfig"))
+    monkeypatch.setattr(cli, "why_not_private", lambda url: None)
+    return bare
+
+
+def add_checkout(home: Path, name: str, notes: dict[str, str]) -> None:
+    """A checkout of github.com/you/app, and the folder Claude Code keeps for it."""
+    checkout = home / name
+    subprocess.run(["git", "init", "--quiet", str(checkout)], check=True)
+    subprocess.run(["git", "-C", str(checkout), "remote", "add", "origin", "git@github.com:you/app.git"], check=True)
+    folder = home / ".claude" / "projects" / folder_name(str(checkout))
+    (folder / "memory").mkdir(parents=True)
+    (folder / "session.jsonl").write_text(json.dumps({"cwd": str(checkout)}), encoding="utf-8")
+    for note, text in notes.items():
+        (folder / "memory" / note).write_text(text, encoding="utf-8")
+
+
+def test_init_sends_this_machines_notes_and_join_gets_them(
+    home: Path, memory_repo: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    add_checkout(home, "app", {"build.md": "how to build", "MEMORY.md": "index"})
+    assert main(["init", URL]) == 0
+    assert capsys.readouterr().out == f"Set up the memory repo {URL} with 1 notes from 1 projects.\n"
+
+    second = home / "second"
+    second.mkdir()
+    monkeypatch.setenv("HOME", str(second))
+    monkeypatch.setenv("USERPROFILE", str(second))
+    config = second / "new.toml"
+    assert main(["join", URL, "--config", str(config)]) == 0
+    assert config.read_text() == f'[repo]\nurl = "{URL}"\n'
+    memory = second / ".memloft/repo/claude-code/repos/github.com/you/app/memory"
+    assert [(note.name, note.read_text()) for note in memory.iterdir()] == [("build.md", "how to build")]
+
+
+def test_init_sends_notes_of_a_checkout_only_the_search_finds(
+    home: Path, memory_repo: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    add_checkout(home, "app", {"build.md": "how to build"})
+    for transcript in (home / ".claude" / "projects").glob("*/*.jsonl"):
+        transcript.unlink()  # as Claude Code does after 30 days
+    monkeypatch.setenv("MEMLOFT_CHECKOUTS_FOLDERS", str(home))
+    assert main(["init", URL]) == 0
+    assert "with 1 notes from 1 projects" in capsys.readouterr().out
+
+
+def test_init_exits_with_3_when_two_checkouts_notes_differ(
+    home: Path, memory_repo: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    add_checkout(home, "app", {"build.md": "one"})
+    add_checkout(home, "app2", {"build.md": "two"})
+    assert main(["init", URL]) == 3
+    assert "conflict: claude-code/repos/github.com/you/app/memory/build.md" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("command", ["init", "join"])
+def test_setting_up_with_a_public_repo_is_an_error(
+    home: Path, memory_repo: Path, command: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(cli, "why_not_private", lambda url: "it is public")
+    assert main([command, URL]) == 1
+    assert capsys.readouterr() == ("", "memloft: error: it is public\n")
+    assert not (home / ".memloft").exists()
+
+
+def test_init_refuses_a_url_the_environment_overrules(
+    home: Path, memory_repo: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("MEMLOFT_REPO_URL", "https://example.com/you/other.git")
+    assert main(["init", URL]) == 1
+    assert "another memory repo, https://example.com/you/other.git" in capsys.readouterr().err

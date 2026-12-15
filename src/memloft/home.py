@@ -25,6 +25,11 @@ class Home:
         return self.root / "repo"
 
     @property
+    def repo_draft(self) -> Path:
+        """The working copy while init or join is still setting it up."""
+        return self.root / "repo.new"
+
+    @property
     def manifest(self) -> Path:
         """What every synced file looked like at the last sync."""
         return self.root / "manifest.json"
