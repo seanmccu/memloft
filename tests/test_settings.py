@@ -1,3 +1,4 @@
+import socket
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
@@ -5,15 +6,15 @@ from typing import Any
 import pytest
 
 from memloft.home import Home
-from memloft.settings import Settings, SettingsError, Source, env_name, load, resolve
+from memloft.settings import Settings, SettingsError, Source, env_name, load, resolve, with_repo_url
 
 USER = Path.cwd().anchor + "home"  # a full path on every system
-DEFAULTS = {"repo": {"url": ""}, "checkouts": {"folders": []}}
+DEFAULTS = {"repo": {"url": ""}, "machine": {"name": ""}, "checkouts": {"folders": []}}
 FILE = Path("config.toml")
 
 
 def settled(table: Mapping[str, Any] | None = None, environ: Mapping[str, str] | None = None) -> Settings:
-    return resolve(DEFAULTS, table or {}, environ or {}, user=Path(USER), file=FILE, separator=";")
+    return resolve(DEFAULTS, table or {}, environ or {}, user=Path(USER), host="pc", file=FILE, separator=";")
 
 
 def sources(settings: Settings) -> dict[str, Source]:
@@ -24,13 +25,32 @@ def test_without_a_file_or_variables_the_defaults_apply() -> None:
     settings = settled()
     assert settings.repo_url is None
     assert settings.checkout_folders == ()
-    assert sources(settings) == {"repo.url": Source.DEFAULT, "checkouts.folders": Source.DEFAULT}
+    assert set(sources(settings).values()) == {Source.DEFAULT}
+
+
+def test_the_machine_is_called_by_its_host_name_unless_set() -> None:
+    assert (settled().machine_name, settled().all[1].value) == ("pc", "pc")
+    assert settled({"machine": {"name": "laptop-7"}}).machine_name == "laptop-7"
+
+
+def test_a_secret_in_the_repos_url_is_an_error_that_doesnt_show_it() -> None:
+    for table, environ in (
+        ({"repo": {"url": "https://secret@example.com/m"}}, {}),
+        ({}, {"MEMLOFT_REPO_URL": "https://you:secret@example.com/m"}),
+    ):
+        with pytest.raises(SettingsError, match="password or token") as error:
+            settled(table, environ)
+        assert "secret" not in str(error.value)
 
 
 def test_the_file_wins_over_the_defaults_one_key_at_a_time() -> None:
     settings = settled({"repo": {"url": "file"}})
     assert settings.repo_url == "file"
-    assert sources(settings) == {"repo.url": Source.FILE, "checkouts.folders": Source.DEFAULT}
+    assert sources(settings) == {
+        "repo.url": Source.FILE,
+        "machine.name": Source.DEFAULT,
+        "checkouts.folders": Source.DEFAULT,
+    }
 
 
 def test_a_variable_wins_over_the_file() -> None:
@@ -54,7 +74,7 @@ def test_folders_can_start_with_a_tilde_and_are_shown_as_written() -> None:
     elsewhere = str(Path(USER, "elsewhere"))
     settings = settled({"checkouts": {"folders": ["~", "~/git", elsewhere]}})
     assert settings.checkout_folders == (Path(USER), Path(USER, "git"), Path(elsewhere))
-    assert settings.all[1].value == ["~", "~/git", elsewhere]
+    assert settings.all[2].value == ["~", "~/git", elsewhere]
 
 
 @pytest.mark.parametrize("folder", ["git", "./git", "~someone/git", ""])
@@ -118,7 +138,11 @@ def test_load_reads_the_home_folders_config(tmp_path: Path) -> None:
 def test_load_without_a_config_gives_the_packages_defaults_and_creates_nothing(tmp_path: Path) -> None:
     settings = load(Home(tmp_path), {})
     assert settings.file is None
-    assert {s.key: s.value for s in settings.all} == {"repo.url": None, "checkouts.folders": []}
+    assert {s.key: s.value for s in settings.all} == {
+        "repo.url": None,
+        "machine.name": socket.gethostname(),
+        "checkouts.folders": [],
+    }
     assert list(tmp_path.iterdir()) == []
 
 
@@ -134,6 +158,45 @@ def test_load_reads_a_named_file_instead(tmp_path: Path) -> None:
 def test_a_named_file_has_to_exist(tmp_path: Path) -> None:
     with pytest.raises(SettingsError, match="typo.toml doesn't exist"):
         load(Home(tmp_path), {}, tmp_path / "typo.toml")
+
+
+def test_a_command_that_writes_the_file_can_name_a_new_one(tmp_path: Path) -> None:
+    assert load(Home(tmp_path), {}, tmp_path / "new.toml", config_can_be_new=True).file is None
+
+
+@pytest.mark.parametrize(
+    ("before", "after"),
+    [
+        (None, '[repo]\nurl = "URL"\n'),
+        ("# mine\n[checkouts]\nfolders = []", '# mine\n[checkouts]\nfolders = []\n\n[repo]\nurl = "URL"\n'),
+        ("[repo]  # mine\n\n[machine]\n", '[repo]  # mine\nurl = "URL"\n\n[machine]\n'),
+        ("\ufeff[machine]\r\n", '\ufeff[machine]\r\n\r\n[repo]\r\nurl = "URL"\r\n'),
+        ('repo.url = "URL"', 'repo.url = "URL"'),
+    ],
+)
+def test_the_repos_url_is_added_and_the_rest_of_the_file_kept(tmp_path: Path, before: str | None, after: str) -> None:
+    path = tmp_path / "config.toml"
+    if before is not None:
+        path.write_bytes(before.encode())
+    assert with_repo_url(path, "URL") == after.encode()
+    assert path.exists() == (before is not None)  # it is the caller's to write
+
+
+@pytest.mark.parametrize(
+    "text", ["repo = {}", "repo = 1", "[repo]\nurl = ''", 'x = """\n[repo]\n"""', "[[repo]]", "repo.other = 1"]
+)
+def test_a_file_the_url_cant_be_added_to_is_an_error(tmp_path: Path, text: str) -> None:
+    path = tmp_path / "config.toml"
+    path.write_text(text, encoding="utf-8")
+    with pytest.raises(SettingsError, match=r"Set url under \[repo\] yourself"):
+        with_repo_url(path, "URL")
+
+
+def test_a_file_that_names_another_repo_is_an_error(tmp_path: Path) -> None:
+    path = tmp_path / "config.toml"
+    path.write_text('[repo]\nurl = "other"\n', encoding="utf-8")
+    with pytest.raises(SettingsError, match="names another memory repo, other"):
+        with_repo_url(path, "URL")
 
 
 def test_a_byte_order_mark_is_skipped(tmp_path: Path) -> None:

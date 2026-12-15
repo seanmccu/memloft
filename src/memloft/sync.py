@@ -7,33 +7,20 @@ then commits and pushes, then saves the manifest.
 Stopping at any point loses nothing. Until the manifest is saved, the next sync compares with the same last sync
 again and finishes the work."""
 
-import os
-import re
-import unicodedata
-from collections import Counter
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
 
 from memloft import files
-from memloft.allowlist import INDEX, allowed
 from memloft.manifest import Entries, Entry, Manifest, Pair
-from memloft.notes import conflict_name, digest, original_name
+from memloft.notes import LOOK_ALIKE, Snapshot, look_alikes, memory_place, read, repo_folder
+from memloft.versions import conflict_name, digest, original_name
 
 
 class Side(StrEnum):
     MACHINE = "machine"
     REPO = "repo"
-
-
-@dataclass(frozen=True)
-class Snapshot:
-    """The notes in one folder, as they were when it was read."""
-
-    notes: Mapping[str, bytes]
-    left_out: Mapping[str, str] = field(default_factory=dict)  # names memloft won't sync, and why
-    new: bool = False  # no notes and no index: nobody has used this folder yet
 
 
 @dataclass(frozen=True)
@@ -69,10 +56,11 @@ class Result:
 
 
 def sync_project(
-    claude: Path, repo: Path, project: str, folders: Sequence[str], manifest: Manifest
+    claude_projects: Path, repo: Path, project: str, folders: Sequence[str], manifest: Manifest
 ) -> tuple[Manifest, Result]:
-    """Sync one project's notes. claude is ~/.claude, repo is the working copy of the memory repo, project is the
-    project's key, and folders are the project's folders in ~/.claude/projects: one per checkout on this machine.
+    """Sync one project's notes. claude_projects is ~/.claude/projects, repo is the working copy of the memory repo,
+    project is the project's key, and folders are the project's folders in claude_projects: one per checkout on this
+    machine.
 
     Returns the manifest to save once the push went through."""
     writes: list[Write] = []
@@ -81,8 +69,8 @@ def sync_project(
     busy: set[str] = set()
     # What a later checkout adds to the repo has to reach the earlier ones too
     for folder in [*folders, *folders[:-1]]:
-        pair = Pair(f"projects/{folder}/memory", f"claude-code/repos/{project}/memory")
-        places = {Side.MACHINE: claude / pair.machine, Side.REPO: repo / pair.repo}
+        pair = Pair(memory_place(folder), repo_folder(project))
+        places = {Side.MACHINE: claude_projects / folder / "memory", Side.REPO: repo / pair.repo}
         machine, stored = (read(places[side], pair.machine) for side in (Side.MACHINE, Side.REPO))
         last = manifest.entries(pair)
         todo = plan(machine, stored, last)
@@ -95,30 +83,6 @@ def sync_project(
     return manifest, Result(tuple(writes), tuple(sorted(conflicts)), left_out, tuple(sorted(busy)))
 
 
-def read(folder: Path, place: str) -> Snapshot:
-    """The notes in a folder. place is where they belong in ~/.claude: only files the allowlist has there are opened.
-
-    A note that can't be read is an error, since leaving it out would look like a deletion."""
-    try:
-        with os.scandir(folder) as found:
-            entries = sorted(found, key=lambda entry: entry.name)
-    except FileNotFoundError:
-        return Snapshot({}, new=True)
-    notes: dict[str, bytes] = {}
-    left_out: dict[str, str] = {}
-    for entry in entries:
-        if not allowed(f"{place}/{entry.name}"):
-            continue
-        if not entry.is_file(follow_symlinks=False):
-            left_out[entry.name] = "not a regular file"  # a link could lead to a file that isn't on the allowlist
-        elif not _portable(entry.name):
-            left_out[entry.name] = "Windows doesn't allow this name"
-        else:
-            notes[entry.name] = Path(entry.path).read_bytes()
-    new = not notes and not left_out and all(entry.name != INDEX for entry in entries)
-    return Snapshot(notes, left_out, new)
-
-
 def plan(machine: Snapshot, repo: Snapshot, last: Entries) -> Plan:
     """What a sync has to do, given both sides now and what the manifest says about the last sync."""
     if machine.new:
@@ -127,12 +91,9 @@ def plan(machine: Snapshot, repo: Snapshot, last: Entries) -> Plan:
     left_out = {**repo.left_out, **machine.left_out}
     names = sorted((machine.notes.keys() | repo.notes.keys() | last.keys()) - left_out.keys())
     steps = {name: _step(name, machine, repo, last, left_out) for name in names}
-    # Two names only some systems tell apart would overwrite each other on the rest
-    same = Counter(_folded(name) for name in {name for step in steps.values() for name in step.entries})
-    for name in names:
-        if same[_folded(name)] > 1:
-            left_out[name] = "another note's name differs only in upper and lower case or in how accents are stored"
-            del steps[name]
+    for name in look_alikes({name for step in steps.values() for name in step.entries}):
+        left_out[name] = LOOK_ALIKE
+        steps.pop(name, None)
     return Plan(steps, left_out)
 
 
@@ -220,13 +181,3 @@ def _carry_out(write: Write, folder: Path) -> bool:
     else:
         files.replace(path, write.after)
     return True
-
-
-def _folded(name: str) -> str:
-    return unicodedata.normalize("NFC", unicodedata.normalize("NFC", name).casefold())
-
-
-def _portable(name: str) -> bool:
-    """Whether every system can have a file of this name. git on Windows can't check out a repo that holds another."""
-    device = re.fullmatch(r"(con|prn|aux|nul|com[1-9]|lpt[1-9])", name.split(".")[0].rstrip(), re.IGNORECASE)
-    return device is None and re.search(r'[<>:"|?*\\\x00-\x1f]', name) is None

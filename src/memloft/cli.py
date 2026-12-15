@@ -7,15 +7,27 @@ import os
 import sys
 from pathlib import Path
 
-from memloft import __version__
+from memloft import __version__, setup, transcripts
+from memloft.git import GitError, look
 from memloft.home import Home
+from memloft.notes import Notes, gather
+from memloft.projects import Projects, Reason, find_projects
+from memloft.remote import why_not_private
 from memloft.settings import Setting, Settings, SettingsError, Source, env_name, load
 
 DESCRIPTION = (
     "Back up the memories Claude Code keeps, sync them across your machines through a private git repo of your own, "
-    "and consolidate what each machine learned. So far it only reads its settings: the other commands come in later "
-    "releases."
+    "and consolidate what each machine learned. So far it only sets up your memory repo and "
+    "finds your projects: syncing comes in a later release."
 )
+
+REASONS = {
+    Reason.CHECKOUT_GONE: "its checkout was deleted or moved",
+    Reason.CHECKOUT_UNKNOWN: "nothing in it says which checkout it belongs to",
+    Reason.NO_REMOTE: "its checkout has no git remote that another machine could match",
+    Reason.SUBFOLDER: "it is inside a checkout, and uses that checkout's memory",
+    Reason.WORKTREE: "it is a worktree, and uses the main checkout's memory",
+}
 
 
 def parser() -> argparse.ArgumentParser:
@@ -23,11 +35,24 @@ def parser() -> argparse.ArgumentParser:
     _add_common_options(p, default=None)
     commands = p.add_subparsers(title="commands", dest="command", metavar="<command>")
 
-    about = "show the settings and where each came from"
-    config = commands.add_parser("config", help=about, description=f"{about[0].upper()}{about[1:]}. Changes nothing.")
-    # SUPPRESS: without the option here, keep what was given before the command
-    _add_common_options(config, default=argparse.SUPPRESS)
+    for name, about in (
+        ("init", "set up the first machine and the memory repo"),
+        ("join", "add this machine to a memory repo another one set up"),
+    ):
+        p_setup = _add_command(commands, name, about)
+        p_setup.add_argument("url", metavar="<repo-url>", help="an HTTPS or SSH URL of a private git repo of yours")
+    _add_command(commands, "status", "show each project Claude Code has a folder for on this machine. Changes nothing")
+    config = _add_command(commands, "config", "show the settings and where each came from. Changes nothing")
     config.add_argument("--json", action="store_true", help="print one JSON object, for scripts")
+    return p
+
+
+def _add_command(
+    commands: "argparse._SubParsersAction[argparse.ArgumentParser]", name: str, about: str
+) -> argparse.ArgumentParser:
+    p = commands.add_parser(name, help=about, description=f"{about[0].upper()}{about[1:]}.")
+    # SUPPRESS: without the option here, keep what was given before the command
+    _add_common_options(p, default=argparse.SUPPRESS)
     return p
 
 
@@ -54,15 +79,92 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     home = Home(Path.home())
     try:
-        settings = load(home, os.environ, args.config)
+        # init and join write the settings file, so it doesn't have to be there yet
+        settings = load(home, os.environ, args.config, config_can_be_new=args.command in ("init", "join"))
     except SettingsError as e:
         for problem in e.problems:
             print(f"memloft: error: {problem}", file=sys.stderr)
         return 1
     for warning in settings.warnings:
         print(f"memloft: warning: {warning}", file=sys.stderr)
+    try:
+        if args.command == "init":
+            return init(home, settings, args.url, args.config or home.config)
+        if args.command == "join":
+            return join(home, settings, args.url, args.config or home.config)
+        if args.command == "status":
+            print(status_text(projects_here(home)))
+            return 0
+    except SettingsError as e:
+        for problem in e.problems:
+            print(f"memloft: error: {problem}", file=sys.stderr)
+        return 1
+    except (GitError, OSError, setup.SetupError) as e:
+        print(f"memloft: error: {e}", file=sys.stderr)
+        return 1
     print(config_json(settings) if args.json else config_text(settings, home))
     return 0
+
+
+def init(home: Home, settings: Settings, url: str, config: Path) -> int:
+    check_settings(settings, url)
+    notes = setup.init(
+        home,
+        url,
+        config,
+        machine=settings.machine_name,
+        why_not_private=why_not_private,
+        gather=lambda: gather(home.claude_projects, projects_here(home).found),
+    )
+    print(init_text(notes, url))
+    for note in notes.conflicts:
+        print(f"memloft: conflict: {note} differs between two checkouts of the project", file=sys.stderr)
+    for note, reason in notes.left_out.items():
+        print(f"memloft: warning: {note} stays on this machine: {reason}", file=sys.stderr)
+    return 3 if notes.conflicts else 0
+
+
+def join(home: Home, settings: Settings, url: str, config: Path) -> int:
+    check_settings(settings, url)
+    setup.join(home, url, config, why_not_private=why_not_private)
+    print(f"This machine now uses the memory repo {url}. Nothing else changed yet: this version can't sync notes.")
+    return 0
+
+
+def check_settings(settings: Settings, url: str) -> None:
+    """Refuse a URL the settings would overrule, as an environment variable does."""
+    if settings.repo_url not in (None, url):
+        raise setup.SetupError(
+            f"the settings name another memory repo, {settings.repo_url}: memloft config shows where that is set"
+        )
+
+
+def init_text(notes: Notes, url: str) -> str:
+    lines = [f"Set up the memory repo {url} with {len(notes.files)} notes from {notes.projects} projects."]
+    if notes.conflicts:
+        lines.append(f"{len(notes.conflicts)} more are conflicts. They stay on this machine only, as they are.")
+    return "\n".join(lines)
+
+
+def projects_here(home: Home) -> Projects:
+    """The projects Claude Code has a folder for on this machine."""
+    folders = transcripts.folders(home.claude_projects)
+    return find_projects(folders, look, ignore_case=sys.platform in ("win32", "darwin"))
+
+
+def status_text(projects: Projects) -> str:
+    found = [(key, folder) for key, folders in projects.found.items() for folder in folders]
+    skipped = [(folder, REASONS[reason]) for folder, reason in projects.skipped.items()]
+    return "\n\n".join(
+        [_table("Projects on this machine", found)] + ([_table("Not synced", skipped)] if skipped else [])
+    )
+
+
+def _table(title: str, rows: list[tuple[str, str]]) -> str:
+    if not rows:
+        return f"{title}: none"
+    width = max(len(first) for first, _ in rows)
+    return "\n".join([f"{title}:", *(f"  {first:<{width}}  {second}" for first, second in rows)])
 
 
 def config_json(settings: Settings) -> str:

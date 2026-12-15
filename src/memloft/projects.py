@@ -1,0 +1,134 @@
+"""Which project each of Claude Code's memory folders belongs to. Reads no files and runs nothing: what the transcripts
+record and what git says are passed in.
+
+Claude Code names a folder after the path a session started in. The name can't be turned back into the path, but the
+path can be turned into the name. So a path is only taken for a folder's checkout if it gives that folder's name."""
+
+import re
+import unicodedata
+from collections.abc import Callable, Iterable, Mapping
+from dataclasses import dataclass
+from enum import StrEnum
+from urllib.parse import urlsplit
+
+# Claude Code cuts a longer name to this and adds a hash
+LONGEST_NAME = 200
+
+
+class Reason(StrEnum):
+    """Why a folder isn't synced. The values are part of the interface (docs/cli.md)."""
+
+    CHECKOUT_GONE = "checkout-gone"
+    CHECKOUT_UNKNOWN = "checkout-unknown"
+    NO_REMOTE = "no-remote"
+    SUBFOLDER = "subfolder"
+    WORKTREE = "worktree"
+
+
+@dataclass(frozen=True)
+class Checkout:
+    """A main checkout, the one whose path Claude Code names the memory folder after."""
+
+    path: str
+    remote: str | None  # the remote's URL
+
+
+@dataclass(frozen=True)
+class Location:
+    """What is at a path a session started in."""
+
+    exists: bool
+    checkout: Checkout | None  # the main checkout it belongs to; for a path that is gone, the one around it
+    part: Reason | None = None  # SUBFOLDER or WORKTREE, if it isn't the main checkout's own root
+
+
+@dataclass(frozen=True)
+class Projects:
+    found: dict[str, list[str]]  # each project's key, and its folders
+    skipped: dict[str, Reason]  # every other folder
+
+
+def find_projects(
+    folders: Mapping[str, Iterable[str]], look: Callable[[str], Location], *, ignore_case: bool
+) -> Projects:
+    """Sort folders into projects. folders holds each folder's name and the paths its transcripts record; look says
+    what is at a path; ignore_case is for systems where paths differing only in case are the same."""
+    results: dict[str, str | Reason] = {}
+    unplaced: list[str] = []
+    checkouts: list[Checkout] = []
+    for folder, paths in folders.items():
+        path = next((p for p in paths if is_folder_of(folder, p, ignore_case=ignore_case)), None)
+        if path is None:
+            unplaced.append(folder)
+            continue
+        location = look(path)
+        results[folder] = _result(location)
+        if location.checkout:
+            checkouts.append(location.checkout)
+    # A checkout used only through worktrees or subfolders has a memory folder with no transcripts in it. Its path is
+    # known from theirs.
+    for folder in unplaced:
+        checkout = next((c for c in checkouts if is_folder_of(folder, c.path, ignore_case=ignore_case)), None)
+        results[folder] = _result(Location(True, checkout)) if checkout else Reason.CHECKOUT_UNKNOWN
+
+    projects = Projects({}, {})
+    for folder, result in sorted(results.items()):
+        if isinstance(result, Reason):
+            projects.skipped[folder] = result
+        else:
+            projects.found.setdefault(result, []).append(folder)
+    return projects
+
+
+def _result(location: Location) -> str | Reason:
+    """The project's key, or why there is none."""
+    if not location.exists:
+        return Reason.CHECKOUT_GONE
+    if location.part:
+        return location.part
+    remote = location.checkout.remote if location.checkout else None
+    return (project_key(remote) if remote else None) or Reason.NO_REMOTE
+
+
+def folder_name(path: str) -> str:
+    """Claude Code's folder name for a path, before it cuts a long one: each character that isn't an ASCII letter or
+    digit becomes a -, or two if it takes two UTF-16 units."""
+    composed = unicodedata.normalize("NFC", path)
+    return re.sub(r"[^A-Za-z0-9]", lambda match: "--" if match[0] > "￿" else "-", composed)
+
+
+def is_folder_of(folder: str, path: str, *, ignore_case: bool) -> bool:
+    """Whether Claude Code would give path this folder."""
+    name = folder_name(path)
+    if ignore_case:
+        folder, name = folder.lower(), name.lower()
+    if len(name) > LONGEST_NAME:
+        # The hash after the cut isn't documented, so it isn't compared
+        return folder.startswith(name[:LONGEST_NAME] + "-")
+    return folder == name
+
+
+def project_key(url: str) -> str | None:
+    """A remote's host, owner and name, such as github.com/you/app: the same for HTTPS and SSH, and without any user
+    name, password or port. None for a remote that means nothing on another machine, such as a local path.
+
+    It is all lowercase, since hosts like GitHub take any case, and two machines' remotes can differ in it."""
+    if "://" in url:
+        try:
+            parts = urlsplit(url)
+            host, path = parts.hostname, parts.path
+        except ValueError:
+            return None
+        if parts.scheme.lower() == "file":
+            return None
+    else:
+        # SSH's short form, user@host:path. One letter before the colon is a Windows drive, as it is for git.
+        match = re.fullmatch(r"(?:[^/\\]*@)?([^/\\:@]{2,}):(?!:)(.+)", url)
+        if match is None:
+            return None
+        host, path = match.groups()
+    names = path.strip("/").removesuffix(".git").rstrip("/").split("/")
+    # The key becomes a path in the memory repo, so nothing in it may lead out of its folder
+    if not host or any(name in ("", ".", "..") or "\\" in name for name in names):
+        return None
+    return "/".join([host, *names]).lower()

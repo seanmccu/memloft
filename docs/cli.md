@@ -49,7 +49,9 @@ No option turns these off:
 - **Overwriting a change that isn't synced yet,** on this machine or in the memory repo. A sync replaces a local file
   only if it is unchanged since the last sync, or once its version is saved under another name next to it.
 - **Merging a consolidation pull request.** Only the user merges it.
-- **Reading or sending anything from `~/.claude` that isn't on the [allowlist](design.md#an-allowlist).**
+- **Sending anything from `~/.claude` that isn't on the [allowlist](design.md#an-allowlist).** The one other thing
+  memloft reads there is the folders recorded in session transcripts, to find each project's checkout. They stay on the
+  machine.
 - **Sending a [secret in a settings file](design.md#secrets-in-settings-files),** or printing one. Those values stay on
   the machine.
 
@@ -93,18 +95,23 @@ memloft init <repo-url> [--no-hooks]
 Sets up the first machine. The repo has to exist already and be private; it can be empty. memloft:
 
 1. clones it into `~/.memloft`;
-2. writes `repo.url` to `~/.memloft/config.toml`, or to the file `--config` names;
-3. adds memloft's layout and this machine's memories to the repo, and pushes;
+2. adds memloft's layout and this machine's memories to the repo, and pushes;
+3. writes `repo.url` to `~/.memloft/config.toml`, or to the file `--config` names, which can be a new one;
 4. installs the hooks, as [`hooks install`](#hooks-install) does, unless given `--no-hooks`.
 
 This uploads memories. To see first which projects memloft finds on this machine, run `memloft status`, which works
 before `init`.
 
 `<repo-url>` is an HTTPS or SSH URL git can already clone and push to; memloft uses git's own sign-in. It refuses a
-URL with a password or token in it, since the URL is saved in the settings and shown by `memloft config`.
+URL with a password or token in it, since the URL is saved in the settings and shown by `memloft config`. That includes
+an HTTPS URL with only a user name, which can be a token.
 
-It stops, changing nothing, if this machine is already set up, or if the repo already holds memloft's layout (use
-`join`). If `init` fails partway, such as when the network drops, running it again finishes the job.
+When two checkouts of one project hold different versions of a note, the note is a conflict: it stays on this machine,
+out of the repo, until it is settled. A file memloft [doesn't sync](design.md#how-a-sync-compares), such as a link, stays
+on this machine too, with a warning.
+
+It stops, changing nothing, if this machine is already set up, if the settings name another memory repo, or if the repo
+already holds memloft's layout (use `join`). If `init` fails partway, such as when the network drops, running it again finishes the job.
 
 ### join
 
@@ -113,7 +120,7 @@ memloft join <repo-url> [--no-hooks]
 ```
 
 Adds another machine. It takes the same steps as `init`, but the repo has to hold memloft's layout already (if not, use
-`init`), and the third step is a [`sync`](#sync): the repo's memories come to this machine and this machine's go to
+`init`), and the second step is a [`sync`](#sync): the repo's memories come to this machine and this machine's go to
 the repo. A note that exists on both sides with different text is a conflict, since there is no earlier sync to say
 which is newer.
 
@@ -180,8 +187,8 @@ It works before `init` or `join` too. It then lists the projects it finds, and `
 |---|---|
 | `repo` | the memory repo's `url`, and `last_sync`, the last sync that finished (`null` if none has) |
 | `machine` | this machine's name, from `machine.name` |
-| `projects` | each project on this machine: its `key` (the git remote's host, owner and name) and its `folders` under `~/.claude/projects` |
-| `skipped` | each folder there that isn't synced, and the `reason`: `checkout-gone` (its checkout was deleted or moved), `checkout-unknown` (nothing in it says which checkout it belongs to), `no-remote` (the checkout has no git remote; it syncs once it has one) or `worktree` (it uses the main checkout's memory) |
+| `projects` | each project on this machine: its `key` (the git remote's host, owner and name, in lowercase) and its `folders` under `~/.claude/projects` |
+| `skipped` | each folder there that isn't synced, and the `reason`: `checkout-gone` (its checkout was deleted or moved), `checkout-unknown` (nothing in it says which checkout it belongs to), `no-remote` (the checkout has no git remote, or only one that means nothing on another machine, such as a local path; it syncs once it has one), `subfolder` (it is inside a checkout, and uses that checkout's memory) or `worktree` (it uses the main checkout's memory) |
 | `waiting` | each file the next sync would move: the `change` (`added`, `changed` or `deleted`) and which side it comes `from` (`machine` or `repo`) |
 | `conflicts` | each file with two versions waiting for consolidation, or kept though one side deleted it |
 | `own_values` | each settings `key` where this machine keeps its own value because both sides changed it; never the value, which could be private |

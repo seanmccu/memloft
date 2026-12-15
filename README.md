@@ -9,14 +9,30 @@ It's for people who use Claude Code on more than one computer, or in more than o
 The design is in [docs/design.md](docs/design.md), and the commands, options and settings it is built to are in
 [docs/cli.md](docs/cli.md).
 
-**Status:** being built, nothing to use yet. So far the command only reads its settings; the work is tracked in this
+**Status:** being built, not ready to use yet. So far memloft shows which project each of Claude Code's folders on this
+machine belongs to (`memloft status`), and sets up the memory repo. Syncing comes next. The work is tracked in this
 repo's issues.
+
+## Setting up a machine
+
+Create an empty private git repo for your memories, on GitHub or any host that serves git over HTTPS. Then:
+
+```
+memloft init <repo-url>     # on the first machine: sends its notes to the repo
+memloft join <repo-url>     # on every other machine
+```
+
+`init` uploads the notes of every project `memloft status` lists, so look there first. Git has to be able to push to the
+repo already. memloft refuses a public repo, and one it can't tell is private.
+
+For now `join` only gives the machine its copy of the repo: the notes don't reach Claude Code until syncing is built.
 
 ## Settings
 
 | Setting | Environment variable | Default | What it is |
 |---|---|---|---|
 | `repo.url` | `MEMLOFT_REPO_URL` | none | the URL of your memory repo, the private git repo memloft syncs through |
+| `machine.name` | `MEMLOFT_MACHINE_NAME` | the computer's host name | what this machine is called in the memory repo's history |
 | `checkouts.folders` | `MEMLOFT_CHECKOUTS_FOLDERS` | none | folders to search for checkouts Claude Code hasn't opened on this machine yet |
 
 Set them in `~/.memloft/config.toml`, which memloft works without:

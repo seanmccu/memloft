@@ -1,50 +1,57 @@
-from memloft.notes import conflict_name, digest, original_name
+from pathlib import Path
 
-NOTE = b"""---
-name: build
-metadata:
-  type: project
-  originSessionId: 11111111
-  modified: 2026-12-14T10:00:00Z
----
+import pytest
 
-Run make.
-"""
+from memloft.notes import gather
 
 
-def test_claude_codes_bookkeeping_is_not_a_difference() -> None:
-    later = NOTE.replace(b"11111111", b"22222222").replace(b"T10", b"T11")
-    assert digest(later) == digest(NOTE)
-    assert digest(later.replace(b"\n", b"\r\n")) == digest(NOTE.replace(b"\n", b"\r\n"))
+def write(projects: Path, folder: str, name: str, data: bytes) -> None:
+    path = projects / folder / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(data)
 
 
-def test_anything_else_is() -> None:
-    changes = [
-        NOTE.replace(b"Run make.", b"Run ninja."),
-        NOTE.replace(b"type: project", b"type: user"),
-        NOTE + b"modified: the text of a note\n",
-        NOTE.replace(b"name: build\n", b"name: build\nmodified: by hand\n"),  # not under metadata:
-        b"",
-    ]
-    assert len({digest(note) for note in [NOTE, *changes]}) == len(changes) + 1
+def test_only_notes_are_gathered_byte_for_byte(tmp_path: Path) -> None:
+    write(tmp_path, "app", "memory/build.md", b"line\r\nline\n\xff")
+    write(tmp_path, "app", "memory/MEMORY.md", b"index")
+    write(tmp_path, "app", "memory/other.json", b"{}")
+    write(tmp_path, "app", "memory/sub/deep.md", b"deep")
+    write(tmp_path, "app", "session.jsonl", b"{}")
+    write(tmp_path, "unplaced", "memory/private.md", b"stays here")
+    notes = gather(tmp_path, {"github.com/you/app": ["app"], "github.com/you/new": ["no-memory-yet"]})
+    assert notes.files == {"claude-code/repos/github.com/you/app/memory/build.md": b"line\r\nline\n\xff"}
+    assert (notes.projects, notes.conflicts, notes.left_out) == (1, (), {})
 
 
-def test_a_field_of_the_same_name_deeper_in_metadata_is_a_difference() -> None:
-    nested = NOTE.replace(b"  type: project\n", b"  type: project\n  release:\n    modified: monday\n")
-    assert digest(nested) != digest(nested.replace(b"monday", b"friday"))
+def test_two_checkouts_share_one_project(tmp_path: Path) -> None:
+    write(tmp_path, "app", "memory/same.md", b"same")
+    write(tmp_path, "app2", "memory/same.md", b"same")
+    write(tmp_path, "app", "memory/differs.md", b"one")
+    write(tmp_path, "app2", "memory/differs.md", b"two")
+    write(tmp_path, "app2", "memory/only.md", b"only")
+    notes = gather(tmp_path, {"host/app": ["app", "app2"]})
+    assert notes.files == {
+        "claude-code/repos/host/app/memory/same.md": b"same",
+        "claude-code/repos/host/app/memory/only.md": b"only",
+    }
+    assert notes.conflicts == ("claude-code/repos/host/app/memory/differs.md",)
 
 
-def test_frontmatter_that_never_ends_is_text() -> None:
-    assert digest(b"---\nmetadata:\n  modified: 1\n") != digest(b"---\nmetadata:\n  modified: 2\n")
+def test_a_link_is_not_followed(tmp_path: Path) -> None:
+    write(tmp_path, "app", "memory/build.md", b"build")
+    (tmp_path / "credentials").write_bytes(b"secret")
+    try:
+        (tmp_path / "app/memory/link.md").symlink_to(tmp_path / "credentials")
+    except OSError:
+        pytest.skip("this user can't make symbolic links")
+    notes = gather(tmp_path, {"host/app": ["app"]})
+    assert list(notes.files) == ["claude-code/repos/host/app/memory/build.md"]
+    assert notes.left_out == {"claude-code/repos/host/app/memory/link.md": "not a regular file"}
 
 
-def test_a_second_version_is_named_after_the_note_and_its_contents() -> None:
-    name = conflict_name("build.md", NOTE)
-    assert name.startswith("build.conflict-") and name.endswith(".md")
-    assert conflict_name("build.md", NOTE) == name != conflict_name("build.md", NOTE + b"x")
-    assert original_name(name) == original_name("build.md") == "build.md"
-
-
-def test_a_second_version_of_a_second_version_belongs_to_the_same_note() -> None:
-    assert original_name(conflict_name(conflict_name("build.md", NOTE), b"other")) == "build.md"
-    assert conflict_name(conflict_name("build.md", NOTE), b"other") == conflict_name("build.md", b"other")
+def test_names_that_look_alike_in_two_checkouts_are_left_out(tmp_path: Path) -> None:
+    write(tmp_path, "app", "memory/Build.md", b"one")
+    write(tmp_path, "app2", "memory/build.md", b"two")
+    notes = gather(tmp_path, {"host/app": ["app", "app2"], "host/other": ["app2"]})
+    assert notes.files == {"claude-code/repos/host/other/memory/build.md": b"two"}
+    assert len(notes.left_out) == 2 and notes.conflicts == ()

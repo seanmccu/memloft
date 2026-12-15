@@ -63,6 +63,19 @@ clone on the same machine, gets a different folder and starts from nothing.
 memloft matches folders by the checkout's git remote instead, so every checkout of a project shares one memory.
 Worktrees need nothing extra: Claude Code already gives them the main checkout's memory.
 
+**Finding a folder's checkout.** A folder's name can't be turned back into a path, so memloft reads the working
+directories its session transcripts record, and takes the one that gives the folder's name. The first one recorded can
+be wrong: a session that was moved from another folder starts with the old path. A checkout used only through worktrees
+or subfolders has no transcripts in its own folder, so memloft finds it from theirs.
+
+Claude Code deletes old transcripts (after 30 days by default). A folder whose transcripts are all gone can't be
+placed this way, and `memloft status` lists it as unknown.
+
+**The project key** is the remote's host, owner and name: `github.com/<owner>/<name>`. It is the same for HTTPS and
+SSH, without user name, password, port or `.git`, and in lowercase, since hosts like GitHub take any case. The remote
+is `origin`, or the only one there is. A remote on this machine's disk doesn't count, since it means nothing on another
+machine. A host alias from `~/.ssh/config` is taken as written, so it only matches machines that use the same alias.
+
 **A checkout with no git remote is left out.** Nothing reliable says it is the same project on another machine, and
 matching by folder name could join two unrelated projects. Its memory and personal files stay on the machine, not
 backed up, and `memloft status` lists it with the reason. Once it has a remote, the next sync includes it.
@@ -113,7 +126,9 @@ a public repo.
 A folder per agent, then a folder per project named after its git remote:
 
 ```
+memloft.json
 claude-code/
+  .gitattributes
   home/
     CLAUDE.md
     settings.json
@@ -125,10 +140,35 @@ claude-code/
         <note>.md
 ```
 
-- **Notes are kept byte for byte** as Claude Code wrote them. memloft's own bookkeeping stays out of them.
+- **`memloft.json` marks the repo as memloft's** and holds the layout's version, `{"layout": 1}`. A memloft that
+  doesn't know the version stops instead of guessing.
+- **Notes are kept byte for byte** as Claude Code wrote them. memloft's own bookkeeping stays out of them, and
+  `.gitattributes` keeps git from changing their line endings.
 - **`MEMORY.md` is not stored,** since each machine rebuilds it from the notes.
 - **The settings files are stored without the values held back** as secrets.
 - The folder per agent leaves room for other agents without moving anything.
+- **The history names the machine, not the user:** each commit's author is `machine.name` with the address
+  `memloft@localhost`. So memloft works where git has no name and email set, and a host that blocks pushes showing a
+  private email doesn't block it.
+
+### Telling whether the repo is private
+
+memloft asks the host for the repo the way a stranger's git would, over HTTPS with no sign-in. This needs no host's API
+and no token.
+
+| Answer | Verdict |
+|---|---|
+| git's own listing of the repo | public: refused |
+| 401, sign in first | private |
+| anything else, or no answer | can't tell: refused |
+
+GitHub, GitLab, Codeberg and Bitbucket all answer this way (checked 2026-12-14). They answer 401 for a repo that doesn't
+exist too, but then git can't clone it or push to it.
+
+- For an SSH URL, memloft asks the same host and path over HTTPS. A host that only serves SSH, or a host alias from
+  `~/.ssh/config`, can't be checked, so it is refused.
+- It asks before `init` or `join` changes anything, and again in the one function that pushes, about the URLs git will
+  really push to. The user's git settings can make those differ from the one in memloft's settings.
 
 ## memloft's own files
 
@@ -138,6 +178,7 @@ memloft keeps its own files on each machine in `~/.memloft`. None of them are sy
 |---|---|
 | `config.toml` | the user's settings |
 | `repo/` | memloft's working copy of the memory repo |
+| `repo.new/` | the working copy while `init` or `join` sets it up; it becomes `repo/` as the last step, so a machine with `repo/` is set up |
 | `manifest.json` | what every synced file looked like at the last sync, as a hash, and which memory repo that was with |
 
 Settings are read in three layers, and a later one wins: the defaults that ship in the package, `config.toml`, then
@@ -284,6 +325,10 @@ app's worktrees under `.claude/worktrees/`, on Linux, and on macOS.
 
 So memloft uses the main checkout's path (git's common directory) for memory, and can't use a transcript's folder to
 find a session's memory.
+
+**Subfolders** work the same way. A session started in a folder inside a checkout keeps its transcript in a folder named
+after that path, and its system prompt points to the memory folder of the checkout's root. Checked on Windows only
+(2.1.325, print mode).
 
 ### 6. Unknown frontmatter
 

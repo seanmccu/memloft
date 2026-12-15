@@ -7,8 +7,9 @@ import pytest
 
 from memloft import files
 from memloft.manifest import Entry, Manifest, Pair
-from memloft.notes import conflict_name, digest
-from memloft.sync import Result, Side, apply, plan, read, sync_project
+from memloft.notes import read
+from memloft.sync import Result, Side, apply, plan, sync_project
+from memloft.versions import conflict_name, digest
 
 PROJECT = "github.com/you/app"
 Notes = dict[str, bytes]
@@ -32,7 +33,7 @@ class Machine:
         return self.repo / "claude-code" / "repos" / PROJECT / "memory"
 
     def sync(self, save: bool = True) -> Result:
-        manifest, result = sync_project(self.claude, self.repo, PROJECT, self.folders, self.manifest)
+        manifest, result = sync_project(self.claude / "projects", self.repo, PROJECT, self.folders, self.manifest)
         if save:
             self.manifest = manifest
         return result
