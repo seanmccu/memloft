@@ -112,7 +112,7 @@ backed up, and `memloft status` lists it with the reason. Once it has a remote, 
    compares](#how-a-sync-compares) has the rules.
 2. **A semantic pass now and then,** run by Claude Code itself: it merges duplicate notes, fixes stale facts and
    settles contradictions. Its changes land as a pull request in the user's repo, and the user reviews them before
-   they reach any machine.
+   they reach any machine. [The semantic pass](#the-semantic-pass) has the details.
 
 ## How a sync compares
 
@@ -216,6 +216,37 @@ notes:
 A copy whose project is neither in the memory repo nor on the machine is left out and reported, since nothing says
 where a change to it would go. `init` leaves every copy out: the notes they come from are uploaded from their own
 projects.
+
+## The semantic pass
+
+`memloft consolidate` asks Claude Code one question for each project that has something to settle:
+
+- **conflicts:** second versions in the memory repo, of notes, `CLAUDE.local.md` and `~/.claude/CLAUDE.md`;
+- **notes one side deleted and the other changed,** which only the manifest of the machine that found them knows;
+- **notes whose copy was deleted** from the folder of [another project they list](#notes-about-several-projects), which
+  only that machine's manifest knows too. Claude can take the project out of the note's `repos:` field, delete the note,
+  or leave it;
+- **likely duplicates:** two notes of one project that share 60% of their words, in their name and description or in
+  all of their text. For notes of two projects it is 80% of all their text, since two projects can each have a note
+  about the same subject. Two notes about different machines are never duplicates.
+
+The duplicate check only decides whether a project is worth a question. It misses notes that say the same thing in other
+words, but Claude sees all of a project's notes once it is asked about any of them.
+
+**Claude Code runs without tools.** memloft puts the project's notes and the user's `CLAUDE.md` in the question, with
+only the names of the other projects, and takes back a list of changes: a path, the file's new contents or its deletion,
+and a reason. So a note that holds instructions, whoever wrote them, can't make Claude read a file or run a command on
+the machine. It runs in an empty folder, without the user's hooks and instructions (`--safe-mode`) and without a
+transcript, so it leaves nothing in `~/.claude` and doesn't set off memloft's own hooks. Letting Claude edit the files
+itself was the alternative: it would need a shell to delete a note, and permissions to keep it inside the folder.
+
+**memloft makes the changes,** after checking each one. Claude can change or delete only files it was shown, and add only
+notes to projects that are in the memory repo. It can't delete `CLAUDE.md`. If one change isn't allowed, none of that
+answer is used, since half of one could delete a note without writing the one it was merged into. A `machine:` field or
+Windows line endings that Claude lost are put back.
+
+**Then it opens a pull request,** from a clone of its own, so a sync can run meanwhile. memloft never merges it. It
+doesn't start a second consolidation while one is open, since that would propose the same changes again.
 
 ## Notes that are true on one machine
 
@@ -321,6 +352,7 @@ memloft keeps its own files on each machine in `~/.memloft`. None of them are sy
 |---|---|
 | `config.toml` | the user's settings |
 | `repo/` | memloft's working copy of the memory repo |
+| `consolidation/` | a clone of the memory repo, there only while `memloft consolidate` runs |
 | `repo.new/` | the working copy while `init` or `join` sets it up; it becomes `repo/` as the last step, so a machine with `repo/` is set up |
 | `manifest.json` | what every synced file looked like at the last sync, as a hash for a note and as the synced values for a settings file, the machines each note named, which project each copied note came from, when that was, and with which memory repo |
 | `hooks.json` | what the hooks remember between events: when the last pull was, and which notes each open session still has to be told about |

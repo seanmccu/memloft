@@ -5,6 +5,7 @@ import re
 import shutil
 import socket
 import subprocess
+from collections.abc import Callable
 from importlib.metadata import version
 from pathlib import Path
 
@@ -12,9 +13,11 @@ import pytest
 
 from memloft import __version__, cli, machine_sync
 from memloft.cli import main
+from memloft.consolidate import Done
 from memloft.git import GitError
 from memloft.home import Home
 from memloft.projects import Reason, folder_name, full_folder_name
+from memloft.proposals import CLAUDE_MD, Proposals, Task
 from memloft.report import REASONS
 
 
@@ -389,8 +392,8 @@ def test_init_refuses_a_url_the_environment_overrules(
     assert "another memory repo, https://example.com/you/other.git" in capsys.readouterr().err
 
 
-@pytest.mark.parametrize("command", ["sync", "diff"])
-def test_sync_and_diff_need_a_machine_that_is_set_up(
+@pytest.mark.parametrize("command", ["sync", "diff", "consolidate"])
+def test_these_commands_need_a_machine_that_is_set_up(
     home: Path, command: str, capsys: pytest.CaptureFixture[str]
 ) -> None:
     assert main([command]) == 1
@@ -741,3 +744,85 @@ def test_hooks_run_by_hand_doesnt_wait_for_an_event(
     monkeypatch.setattr("sys.stdin", Terminal())
     assert main(["hooks", "run"]) == 0
     assert "run memloft sync" in capsys.readouterr().out
+
+
+def consolidate_gives(monkeypatch: pytest.MonkeyPatch, done: Done) -> None:
+    def run(*_: object, starting: Callable[[list[Task]], None], **__: object) -> Done:
+        if done.tasks:
+            starting([Task("github.com/you/app"), Task("")])
+        return done
+
+    monkeypatch.setattr("memloft.consolidate.run", run)
+
+
+@pytest.mark.parametrize(
+    ("done", "says"),
+    [
+        (Done("https://example.com/pull/1", 2, Proposals()), "Opened https://example.com/pull/1\n"),
+        (Done(None, 2, Proposals()), "Claude Code had no changes to propose."),
+        (Done(None, 0, Proposals()), "Nothing to consolidate"),
+    ],
+)
+def test_consolidate_says_what_came_of_it(
+    home: Path,
+    memory_repo: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    done: Done,
+    says: str,
+) -> None:
+    main(["init", URL])
+    capsys.readouterr()
+    consolidate_gives(monkeypatch, done)
+    assert main(["consolidate"]) == 0
+    out = capsys.readouterr().out
+    assert says in out
+    assert ("Asking Claude Code about github.com/you/app, your CLAUDE.md." in out) == bool(done.tasks)
+    assert main(["consolidate", "--quiet"]) == 0
+    assert capsys.readouterr() == ("", "")
+
+
+def test_consolidate_names_a_project_it_got_no_answer_for(
+    home: Path, memory_repo: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    main(["init", URL])
+    capsys.readouterr()
+    consolidate_gives(monkeypatch, Done("link", 2, Proposals(failed={"github.com/you/app": "too long"})))
+    assert main(["consolidate"]) == 0
+    assert capsys.readouterr().err == "memloft: warning: nothing proposed for github.com/you/app: too long\n"
+
+
+def test_a_conflict_is_consolidated_merged_and_gone_from_the_machine(
+    home: Path, memory_repo: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    add_checkout(home, "app", {"build.md": "use make"})
+    add_checkout(home, "app2", {"build.md": "use ninja"})
+    assert main(["init", URL]) == 3
+    (second,) = memory(home, "app").glob("build.conflict-*.md")
+    folder = "claude-code/repos/github.com/you/app/memory"
+    changes = [
+        {"path": f"{folder}/build.md", "content": "use ninja, not make", "reason": "Ninja is newer."},
+        {"path": f"{folder}/{second.name}", "content": None, "reason": "Merged."},
+        {"path": CLAUDE_MD, "content": "Be brief.", "reason": "It holds everywhere."},
+    ]
+    pushed: list[str] = []
+
+    def create(_: str, branch: str, *__: str) -> str:
+        pushed.append(branch)
+        return "https://example.com/pull/1"
+
+    monkeypatch.setattr("memloft.claude_code.find", lambda: "claude")
+    monkeypatch.setattr("memloft.claude_code.ask", lambda *_: {"changes": changes})
+    monkeypatch.setattr("memloft.github.open_pull_requests", lambda _: {})
+    monkeypatch.setattr("memloft.github.create", create)
+    assert main(["consolidate"]) == 0
+    assert main(["sync"]) == 3  # until the user merges it, nothing changes
+    (branch,) = pushed
+    main_branch = ["git", f"--git-dir={memory_repo}", "symbolic-ref", "HEAD"]
+    head = subprocess.run(main_branch, check=True, capture_output=True, text=True).stdout.strip()
+    subprocess.run(["git", f"--git-dir={memory_repo}", "update-ref", head, f"refs/heads/{branch}"], check=True)
+    assert main(["sync"]) == 0
+    for checkout in ("app", "app2"):
+        assert (memory(home, checkout) / "build.md").read_bytes() == b"use ninja, not make\n"
+        assert not (memory(home, checkout) / second.name).exists()
+    assert (home / ".claude" / "CLAUDE.md").read_bytes() == b"Be brief.\n"

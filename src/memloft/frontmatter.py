@@ -32,6 +32,13 @@ def names(note: bytes, field: str) -> tuple[str, ...] | None:
     return None if value is None else _names(value)
 
 
+def body(note: bytes) -> str:
+    """What a note says after its frontmatter."""
+    lines = note.removeprefix(codecs.BOM_UTF8).split(b"\n")
+    closing = _closing(lines)
+    return b"\n".join(lines if closing is None else lines[closing + 1 :]).decode("utf-8", "replace")
+
+
 def with_machines(note: bytes, names: tuple[str, ...]) -> bytes:
     """The note with a machine: field added that names these machines. Every other byte stays as it is.
 

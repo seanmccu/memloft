@@ -241,16 +241,25 @@ names settings keys but doesn't print their values.
 memloft consolidate
 ```
 
-Runs Claude Code on the projects with conflicts or likely duplicates. It merges duplicate notes, fixes stale facts,
-settles the conflicts, and proposes moving notes that are filed under the wrong project. The result is a pull request
-in the memory repo. Nothing reaches any machine until the user merges it and the machine syncs.
+Runs Claude Code on the projects with conflicts or [likely duplicates](design.md#the-semantic-pass). It merges duplicate
+notes, fixes stale facts, settles the conflicts, and proposes moving notes that are filed under the wrong project and
+rules that apply everywhere into `~/.claude/CLAUDE.md` (unless `sync.claude_md` is `false`). The result is a pull request
+in the memory repo, with the reason for each change. Nothing reaches any machine until the user merges it and the
+machine syncs.
 
 - It uses model time on the user's Claude account, so it only runs when the user runs it, never from a hook.
 - It needs the `claude` command, signed in. Without it, it exits with 1 and says so.
+- It opens the pull request with GitHub's `gh` command, signed in. Without that, or if the memory repo is on another
+  host, it pushes the branch `memloft/consolidate-<date>-<time>`, names it, and exits with 1.
 - It works from what is in the memory repo, so run `memloft sync` first.
+- It also asks about a note that this machine flagged because one side deleted it and the other changed it, or because
+  its copy was deleted from another project's folder.
+- If Claude Code gives no usable answer for one project, that is a warning, and the pull request has the rest. If it
+  gives none for any, it exits with 1.
+- If Claude Code has no changes to propose, it says so and exits with 0.
 - With nothing to consolidate, it says so and exits with 0.
 - If an earlier consolidation pull request is still open, it prints the link and exits with 1, without opening another.
-- If it pushed its branch but couldn't open the pull request, it names the branch and exits with 1.
+  Where it can't see pull requests, a branch of an earlier consolidation that isn't merged stops it the same way.
 
 ### config
 

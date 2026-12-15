@@ -3,12 +3,13 @@
 import random
 import subprocess
 from collections.abc import Callable
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
 from conftest import URL
 
-from memloft import machine_sync, setup
+from memloft import consolidate, machine_sync, manifest, setup
 from memloft.git import GitError
 from memloft.home import Home
 from memloft.machine_sync import Change, File, Kind, Report, Scope
@@ -125,6 +126,45 @@ def test_a_deleted_copy_waits_as_a_conflict(first: Machine, second: Machine) -> 
     assert second.sync().conflicts == outlook.conflicts == (ITS_COPY,)
     assert first.sync().conflicts == ()
     assert first.notes(APP) == {"build.md": V1}
+
+
+@pytest.mark.parametrize("settled", [note("v1"), None], ids=["not about site", "deleted"])
+def test_consolidation_can_settle_a_deleted_copy(
+    remote: Path, first: Machine, second: Machine, settled: str | None
+) -> None:
+    second.put(SITE, COPY, None)
+    assert second.sync().conflicts == (ITS_COPY,)
+    path, asked = f"{repo_folder(APP)}/build.md", list[str]()
+
+    def ask(question: str) -> object:
+        asked.append(question)
+        return {"changes": [{"path": path, "content": settled, "reason": "It isn't about the site."}]}
+
+    class Host:
+        def open_pull_requests(self, _: str) -> dict[str, str]:
+            return {}
+
+        def create(self, _: str, branch: str, base: str, *__: str) -> str:
+            merge = ["git", f"--git-dir={remote}", "update-ref", f"refs/heads/{base}", f"refs/heads/{branch}"]
+            subprocess.run(merge, check=True)  # what the user does
+            return "link"
+
+    done = consolidate.run(
+        second.home,
+        URL,
+        machine="pc",
+        claude_md=True,
+        why_not_private=private,
+        ask=lambda: ask,
+        pull_requests=Host(),
+        starting=lambda _: None,
+        now=datetime(2026, 12, 14, tzinfo=UTC),
+    )
+    assert done.link == "link" and f"- {path} (deleted from {SITE})\n" in asked[0]
+    assert second.sync().conflicts == first.sync().conflicts == ()
+    assert second.notes(SITE) == first.notes(SITE) == {}
+    assert first.notes(APP) == ({} if settled is None else {"build.md": settled})
+    assert consolidate.flagged(manifest.load(second.home.manifest, URL)) == (set(), set())
 
 
 def test_a_copy_changed_on_both_sides_waits_for_both(first: Machine, second: Machine) -> None:
