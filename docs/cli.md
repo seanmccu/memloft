@@ -1,0 +1,351 @@
+# memloft's command-line interface
+
+This is the interface memloft is built to: its commands, options, output, exit codes and settings. An installed
+version may not have all of it yet; `memloft --help` lists what it has. A change to the interface changes this file
+in the same pull request. Why memloft works the way it does is in [design.md](design.md).
+
+From 0.1.0 on, renaming or removing anything here, or changing what it means, is a breaking change. Adding a command,
+an option, a setting or a JSON field isn't.
+
+## Commands
+
+| Command | What it does | What it changes |
+|---|---|---|
+| [`memloft init <repo-url>`](#init) | sets up the first machine and the memory repo | this machine, the memory repo |
+| [`memloft join <repo-url>`](#join) | adds this machine to an existing memory repo | this machine, the memory repo |
+| [`memloft sync`](#sync) | pulls, merges and pushes everything now | this machine, the memory repo |
+| [`memloft status`](#status) | shows what is synced, waiting or in conflict | nothing |
+| [`memloft diff`](#diff) | shows what a sync would change | nothing |
+| [`memloft consolidate`](#consolidate) | has Claude Code consolidate the memories | opens a pull request in the memory repo |
+| [`memloft config`](#config) | shows the settings and where each came from | nothing |
+| [`memloft hooks install`](#hooks-install) | turns automatic sync on | `~/.claude/settings.json` |
+| [`memloft hooks remove`](#hooks-remove) | turns automatic sync off | `~/.claude/settings.json` |
+| [`memloft hooks status`](#hooks-status) | says whether automatic sync is on | nothing |
+| [`memloft hooks run`](#hooks-run) | what the installed hooks call; not for use by hand | this machine, the memory repo |
+
+`memloft` with no command prints the help, and so does `memloft hooks`.
+
+## Options on every command
+
+| Option | What it does |
+|---|---|
+| `--config FILE` | reads this settings file instead of `~/.memloft/config.toml` |
+| `--quiet` | prints only problems: errors, warnings and conflicts |
+| `--version` | prints `memloft <version>` and exits |
+| `--help` | prints the help, for memloft or for one command, and exits |
+
+They work before or after the command: `memloft --quiet sync` and `memloft sync --quiet` are the same.
+
+`--config` changes which settings are read, not where memloft keeps its working copy and its record of the last sync:
+those stay in `~/.memloft`. If the settings name a different memory repo than the working copy came from, memloft
+stops with an error.
+
+## What never happens
+
+No option turns these off:
+
+- **A push to a public repo.** memloft checks before every push, and also refuses when it can't tell whether the repo
+  is private.
+- **Overwriting a change that isn't synced yet,** on this machine or in the memory repo. A sync replaces a local file
+  only if it is unchanged since the last sync. When both sides changed, both versions are kept.
+- **Merging a consolidation pull request.** Only the user merges it.
+- **Reading or sending anything from `~/.claude` that isn't on the [allowlist](design.md#an-allowlist).**
+- **Sending a [secret in a settings file](design.md#secrets-in-settings-files),** or printing one. Those values stay on
+  the machine.
+
+memloft never stops to ask a question, so it can't hang in a hook or a script. Where it would need an answer, it
+changes nothing, says what to do, and exits with 1.
+
+## Exit codes
+
+| Code | Meaning |
+|---|---|
+| 0 | done |
+| 1 | an error: memloft couldn't do what was asked |
+| 2 | the command line is wrong: an unknown command or option, or a missing argument |
+| 3 | done, but conflicts wait for consolidation |
+
+- `init`, `join`, `sync` and `status` exit with 3 while any conflict waits, including one from an earlier sync.
+- `diff` exits with 3 if a sync run now would.
+- `consolidate` exits with 0 once its pull request is open, though the conflicts stay until the user merges it and
+  syncs.
+- `hooks run` always exits with 0: see [below](#hooks-run).
+
+## Output
+
+Results go to standard output; errors and warnings go to standard error. The text is for people and can change in any
+version. Scripts use `--json` or the exit code.
+
+`--json` is on `status`, `config` and `hooks status`. It prints one JSON object, in UTF-8, and nothing else on standard
+output, and `--quiet` doesn't hide it. The exit code is the same as without it. On an error, standard output is empty.
+
+In the JSON, every field listed here is always there, `null` or an empty list when there is nothing to say. A script
+should ignore fields it doesn't know. Times are in UTC, such as `2026-12-14T18:30:00Z`.
+
+## The commands
+
+### init
+
+```
+memloft init <repo-url> [--no-hooks]
+```
+
+Sets up the first machine. The repo has to exist already and be private; it can be empty. memloft:
+
+1. clones it into `~/.memloft`;
+2. writes `repo.url` to `~/.memloft/config.toml`, or to the file `--config` names;
+3. adds memloft's layout and this machine's memories to the repo, and pushes;
+4. installs the hooks, as [`hooks install`](#hooks-install) does, unless given `--no-hooks`.
+
+This uploads memories. To see first which projects memloft finds on this machine, run `memloft status`, which works
+before `init`.
+
+`<repo-url>` is an HTTPS or SSH URL git can already clone and push to; memloft uses git's own sign-in. It refuses a
+URL with a password or token in it, since the URL is saved in the settings and shown by `memloft config`.
+
+It stops, changing nothing, if this machine is already set up, or if the repo already holds memloft's layout (use
+`join`). If `init` fails partway, such as when the network drops, running it again finishes the job.
+
+### join
+
+```
+memloft join <repo-url> [--no-hooks]
+```
+
+Adds another machine. It takes the same steps as `init`, but the repo has to hold memloft's layout already (if not, use
+`init`), and the third step is a [`sync`](#sync): the repo's memories come to this machine and this machine's go to
+the repo. A note that exists on both sides with different text is a conflict, since there is no earlier sync to say
+which is newer.
+
+### sync
+
+```
+memloft sync
+```
+
+Pulls from the memory repo, merges, writes the result to this machine, and pushes. Each file is compared with how it
+was at the last sync:
+
+| Since the last sync | What happens |
+|---|---|
+| one side changed, added or deleted it | the other side gets the same change |
+| both sides made the same change | nothing to do |
+| both sides changed it differently | a conflict: both versions are kept |
+| one side deleted it, the other changed it | a conflict: the changed version is kept |
+
+`settings.json` and `settings.local.json` merge key by key. A key both sides changed isn't a conflict: each machine
+keeps its own value, and `status` lists the key. Values held back as secrets aren't merged: `status` lists their keys
+too.
+
+If the memory repo can't be reached, it exits with 1 and the changes wait for the next sync. If another memloft is
+syncing on this machine, it waits for that one to finish first.
+
+### status
+
+```
+memloft status [--json]
+```
+
+Shows the memory repo, the last sync, each project on this machine, what waits to sync, and the conflicts. It doesn't
+use the network: what waits in the repo is as of the last time memloft fetched it. `memloft diff` looks now.
+
+It works before `init` or `join` too. It then lists the projects it finds, and `repo` is `null`.
+
+```json
+{
+  "repo": {"url": "git@github.com:you/memories.git", "last_sync": "2026-12-14T18:30:00Z"},
+  "machine": "laptop-7",
+  "projects": [
+    {"key": "github.com/you/app", "folders": ["C--Users-you-git-app"]}
+  ],
+  "skipped": [
+    {"folder": "C--Users-you-old", "reason": "checkout-gone"}
+  ],
+  "waiting": [
+    {"project": "github.com/you/app", "file": "memory/build-steps.md", "change": "changed", "from": "machine"}
+  ],
+  "conflicts": [
+    {"project": "github.com/you/app", "file": "memory/test-setup.md"}
+  ],
+  "own_values": [
+    {"project": null, "file": "settings.json", "key": "permissions.defaultMode"}
+  ],
+  "held_back": [
+    {"project": null, "file": "settings.json", "key": "env"}
+  ]
+}
+```
+
+| Field | What it holds |
+|---|---|
+| `repo` | the memory repo's `url`, and `last_sync`, the last sync that finished (`null` if none has) |
+| `machine` | this machine's name, from `machine.name` |
+| `projects` | each project on this machine: its `key` (the git remote's host, owner and name) and its `folders` under `~/.claude/projects` |
+| `skipped` | each folder there that isn't synced, and the `reason`: `checkout-gone` (its checkout was deleted or moved), `checkout-unknown` (nothing in it says which checkout it belongs to), `no-remote` (the checkout has no git remote; it syncs once it has one) or `worktree` (it uses the main checkout's memory) |
+| `waiting` | each file the next sync would move: the `change` (`added`, `changed` or `deleted`) and which side it comes `from` (`machine` or `repo`) |
+| `conflicts` | each file with two versions waiting for consolidation |
+| `own_values` | each settings `key` where this machine keeps its own value because both sides changed it; never the value, which could be private |
+| `held_back` | each settings `key` whose value stays on this machine because it is or could be a secret: `env` for the whole `env` block, or the list's key for an item in a list, such as `permissions.allow`; never the value |
+
+In the last four, `project` is the project's key, or `null` for a file in the home folder. `file` is the path inside
+the project (`memory/<note>.md`, `CLAUDE.local.md`, `.claude/settings.local.json`) or inside `~/.claude`
+(`CLAUDE.md`, `settings.json`), always with `/`.
+
+### diff
+
+```
+memloft diff
+```
+
+Fetches from the memory repo and shows, line by line, what a sync run now would change on this machine and in the repo,
+and which conflicts it would leave. It changes no memories on either side. Like `status`, it names settings keys but
+doesn't print their values.
+
+### consolidate
+
+```
+memloft consolidate
+```
+
+Runs Claude Code on the projects with conflicts or likely duplicates. It merges duplicate notes, fixes stale facts,
+settles the conflicts, and proposes moving notes that are filed under the wrong project. The result is a pull request
+in the memory repo. Nothing reaches any machine until the user merges it and the machine syncs.
+
+- It uses model time on the user's Claude account, so it only runs when the user runs it, never from a hook.
+- It needs the `claude` command, signed in. Without it, it exits with 1 and says so.
+- It works from what is in the memory repo, so run `memloft sync` first.
+- With nothing to consolidate, it says so and exits with 0.
+- If an earlier consolidation pull request is still open, it prints the link and exits with 1, without opening another.
+- If it pushed its branch but couldn't open the pull request, it names the branch and exits with 1.
+
+### config
+
+```
+memloft config [--json]
+```
+
+Shows every [setting](#settings), its value, and where the value came from. It doesn't change them: edit
+`~/.memloft/config.toml`.
+
+```json
+{
+  "file": "/home/you/.memloft/config.toml",
+  "settings": [
+    {"key": "repo.url", "value": "git@github.com:you/memories.git", "source": "file"},
+    {"key": "hooks.pull_minutes", "value": 15, "source": "default"}
+  ]
+}
+```
+
+| Field | What it holds |
+|---|---|
+| `file` | the settings file that was read, or `null` if there is none |
+| `settings` | every setting: its `key`, its `value` (`null` if it has none), and its `source`: `default`, `file` or `environment` |
+
+### hooks install
+
+```
+memloft hooks install
+```
+
+Turns automatic sync on for this machine: adds memloft's hooks to `~/.claude/settings.json` and leaves everything else
+in the file alone. Running it again changes nothing. If the file isn't valid JSON, memloft stops and leaves it as it is.
+
+memloft's own hooks are never synced, though the rest of `settings.json` is. So turning automatic sync on or off on one
+machine doesn't change the others.
+
+### hooks remove
+
+```
+memloft hooks remove
+```
+
+Turns automatic sync off for this machine: takes memloft's hooks out of `~/.claude/settings.json` and leaves everything
+else alone. If there are none, it does nothing and exits with 0. The machine stays joined to the memory repo, and
+`memloft sync` still works.
+
+### hooks status
+
+```
+memloft hooks status [--json]
+```
+
+Says whether memloft's hooks are installed on this machine. It exits with 0 either way.
+
+```json
+{
+  "file": "/home/you/.claude/settings.json",
+  "installed": false,
+  "hooks": [
+    {"event": "SessionStart", "installed": true},
+    {"event": "UserPromptSubmit", "installed": true},
+    {"event": "Stop", "installed": false}
+  ]
+}
+```
+
+| Field | What it holds |
+|---|---|
+| `file` | the Claude Code settings file that was read |
+| `installed` | `true` only if every hook is there; if some are missing, `memloft hooks install` adds them |
+| `hooks` | each Claude Code `event` memloft uses, and whether its hook is there |
+
+### hooks run
+
+```
+memloft hooks run
+```
+
+The command the installed hooks call. Claude Code runs it and passes the event on standard input; it isn't for use by
+hand. It is part of the interface because it is written into users' `settings.json`: a new version of memloft has to
+keep working with the hooks an older one installed.
+
+| Event | When | What it does |
+|---|---|---|
+| `SessionStart` | a session starts, resumes or was compacted | pulls |
+| `UserPromptSubmit` | the user sends a message | pulls, if the last pull was at least `hooks.pull_minutes` ago |
+| `Stop` | Claude finishes a turn | pushes, if a synced file changed |
+
+- **It always exits with 0,** whatever goes wrong, even when given arguments it doesn't know. Claude Code takes exit
+  code 2 from a hook as an order to block: it would drop the user's message, or keep Claude from ending its turn.
+- **It answers in Claude Code's JSON format for hooks.** After a pull, it tells Claude which notes are new or changed.
+  Errors and new conflicts are shown to the user, and the session carries on.
+- **It reads the settings file the hooks were installed with.** When `hooks install`, `init` or `join` is given
+  `--config FILE`, the installed hooks carry the file's full path.
+
+## Settings
+
+memloft reads settings from three places. A later one wins:
+
+1. the defaults that ship with memloft;
+2. `~/.memloft/config.toml`, or the file `--config` names;
+3. environment variables.
+
+| Key | Environment variable | Default | What it is |
+|---|---|---|---|
+| `repo.url` | `MEMLOFT_REPO_URL` | none | the memory repo; `init` and `join` write it |
+| `machine.name` | `MEMLOFT_MACHINE_NAME` | the computer's host name | what this machine is called in `status`, in the memory repo's history, and in notes that are true on one machine |
+| `checkouts.folders` | `MEMLOFT_CHECKOUTS_FOLDERS` | empty | folders to search for checkouts Claude Code hasn't opened on this machine yet, so their memories are there when it does |
+| `sync.claude_md` | `MEMLOFT_SYNC_CLAUDE_MD` | `true` | whether `~/.claude/CLAUDE.md` is synced; `false` if a dotfiles tool already manages it |
+| `settings.never_sync` | `MEMLOFT_SETTINGS_NEVER_SYNC` | empty | keys in `settings.json` and `settings.local.json` that stay on this machine, such as `permissions.defaultMode`; a key covers everything under it |
+| `hooks.pull_minutes` | `MEMLOFT_HOOKS_PULL_MINUTES` | 15 | the shortest time, in minutes, between pulls while a session is in use |
+
+```toml
+[repo]
+url = "git@github.com:you/memories.git"
+
+[checkouts]
+folders = ["~/git", "~/work"]
+```
+
+- **Environment variables** are named `MEMLOFT_<TABLE>_<KEY>`. Table names are one word, so each variable names exactly
+  one setting. A list is separated the way `PATH` is: `;` on Windows, `:` elsewhere. `true` and `false` are written
+  that way. An empty variable counts as not set.
+- **Paths** can start with `~`.
+- **A key memloft doesn't know** is a warning, and memloft carries on. A value of the wrong type is an error.
+- **The settings file is this machine's own.** It is never synced.
+
+## Leaving
+
+There is no command to leave a memory repo. Run `memloft sync` so nothing is left waiting, then `memloft hooks remove`,
+then delete `~/.memloft`. Claude Code's own files stay where they are.
