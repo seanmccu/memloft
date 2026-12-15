@@ -1,0 +1,80 @@
+"""The memory repo's URL: whether memloft takes it, and whether the repo behind it is private."""
+
+import re
+from http.client import HTTPException
+from urllib.error import HTTPError
+from urllib.parse import quote, urlsplit
+from urllib.request import Request, urlopen
+
+TIMEOUT_SECONDS = 20
+# What a git server answers with, and only if it lets the one asking read the repo
+READABLE = "application/x-git-upload-pack-advertisement"
+
+
+def url_problem(url: str) -> str | None:
+    """Why memloft doesn't take this URL for a memory repo, or None if it does. Never quotes the URL, which may hold a
+    secret."""
+    if has_credentials(url):
+        return "the URL has a user name, password or token in it: take it out, and let git sign in as it usually does"
+    if web_address(url) is None:
+        return "the memory repo's URL has to be an HTTPS or SSH one"
+    return None
+
+
+def has_credentials(url: str) -> bool:
+    """Whether the URL carries a secret, or could: an HTTPS user name can be a token. An SSH one can't."""
+    if "://" not in url:
+        return False
+    scheme, _, rest = url.partition("://")
+    user, at, _ = re.split(r"[/?#]", rest, maxsplit=1)[0].rpartition("@")
+    return bool(at) and (":" in user or scheme.lower() != "ssh")
+
+
+def web_address(url: str) -> str | None:
+    """The repo's HTTPS address, for an HTTPS or SSH URL, without a user name. None for any other URL."""
+    if "://" in url:
+        try:
+            parts = urlsplit(url)
+            host, port = parts.hostname, parts.port
+        except ValueError:
+            return None
+        if parts.scheme not in ("https", "ssh") or parts.query or parts.fragment:
+            return None
+        path = parts.path
+        if host and ":" in host:
+            host = f"[{host}]"
+        if host and port and parts.scheme == "https":  # an SSH port says nothing about the HTTPS one
+            host = f"{host}:{port}"
+    else:
+        # SSH's short form, user@host:path. One letter before the colon is a Windows drive, as it is for git.
+        match = re.fullmatch(r"(?:[^\s/\\:@]+@)?([^\s/\\:@]{2,}):(?!:)([^?#]+)", url)
+        if match is None:
+            return None
+        host, path = match.groups()
+    path = path.strip("/")
+    if not host or not path or re.search(r"[\x00-\x20\x7f]", url):
+        return None
+    return f"https://{host}/{quote(path, safe='/~%')}"
+
+
+def why_not_private(url: str) -> str | None:
+    """None if the repo is private. Otherwise what is wrong: anyone can read it, or there is no telling.
+
+    It asks the way a stranger's git would, with no sign-in. Only an answer of 401, "sign in first", counts as private.
+    A repo that isn't there gets that answer too, but then git can't clone or push to it either."""
+    address = web_address(url)
+    if address is None:
+        return "memloft can't tell whether the memory repo is private: its URL isn't an HTTPS or SSH one"
+    request = Request(f"{address}/info/refs?service=git-upload-pack", headers={"User-Agent": "git/2 (memloft)"})
+    try:
+        with urlopen(request, timeout=TIMEOUT_SECONDS) as answer:
+            if answer.headers.get_content_type() == READABLE:
+                return f"{address} is public: anyone could read your memories. Make it private first"
+            reason = "it answered with something other than a git repo"
+    except HTTPError as e:
+        if e.code == 401:
+            return None
+        reason = f"it answered with HTTP {e.code}"
+    except (OSError, HTTPException, ValueError) as e:
+        reason = str(e)
+    return f"memloft can't tell whether the memory repo is private, so it won't use it. It asked {address}: {reason}"

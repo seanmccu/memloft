@@ -95,18 +95,22 @@ memloft init <repo-url> [--no-hooks]
 Sets up the first machine. The repo has to exist already and be private; it can be empty. memloft:
 
 1. clones it into `~/.memloft`;
-2. writes `repo.url` to `~/.memloft/config.toml`, or to the file `--config` names;
-3. adds memloft's layout and this machine's memories to the repo, and pushes;
+2. adds memloft's layout and this machine's memories to the repo, and pushes;
+3. writes `repo.url` to `~/.memloft/config.toml`, or to the file `--config` names, which can be a new one;
 4. installs the hooks, as [`hooks install`](#hooks-install) does, unless given `--no-hooks`.
 
 This uploads memories. To see first which projects memloft finds on this machine, run `memloft status`, which works
 before `init`.
 
 `<repo-url>` is an HTTPS or SSH URL git can already clone and push to; memloft uses git's own sign-in. It refuses a
-URL with a password or token in it, since the URL is saved in the settings and shown by `memloft config`.
+URL with a password or token in it, since the URL is saved in the settings and shown by `memloft config`. That includes
+an HTTPS URL with only a user name, which can be a token.
 
-It stops, changing nothing, if this machine is already set up, or if the repo already holds memloft's layout (use
-`join`). If `init` fails partway, such as when the network drops, running it again finishes the job.
+When two checkouts of one project hold different versions of a note, the note is a conflict: it stays on this machine,
+out of the repo, until it is settled.
+
+It stops, changing nothing, if this machine is already set up, if the settings name another memory repo, or if the repo
+already holds memloft's layout (use `join`). If `init` fails partway, such as when the network drops, running it again finishes the job.
 
 ### join
 
@@ -115,7 +119,7 @@ memloft join <repo-url> [--no-hooks]
 ```
 
 Adds another machine. It takes the same steps as `init`, but the repo has to hold memloft's layout already (if not, use
-`init`), and the third step is a [`sync`](#sync): the repo's memories come to this machine and this machine's go to
+`init`), and the second step is a [`sync`](#sync): the repo's memories come to this machine and this machine's go to
 the repo. A note that exists on both sides with different text is a conflict, since there is no earlier sync to say
 which is newer.
 

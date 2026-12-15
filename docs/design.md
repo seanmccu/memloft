@@ -103,7 +103,9 @@ a public repo.
 A folder per agent, then a folder per project named after its git remote:
 
 ```
+memloft.json
 claude-code/
+  .gitattributes
   home/
     CLAUDE.md
     settings.json
@@ -115,10 +117,35 @@ claude-code/
         <note>.md
 ```
 
-- **Notes are kept byte for byte** as Claude Code wrote them. memloft's own bookkeeping stays out of them.
+- **`memloft.json` marks the repo as memloft's** and holds the layout's version, `{"layout": 1}`. A memloft that
+  doesn't know the version stops instead of guessing.
+- **Notes are kept byte for byte** as Claude Code wrote them. memloft's own bookkeeping stays out of them, and
+  `.gitattributes` keeps git from changing their line endings.
 - **`MEMORY.md` is not stored,** since each machine rebuilds it from the notes.
 - **The settings files are stored without the values held back** as secrets.
 - The folder per agent leaves room for other agents without moving anything.
+- **The history names the machine, not the user:** each commit's author is `machine.name` with the address
+  `memloft@localhost`. So memloft works where git has no name and email set, and a host that blocks pushes showing a
+  private email doesn't block it.
+
+### Telling whether the repo is private
+
+memloft asks the host for the repo the way a stranger's git would, over HTTPS with no sign-in. This needs no host's API
+and no token.
+
+| Answer | Verdict |
+|---|---|
+| git's own listing of the repo | public: refused |
+| 401, sign in first | private |
+| anything else, or no answer | can't tell: refused |
+
+GitHub, GitLab, Codeberg and Bitbucket all answer this way (checked 2026-12-14). They answer 401 for a repo that doesn't
+exist too, but then git can't clone it or push to it.
+
+- For an SSH URL, memloft asks the same host and path over HTTPS. A host that only serves SSH, or a host alias from
+  `~/.ssh/config`, can't be checked, so it is refused.
+- It asks before `init` or `join` changes anything, and again in the one function that pushes, about the URLs git will
+  really push to. The user's git settings can make those differ from the one in memloft's settings.
 
 ## memloft's own files
 
@@ -128,6 +155,7 @@ memloft keeps its own files on each machine in `~/.memloft`. None of them are sy
 |---|---|
 | `config.toml` | the user's settings |
 | `repo/` | memloft's working copy of the memory repo |
+| `repo.new/` | the working copy while `init` or `join` sets it up; it becomes `repo/` as the last step, so a machine with `repo/` is set up |
 | `manifest.json` | what every synced file looked like at the last sync |
 
 Settings are read in three layers, and a later one wins: the defaults that ship in the package, `config.toml`, then
