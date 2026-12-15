@@ -77,19 +77,20 @@ docs, so check them again when Claude Code changes in a way that touches memory.
 
 | Question | Windows | macOS | Linux |
 |---|---|---|---|
-| 1. Is memory loaded before the `SessionStart` hook? | Yes (2.1.325) | not checked | Yes in 2.1.325, no in 2.1.347 |
-| 2. Is `MEMORY.md` loaded again after compaction? | Yes, read from disk again (2.1.341, 2.1.345) | not checked | Yes, read from disk again (2.1.347) |
-| 3. What if another program changes a note Claude is editing? | Edit and Write refuse until Claude reads it again (2.1.345) | not checked | Write refuses; Edit applies if its text still matches (2.1.325, 2.1.347) |
-| 4. How is a path turned into a folder name? | See below (2.1.325) | not checked | See below (2.1.347) |
-| 5. Do worktrees share the main checkout's memory? | Yes, reads and writes (2.1.325, 2.1.345) | not checked | Yes, reads and writes (2.1.347) |
-| 6. Are unknown frontmatter fields kept? | Yes, but their shape can change (2.1.345) | not checked | Yes, but their shape can change (2.1.347) |
+| 1. Is memory loaded before the `SessionStart` hook? | Yes (2.1.325) | No (2.1.345) | Yes in 2.1.325, no in 2.1.347 |
+| 2. Is `MEMORY.md` loaded again after compaction? | Yes, read from disk again (2.1.341, 2.1.345) | Yes, read from disk again (2.1.345) | Yes, read from disk again (2.1.347) |
+| 3. What if another program changes a note Claude is editing? | Edit and Write refuse until Claude reads it again (2.1.345) | Write refuses; Edit applies if its text still matches (2.1.345) | Write refuses; Edit applies if its text still matches (2.1.325, 2.1.347) |
+| 4. How is a path turned into a folder name? | See below (2.1.325) | See below (2.1.345) | See below (2.1.347) |
+| 5. Do worktrees share the main checkout's memory? | Yes, reads and writes (2.1.325, 2.1.345) | Yes, reads and writes (2.1.345) | Yes, reads and writes (2.1.347) |
+| 6. Are unknown frontmatter fields kept? | Yes, but their shape can change (2.1.345) | Yes, but Claude Code moves them under `metadata:` (2.1.345) | Yes, but their shape can change (2.1.347) |
 
 **Where it was checked:** with the Claude Code versions in the table.
 
 - Windows 11: 2.1.325 (the `claude` command, in print mode, `claude -p`) and 2.1.341 to 2.1.345 (the Claude desktop
   app).
 - Linux: Ubuntu 24.04 under WSL 2, with 2.1.347 (the native build) in print mode, and 2.1.325 for questions 1 and 3.
-- macOS: not available yet.
+- macOS 27.2.1 (APFS, case-insensitive): 2.1.345, the `claude` command shipped with the Claude desktop app, in print
+  mode and in interactive sessions, and the desktop app itself for questions 3 and 6.
 
 **How:** every session writes a transcript to `~/.claude/projects/<folder>/<session id>.jsonl`. It records the cwd,
 the system prompt, and each file loaded into context with a timestamp: `MEMORY.md` shows up as an `instructions`
@@ -97,6 +98,10 @@ attachment of type `AutoMem`. Claude Code writes these even when the session the
 4 and 5 were answered from the transcripts of short `claude -p` runs in scratch folders. On Windows, question 2 was
 answered from transcripts of real sessions on the same machine; on Linux, from a scripted session fed several prompts
 through `--input-format stream-json`. Questions 3 and 6 were answered by running the tools and asking Claude.
+
+On macOS, Claude Code ran against a local stand-in for the Anthropic API that logs every request and replies from a
+script. The requests show exactly what reached the model and when, and the scripted replies drive tools (Read, Edit,
+Write) without a model choosing what to do. Interactive sessions were driven through a pseudo-terminal.
 
 ### 1. Hook order
 
@@ -109,12 +114,15 @@ It depends on the version, not the platform.
 - **2.1.347** (Linux) waits for the hook. The same 2-second hook finished at 02:00:47.790, the session loaded the
   index it had just written at 02:00:47.822, and the first session in a new checkout saw the hook's notes.
   Windows wasn't checked on this version.
+- **2.1.345** (macOS) waits for the hook too, in print mode and in an interactive session. With a hook that sleeps 12
+  seconds before rewriting `MEMORY.md`, and a prompt typed 3 seconds after starting, the first request carried the
+  hook's index. A hook that creates `MEMORY.md` in a new checkout works the same way.
 
 So with current versions, notes memloft pulls in `SessionStart` reach the session that is starting. memloft can't
 rely on that while older versions are in use: with them the notes only reach the next session, unless the hook also
 hands them to Claude Code another way, such as in the hook's own output.
 
-Checked in print mode only. An interactive session may order these differently.
+Checked in print mode on Windows and Linux; on macOS, interactive sessions behaved the same as print mode.
 
 ### 2. Compaction
 
@@ -125,6 +133,9 @@ Yes. After every compaction, Claude Code attaches `MEMORY.md` again, read from d
 - **Linux:** a session loaded an index naming codeword A; the index was then changed to B on disk. Without
   compaction, the session kept A to the end and answered A. After `/compact`, the next turn attached the index again
   and Claude answered B. Resuming a session with `--resume` also reads it again.
+- **macOS:** the same test in an interactive session. Without compaction, the next turn kept A and added a diff
+  showing the change to B. After `/compact`, and after an automatic compaction, the next request carried the index
+  read again from disk, B, and no longer had A.
 
 So `MEMORY.md` is not reloaded when it changes, only at these points. Notes memloft pulls in mid-session reach a long
 session at its next compaction.
@@ -138,8 +149,8 @@ Claude Code notices a file that changed after Claude last read it. What it does 
 - **Edit** refused the same way on Windows, in the desktop app. On Linux, in the `claude` command (2.1.325 and
   2.1.347), it applied the edit if the text it replaces was still there, kept the other program's change, and told
   Claude: "the file had been modified on disk since you last read it — the edit applied cleanly, but the file
-  contains other changes not in your context." Whether that difference comes from the platform or from the desktop
-  app wasn't settled.
+  contains other changes not in your context." macOS (2.1.345) did the same, both in the `claude` command and in the
+  desktop app. So the difference isn't the desktop app: Windows refuses where macOS and Linux apply the edit.
 
 Either way, a change memloft makes isn't silently overwritten by these tools. Two gaps remain: the check can't cover a
 change made between it and the write itself, and commands Claude runs through its shell tool (`sed -i`, `cat >`)
@@ -155,13 +166,20 @@ Every character of the checkout's absolute path that isn't an ASCII letter or di
 | `C:\…\café-ü` | `C--…-caf---` (each non-ASCII letter is one `-`) |
 | `C:\…\e😀x` | `C--…-e--x` (a character outside the Basic Multilingual Plane is two `-`, one per UTF-16 unit) |
 | `/home/you/git/app` | `-home-you-git-app` |
+| `/tmp/app` on macOS | `-private-tmp-app` (the path is resolved first, see below) |
 
-The rule is the same on Windows and Linux, including for non-ASCII names and long paths.
+The rule is the same on Windows, macOS and Linux, including for non-ASCII names and long paths.
 
 - **Long paths:** a name over 200 characters is cut to 200 and followed by `-` and a short hash, such as
-  `…bbbbbbbb-86bhao` (207 characters). The hash isn't documented, so memloft can't compute these names; it has to find
-  them, for example by the 200-character prefix.
-- **Letter case:** on Linux, `plain` and `Plain` are different folders, and they get different memory folders.
+  `…bbbbbbbb-86bhao` (207 characters). The hash isn't documented. On macOS it matched, for two long paths (one of them
+  non-ASCII), Java's `String.hashCode` over the path's UTF-16 code units, made positive and written in base 36. memloft
+  can compute names with that, but since it isn't documented, it should also find folders by the 200-character prefix.
+- **Path resolution on macOS:** the path is resolved before it's turned into a name. Symlinks are followed, so
+  `/tmp/app` gives `-private-tmp-app`; letter case is the case on disk, so `cd ~/Git/app` into a folder named `git`
+  uses `-Users-you-git-app`; and Unicode is normalized to NFC, so the composed and decomposed spellings of `résumé`
+  both give `r-sum-`.
+- **Letter case:** on Linux, `plain` and `Plain` are different folders, and they get different memory folders. On
+  macOS's default case-insensitive disk, they're the same folder and get one memory folder.
 - **One checkout seen from Windows and WSL** gets two folders: `C:\Users\you\git\app` is `C--Users-you-git-app`
   on Windows and `/mnt/c/Users/you/git/app` is `-mnt-c-Users-you-git-app` in WSL. Matching by git remote joins them.
 - **Drive letter case:** a session started in `c:\…` (the cwd recorded in lowercase) used the same `C--…` folder as
@@ -175,7 +193,7 @@ The rule is the same on Windows and Linux, including for non-ASCII names and lon
 Yes. A session in a worktree made with `git worktree add`, outside the main checkout, loaded the main checkout's
 `MEMORY.md`, and its system prompt pointed it at the main checkout's memory folder for writing. Its transcript still
 went to a folder named after the worktree's own path, which got no `memory` folder. The same holds for the desktop
-app's worktrees under `.claude/worktrees/`, and on Linux.
+app's worktrees under `.claude/worktrees/`, on Linux, and on macOS.
 
 So memloft uses the main checkout's path (git's common directory) for memory, and can't use a transcript's folder to
 find a session's memory.
@@ -192,6 +210,23 @@ Claude (Opus 5.5) given no hint that the fields mattered:
 The same two tasks gave the same results on Linux (2.1.347, Opus 5.5 through `claude -p`): the update left the
 frontmatter alone, and the merge turned `machine:` into `[laptop-7, desktop-2]`.
 
+On macOS (2.1.345), Claude Code itself rewrites the frontmatter of a note in a project's memory folder whenever
+Claude edits or writes it, whatever the model does. Checked with scripted Edit and Write calls in the `claude` command,
+and seen on a note written in the desktop app:
+
+- every key other than `name` and `description` moves under `metadata:`, value kept: a top-level `repos:` becomes
+  `metadata.repos`;
+- it adds `metadata.node_type: memory`, `metadata.originSessionId` and `metadata.modified`, and the last two change on
+  every write;
+- the YAML is written out again, so quoting and layout can change, and a blank line follows the frontmatter;
+- a Write whose new text leaves a field out drops it: nothing is carried over from the old file.
+
+The same Edit on a note outside a memory folder left its frontmatter exactly as it was. The Windows and Linux runs
+above don't say whether their notes were in a memory folder, so whether Claude Code does this there too wasn't
+checked.
+
 So memloft's fields survive Claude's rewrites, but not always in the shape memloft wrote them. memloft has to read
-them loosely (a value or a list) and must not depend on them for anything a lost field would break. This is model
+them loosely (a value or a list, at the top level or under `metadata:`), should write its own fields under
+`metadata:`, and must not depend on them for anything a lost field would break. It also leaves `originSessionId` and
+`modified` out when it compares two copies of a note, or every write would look like a conflict. The model's part is
 behavior from four samples, not a guarantee.
