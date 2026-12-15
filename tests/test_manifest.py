@@ -6,7 +6,7 @@ from memloft.manifest import Entry, Manifest, ManifestError, Pair, load, save
 
 URL = "git@github.com:you/memories.git"
 PAIR = Pair("projects/app/memory", "claude-code/repos/github.com/you/app/memory")
-ENTRIES = {"build.md": Entry("abc"), "café.md": Entry("def", kept=True)}
+ENTRIES = {"build.md": Entry("abc"), "café.md": Entry("def", kept=True, machines=("laptop-7", "desktop-2"))}
 
 
 def test_it_reads_back_what_it_saved(tmp_path: Path) -> None:

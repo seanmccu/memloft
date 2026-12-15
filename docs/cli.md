@@ -140,6 +140,10 @@ was at the last sync:
 | both sides changed it differently | a conflict: both versions are kept, this machine's as `<note>.conflict-<hash>.md` |
 | one side deleted it, the other changed it | a conflict: the changed version is kept |
 
+A note with a `machine:` field in its frontmatter [is about that machine only](design.md#notes-that-are-true-on-one-machine).
+It syncs like any other, and its line in `MEMORY.md` says which machine it is about. If Claude dropped the field while
+rewriting the note, `sync` puts it back.
+
 `settings.json` and `settings.local.json` merge key by key. A key both sides changed isn't a conflict: each machine
 keeps its own value, and `status` lists the key. Values held back as secrets aren't merged: `status` lists their keys
 too.

@@ -117,13 +117,41 @@ Some rules are there only so that nothing is lost:
 - **Some files are left out,** on both sides, and reported: links, names Windows can't have, and names that differ only
   in upper and lower case or in how accents are stored, which would overwrite each other on Windows and macOS.
 
+## Notes that are true on one machine
+
+Some notes are true on one machine only: "the build runs from the D: drive". A `machine:` field in a note's
+frontmatter names the machine it is about, as `machine.name` has it:
+
+```
+---
+name: build-drive
+description: The build runs from the D: drive
+metadata:
+  type: project
+  machine: desktop-2
+---
+```
+
+The note still syncs to every machine, so the user sees it everywhere. Its line in `MEMORY.md` says which machine it is
+about, and that is what keeps Claude from taking it for true elsewhere.
+
+- **The field is read loosely,** since [Claude and Claude Code reshape it](#6-unknown-frontmatter): at the top level or
+  under `metadata:`, with one machine or a list of them.
+- **memloft puts the field back if it was dropped.** The manifest records the machines each note named at the last
+  sync. If this machine's copy has no `machine:` field now, the sync adds it again, under `metadata:`, before it
+  compares the note. A field with another value is a change like any other.
+- **To make the note true everywhere, leave the field empty** (`machine:`). Removing it looks the same as Claude
+  dropping it, so it comes back. Removing it in the memory repo works too, since the user reviews what changes there.
+
 ## `MEMORY.md` is rebuilt, never merged
 
 `MEMORY.md` is derived from the notes: one line per note. memloft rebuilds it from the merged notes on every sync
 instead of merging the copies from each machine, so it can't conflict or drift from the notes it lists.
 
 A line is `- [name](file.md) — description`, from the note's frontmatter, and the lines are in order of file name, so
-every machine writes the same list. A title Claude wrote in the index itself is replaced by the note's name.
+every machine writes the same list. A title Claude wrote in the index itself is replaced by the note's name. A note
+[about one machine](#notes-that-are-true-on-one-machine) has that first:
+`- [name](file.md) — only on desktop-2: description`.
 
 - **Other text in the file stays,** above the list. It isn't in any note, so dropping it would lose it. It stays on
   that machine.
@@ -157,8 +185,8 @@ claude-code/
 
 - **`memloft.json` marks the repo as memloft's** and holds the layout's version, `{"layout": 1}`. A memloft that
   doesn't know the version stops instead of guessing.
-- **Notes are kept byte for byte** as Claude Code wrote them. memloft's own bookkeeping stays out of them, and
-  `.gitattributes` keeps git from changing their line endings.
+- **Notes are kept byte for byte** as Claude Code wrote them, except that memloft puts back a `machine:` field Claude
+  dropped. memloft's own bookkeeping stays out of them, and `.gitattributes` keeps git from changing their line endings.
 - **`MEMORY.md` is not stored,** since each machine rebuilds it from the notes.
 - **The settings files are stored without the values held back** as secrets.
 - The folder per agent leaves room for other agents without moving anything.
@@ -194,7 +222,7 @@ memloft keeps its own files on each machine in `~/.memloft`. None of them are sy
 | `config.toml` | the user's settings |
 | `repo/` | memloft's working copy of the memory repo |
 | `repo.new/` | the working copy while `init` or `join` sets it up; it becomes `repo/` as the last step, so a machine with `repo/` is set up |
-| `manifest.json` | what every synced file looked like at the last sync, as a hash, and which memory repo that was with |
+| `manifest.json` | what every synced file looked like at the last sync, as a hash, the machines each note named, and which memory repo that was with |
 
 Settings are read in three layers, and a later one wins: the defaults that ship in the package, `config.toml`, then
 environment variables (`MEMLOFT_<TABLE>_<KEY>`).

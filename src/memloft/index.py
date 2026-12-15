@@ -1,12 +1,12 @@
 """MEMORY.md, Claude Code's index of a project's notes: one line per note, made from the note's own frontmatter."""
 
-import json
 import re
 from collections.abc import Mapping
 from pathlib import Path
 
 from memloft import files
 from memloft.allowlist import INDEX
+from memloft.frontmatter import fields, machines
 
 # An index line, as Claude Code or memloft writes it: "- [title](note.md)", and maybe more. A link out of the folder
 # isn't one.
@@ -50,45 +50,13 @@ def contents(notes: Mapping[str, bytes], old: bytes = b"") -> bytes:
 
 
 def entry(file: str, note: bytes) -> str:
-    """A note's index line: its name and description, or its file's name if it doesn't say."""
-    fields = frontmatter(note)
+    """A note's index line: its name and description, or its file's name if it doesn't say.
+
+    A note that is true on some machines only says so first, since it would read as true everywhere."""
+    found = fields(note)
     # A ] would end the link's text early
-    title = (fields.get("name") or file.removesuffix(".md")).replace("[", "(").replace("]", ")")
-    description = fields.get("description")
-    return f"- [{title}]({file})" + (f" — {description}" if description else "")
-
-
-def frontmatter(note: bytes) -> dict[str, str]:
-    """A note's top-level frontmatter fields, each as one line of text.
-
-    Read loosely, not as YAML: Claude writes these by hand, and a description with a colon in it isn't valid YAML."""
-    lines = note.decode("utf-8-sig", "replace").replace("\r\n", "\n").split("\n")
-    if lines[0].rstrip() != "---":
-        return {}
-    fields: dict[str, list[str]] = {}
-    key = None
-    for line in lines[1:]:
-        if line.rstrip() == "---":
-            return {key: _text(parts) for key, parts in fields.items()}
-        field = re.match(r"([\w-]+):(?:\s+(.*))?$", line)
-        if field:
-            key = field[1]
-            fields[key] = [field[2] or ""]
-        elif key and line[:1] in (" ", "\t"):
-            fields[key].append(line)  # the value goes on
-    return {}  # the frontmatter never ends, so it isn't frontmatter
-
-
-def _text(parts: list[str]) -> str:
-    """A field's value, without YAML's quotes or the sign that a block of text follows."""
-    if re.fullmatch(r"[|>][-+\d]*\s*", parts[0]):
-        parts = parts[1:]
-    text = " ".join(" ".join(parts).split())
-    if len(text) > 1 and text[0] == text[-1] == '"':
-        try:
-            return " ".join(str(json.loads(text)).split())
-        except ValueError:
-            return text[1:-1]
-    if len(text) > 1 and text[0] == text[-1] == "'":
-        return text[1:-1].replace("''", "'")
-    return text
+    title = (found.get("name") or file.removesuffix(".md")).replace("[", "(").replace("]", ")")
+    only_on = machines(note)
+    says = [f"only on {', '.join(only_on)}" if only_on else "", found.get("description", "")]
+    text = ": ".join(part for part in says if part)
+    return f"- [{title}]({file})" + (f" — {text}" if text else "")
