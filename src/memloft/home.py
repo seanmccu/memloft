@@ -32,6 +32,11 @@ class Home:
         return self.root / "repo.new"
 
     @property
+    def consolidation(self) -> Path:
+        """A copy of the memory repo that is there only while memloft consolidate runs."""
+        return self.root / "consolidation"
+
+    @property
     def manifest(self) -> Path:
         """What every synced file looked like at the last sync."""
         return self.root / "manifest.json"
