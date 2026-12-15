@@ -10,8 +10,8 @@ The design is in [docs/design.md](docs/design.md), and the commands, options and
 [docs/cli.md](docs/cli.md).
 
 **Status:** being built, not released yet. So far memloft syncs each project's memory notes and your
-`~/.claude/CLAUDE.md`, when you run `memloft sync`. Settings files, each checkout's personal files, syncing by itself
-and consolidation come next. The work is tracked in this repo's issues.
+`~/.claude/CLAUDE.md`, by itself while you use Claude Code and when you run `memloft sync`. Settings files, each
+checkout's personal files and consolidation come next. The work is tracked in this repo's issues.
 
 ## Setting up a machine
 
@@ -27,6 +27,8 @@ unless `sync.claude_md` is `false`. Git has to be able to push to the repo alrea
 one it can't tell is private.
 
 `join` brings what is in the repo to this machine and sends what is on this machine to the repo.
+
+Both also turn [automatic sync](#automatic-sync) on. Give them `--no-hooks` to leave it off.
 
 ## Syncing
 
@@ -60,6 +62,26 @@ has the rules.
 All three commands exit with 0 when all is well, 1 on an error, and 3 while a conflict waits (`diff`: if a sync would
 leave one). `--quiet` prints only problems. [docs/cli.md](docs/cli.md) has the details.
 
+## Automatic sync
+
+memloft syncs from Claude Code's own hooks, so there is nothing to keep running:
+
+- **After every turn,** it pushes if a note or your `CLAUDE.md` changed.
+- **When a session starts, resumes or was compacted,** it pulls.
+- **When you send a message,** it pulls if the last pull was at least 15 minutes ago (`hooks.pull_minutes`), and tells
+  Claude which notes are new.
+
+A sync that fails never stops a session: you see why, and the next one tries again.
+
+```
+memloft hooks install     # turn it on
+memloft hooks remove      # turn it off
+memloft hooks status      # is it on?
+```
+
+They change only memloft's own hooks in `~/.claude/settings.json`, on this machine only. The hooks run `memloft`, so it
+has to be on your PATH.
+
 ## Settings
 
 | Setting | Environment variable | Default | What it is |
@@ -69,6 +91,7 @@ leave one). `--quiet` prints only problems. [docs/cli.md](docs/cli.md) has the d
 | `sync.claude_md` | `MEMLOFT_SYNC_CLAUDE_MD` | `true` | whether `~/.claude/CLAUDE.md` is synced; `false` if a dotfiles tool already manages it |
 | `checkouts.folders` | `MEMLOFT_CHECKOUTS_FOLDERS` | none | folders to search for checkouts Claude Code hasn't opened on this machine yet |
 | `settings.never_sync` | `MEMLOFT_SETTINGS_NEVER_SYNC` | none | keys in Claude Code's `settings.json` and `settings.local.json` that stay on this machine, such as `permissions.defaultMode`; a key covers everything under it. Takes effect once syncing is built |
+| `hooks.pull_minutes` | `MEMLOFT_HOOKS_PULL_MINUTES` | 15 | the shortest time, in minutes, between pulls while a session is in use |
 
 Set them in `~/.memloft/config.toml`, which memloft works without:
 

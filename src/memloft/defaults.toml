@@ -1,5 +1,5 @@
 # memloft's settings and their defaults. Every setting is listed here, and its default decides its type: text, a
-# list of text, or true or false. Empty text means the setting has no value.
+# list of text, true or false, or a whole number. Empty text means the setting has no value.
 
 [repo]
 # The memory repo's URL
@@ -20,3 +20,7 @@ folders = []
 [settings]
 # Keys in Claude Code's settings.json and settings.local.json that stay on this machine
 never_sync = []
+
+[hooks]
+# The shortest time, in minutes, between pulls while a session is in use
+pull_minutes = 15

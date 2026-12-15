@@ -15,6 +15,7 @@ DEFAULTS = {
     "sync": {"claude_md": True},
     "checkouts": {"folders": []},
     "settings": {"never_sync": []},
+    "hooks": {"pull_minutes": 15},
 }
 FILE = Path("config.toml")
 
@@ -58,6 +59,7 @@ def test_the_file_wins_over_the_defaults_one_key_at_a_time() -> None:
         "sync.claude_md": Source.DEFAULT,
         "checkouts.folders": Source.DEFAULT,
         "settings.never_sync": Source.DEFAULT,
+        "hooks.pull_minutes": Source.DEFAULT,
     }
 
 
@@ -180,6 +182,7 @@ def test_load_without_a_config_gives_the_packages_defaults_and_creates_nothing(t
         "sync.claude_md": True,
         "checkouts.folders": [],
         "settings.never_sync": [],
+        "hooks.pull_minutes": 15,
     }
     assert list(tmp_path.iterdir()) == []
 
@@ -265,3 +268,23 @@ def test_the_readme_lists_every_setting(tmp_path: Path) -> None:
     readme = (Path(__file__).parents[1] / "README.md").read_text(encoding="utf-8")
     for setting in load(Home(tmp_path), {}).all:
         assert f"| `{setting.key}` | `{env_name(setting.key)}` |" in readme
+
+
+def test_a_whole_number_is_read_from_the_file_or_a_variable() -> None:
+    assert settled().pull_minutes == 15
+    assert settled({"hooks": {"pull_minutes": 0}}).pull_minutes == 0
+    settings = settled({"hooks": {"pull_minutes": 20}}, {"MEMLOFT_HOOKS_PULL_MINUTES": "30"})
+    assert settings.pull_minutes == 30
+    assert sources(settings)["hooks.pull_minutes"] is Source.ENVIRONMENT
+
+
+@pytest.mark.parametrize("value", ["15", 1.5, True, -1])
+def test_a_wrong_number_in_the_file_is_an_error(value: object) -> None:
+    with pytest.raises(SettingsError, match="hooks.pull_minutes must be a whole number, 0 or more"):
+        settled({"hooks": {"pull_minutes": value}})
+
+
+@pytest.mark.parametrize("text", ["soon", "1.5", "-1"])
+def test_a_wrong_number_in_a_variable_is_an_error(text: str) -> None:
+    with pytest.raises(SettingsError, match="MEMLOFT_HOOKS_PULL_MINUTES must be a whole number, 0 or more"):
+        settled(None, {"MEMLOFT_HOOKS_PULL_MINUTES": text})
