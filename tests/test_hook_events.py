@@ -246,6 +246,14 @@ def test_claude_hears_of_each_note_once_as_it_is_now() -> None:
     assert said and "differs: new: a.md; changed: B.md; deleted: c.md." in said
 
 
+def test_claude_hears_of_the_users_instructions_but_not_of_settings_files() -> None:
+    settings = [File(None, "settings.json"), File(APP, ".claude/settings.local.json")]
+    assert describe(Arrival(i, file, Kind.CHANGED) for i, file in enumerate(settings)) is None
+    every = [*settings, File(None, "CLAUDE.md"), File(APP, "CLAUDE.local.md")]
+    said = describe(Arrival(i, file, Kind.CHANGED) for i, file in enumerate(every))
+    assert said and "differs: changed: CLAUDE.local.md (in the project's checkout), ~/.claude/CLAUDE.md." in said
+
+
 def test_a_long_list_is_cut() -> None:
     said = describe(Arrival(i, note(f"{i:03}.md"), Kind.ADDED) for i in range(MOST_NAMES + 3))
     assert said and f"{MOST_NAMES - 1:03}.md and 3 more." in said and f"{MOST_NAMES:03}.md" not in said

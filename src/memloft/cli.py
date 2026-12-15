@@ -263,7 +263,8 @@ def diff(home: Home, settings: Settings, *, quiet: bool) -> int:
 
 
 def scope_of(settings: Settings, projects: Projects) -> Scope:
-    return Scope(projects.found, claude_md=settings.sync_claude_md)
+    checkouts = {key: [projects.checkouts[folder] for folder in folders] for key, folders in projects.found.items()}
+    return Scope(projects.found, settings.sync_claude_md, checkouts, settings.never_sync)
 
 
 def install_hooks(home: Home, config: Path | None, *, quiet: bool) -> None:

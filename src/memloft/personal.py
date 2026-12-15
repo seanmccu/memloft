@@ -9,11 +9,12 @@ from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
-from memloft.claude_settings import sync_settings
+from memloft import claude_settings, sync
+from memloft.claude_settings import LINK, Copy, stored_text, sync_settings
 from memloft.git import hide, tracked
 from memloft.manifest import Manifest, Pair
-from memloft.notes import RESTORING, project_folder, read
-from memloft.sync import Side, Write, plan, sync_files
+from memloft.notes import RESTORING, project_folder, read, sort_out
+from memloft.sync import Side, Write, passes, plan, preview_files, sync_files, waiting_conflicts
 from memloft.versions import original_name
 
 LOCAL = "CLAUDE.local.md"
@@ -23,6 +24,7 @@ SETTINGS_IN_REPO = "settings.local.json"
 # How git is told to ignore second versions of CLAUDE.local.md
 CONFLICTS = "CLAUDE.local.conflict-*.md"
 
+IN_A_LINK = "its folder is a link, so something else manages it"
 COMMITTED = "the project has it committed, so git carries it already"
 
 
@@ -38,6 +40,15 @@ class Result:
     held_back: set[str] = field(default_factory=set)  # settings keys with a value that could be a secret
 
 
+@dataclass(frozen=True)
+class Preview:
+    """What a sync would do to one project's personal files, without doing it."""
+
+    local: sync.Preview  # CLAUDE.local.md, for each checkout's path
+    settings: claude_settings.Preview
+    left_out: Mapping[str, str]  # what memloft won't sync, besides what those two leave out
+
+
 def sync_checkouts(
     repo: Path, project: str, checkouts: Iterable[str], manifest: Manifest, never_sync: Collection[str] = ()
 ) -> tuple[Manifest, Result]:
@@ -45,26 +56,75 @@ def sync_checkouts(
     project's key, and checkouts are the paths of its checkouts on this machine.
 
     Returns the manifest to save once the push went through."""
-    # resolve: one checkout can be recorded under several spellings of its path, and the manifest needs one
-    paths = list(dict.fromkeys(Path(checkout).resolve() for checkout in checkouts))
-    stored = repo / project_folder(project)
-    if not any(_has_any(path, stored, manifest) for path in paths):
-        return manifest, Result()
-    committed = {path: found for path in paths if (found := tracked(path, (LOCAL, SETTINGS))) is not None}
+    stored = (file.name for file in (repo / project_folder(project)).glob("*"))
+    committed = _with_git(checkouts, stored, manifest)
     results: dict[Path, Result] = {}
     writes: list[Write] = []
-    # What a later checkout adds to the repo has to reach the earlier ones too
-    for path in [*committed, *list(committed)[:-1]]:
+    for path in passes(list(committed)):
         manifest, results[path] = _sync_checkout(path, repo, project, committed[path], manifest, never_sync)
         writes += results[path].writes
     return manifest, _together(writes, results)
 
 
-def _has_any(checkout: Path, stored: Path, manifest: Manifest) -> bool:
-    """Whether there is anything to sync. Most projects have no personal files, and then git needn't be asked."""
-    if any(True for folder in (checkout, stored) for _ in folder.glob("CLAUDE.local*.md")):
-        return True
-    if os.path.lexists(checkout / SETTINGS) or (stored / SETTINGS_IN_REPO).exists():
+def preview_checkouts(
+    stored: Mapping[str, bytes | None],
+    project: str,
+    checkouts: Iterable[str],
+    manifest: Manifest,
+    never_sync: Collection[str] = (),
+) -> Preview:
+    """What sync_checkouts would do. stored is what the memory repo holds in the project's folder."""
+    committed = _with_git(checkouts, stored, manifest)
+    left_out = {name: COMMITTED for names in committed.values() for name in names}
+    local = {str(path): path for path, names in committed.items() if LOCAL not in names}
+    found = sort_out(stored, "", _is_local)
+    files = preview_files(local, project_folder(project), found, manifest, _is_local, started_over=True)
+    copies = {}
+    for path, names in committed.items():
+        here = path / SETTINGS
+        if SETTINGS in names:
+            continue
+        if _in_a_link(here) or here.is_symlink():
+            left_out[SETTINGS] = IN_A_LINK if _in_a_link(here) else LINK
+        else:
+            copies[str(path)] = Copy(_read(here), manifest.settings_values(_settings_pair(path, project)))
+    settings = claude_settings.preview(copies, stored_text(stored, SETTINGS_IN_REPO), never_sync)
+    return Preview(files, settings, left_out)
+
+
+def checkout_conflicts(project: str, checkouts: Iterable[str], manifest: Manifest) -> set[str]:
+    """The files in a project's checkouts that wait for consolidation."""
+    pairs = [_local_pair(path, project) for path in _resolved(checkouts)]
+    return {name for pair in pairs for name in waiting_conflicts(manifest.entries(pair))}
+
+
+def _with_git(checkouts: Iterable[str], stored: Iterable[str], manifest: Manifest) -> dict[Path, set[str]]:
+    """The checkouts to sync, and which of the personal files each has in git. stored names what the memory repo holds
+    in the project's folder."""
+    paths = _resolved(checkouts)
+    in_repo = any(_is_local(name) or name == SETTINGS_IN_REPO for name in stored)
+    # Most projects have no personal files, and then git needn't be asked
+    if not in_repo and not any(_has_any(path, manifest) for path in paths):
+        return {}
+    return {path: found for path in paths if (found := tracked(path, (LOCAL, SETTINGS))) is not None}
+
+
+def _resolved(checkouts: Iterable[str]) -> list[Path]:
+    """One checkout can be recorded under several spellings of its path, and the manifest needs one."""
+    return list(dict.fromkeys(Path(checkout).resolve() for checkout in checkouts))
+
+
+def _local_pair(checkout: Path, project: str) -> Pair:
+    return Pair(str(checkout), project_folder(project))
+
+
+def _settings_pair(checkout: Path, project: str) -> Pair:
+    return Pair(str(checkout / SETTINGS), f"{project_folder(project)}/{SETTINGS_IN_REPO}")
+
+
+def _has_any(checkout: Path, manifest: Manifest) -> bool:
+    """Whether a checkout has personal files, or had them at the last sync."""
+    if any(True for _ in checkout.glob("CLAUDE.local*.md")) or os.path.lexists(checkout / SETTINGS):
         return True
     # Files that are gone from both sides have to leave the manifest too
     synced = {pair.machine for known in (manifest.folders, manifest.settings) for pair, held in known.items() if held}
@@ -81,9 +141,9 @@ def _sync_checkout(
 ) -> tuple[Manifest, Result]:
     result = Result(left_out=dict.fromkeys(committed, COMMITTED))
     if LOCAL not in committed:
-        manifest = _sync_local(checkout, repo, Pair(str(checkout), project_folder(project)), manifest, result)
+        manifest = _sync_local(checkout, repo, _local_pair(checkout, project), manifest, result)
     if SETTINGS not in committed:
-        pair = Pair(str(checkout / SETTINGS), f"{project_folder(project)}/{SETTINGS_IN_REPO}")
+        pair = _settings_pair(checkout, project)
         manifest = _sync_local_settings(checkout, repo / pair.repo, pair, manifest, never_sync, result)
     return manifest, result
 
@@ -111,27 +171,27 @@ def _sync_local_settings(
     checkout: Path, stored: Path, pair: Pair, manifest: Manifest, never_sync: Collection[str], result: Result
 ) -> Manifest:
     here = checkout / SETTINGS
-    if here.parent.is_symlink() or here.parent.is_junction():
-        result.left_out[SETTINGS] = "its folder is a link, so something else manages it"
+    if _in_a_link(here):
+        result.left_out[SETTINGS] = IN_A_LINK
         return manifest
-    before = {Side.MACHINE: _read(here), Side.REPO: _read(stored)}
-    if before[Side.MACHINE] is None:
-        if before[Side.REPO] is None:
+    if _read(here) is None:
+        if _read(stored) is None:
             return manifest.with_settings(pair, {}) if manifest.settings_values(pair) else manifest
         hide(checkout, SETTINGS)
     manifest, done = sync_settings(here, stored, pair, manifest, never_sync)
     if done.plan.left_out:
         result.left_out[SETTINGS] = done.plan.left_out
         return manifest
-    if done.machine_changed:
-        result.writes.append(Write(Side.MACHINE, SETTINGS, before[Side.MACHINE], done.plan.machine))
-    if done.repo_changed:
-        result.writes.append(Write(Side.REPO, SETTINGS, before[Side.REPO], done.plan.repo))
+    result.writes += [replace(write, name=SETTINGS) for write in done.writes]
     if done.busy:
         result.busy.add(SETTINGS)
     result.own_values |= set(done.plan.own_values)
     result.held_back |= set(done.plan.held_back)
     return manifest
+
+
+def _in_a_link(settings: Path) -> bool:
+    return settings.parent.is_symlink() or settings.parent.is_junction()
 
 
 def _is_local(name: str) -> bool:

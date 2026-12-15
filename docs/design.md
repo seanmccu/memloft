@@ -306,13 +306,15 @@ offline doesn't slow every message.
 
 **The check after a turn has to be quick.** Working out what waits to sync asks git about every checkout, which takes
 seconds. So memloft first compares the sizes and times of the synced files with how they were when nothing waited, which
-takes milliseconds, and looks further only if they differ.
+takes milliseconds, and looks further only if they differ. It doesn't look at the files in checkouts here, since finding
+the checkouts is the slow part: a change to `CLAUDE.local.md` or `settings.local.json` goes with the next push or pull.
 
 **Telling Claude what arrived.** `MEMORY.md` is loaded only [at a few points](#2-compaction), so the hook's answer names
 the notes that arrived since. One pull serves every session on the machine, and a push can bring notes in too, when
 nothing can be said: an answer to `Stop` would make Claude go on working. So memloft keeps a list of what arrived, and
 each session's place in it, and tells a session at its next message. It names the files and doesn't repeat what is in
-them. If the list is lost, a session finds the notes at its next compaction.
+them. If the list is lost, a session finds the notes at its next compaction. Settings files aren't named: they can hold
+secrets, and Claude Code applies them itself.
 
 **The hooks call `memloft` by name,** not by its full path: the line means the same in sh, Git Bash and PowerShell, and
 it keeps working when an update moves the program.
