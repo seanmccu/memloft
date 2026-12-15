@@ -52,17 +52,6 @@ and sync, or have Claude Code do it with [`memloft consolidate`](#consolidating)
 another changed, the changed note is kept, and waits as a conflict until `memloft consolidate` settles it or you change
 or delete it again.
 
-**A note can be about several projects.** List them in its frontmatter, and each one on your machines gets a copy:
-
-```
-metadata:
-  repos: [github.com/you/app, github.com/you/site]
-```
-
-A copy is called `<note>.from-<project>-<hash>.md`. Editing any of them changes the note everywhere. Deleting a copy
-doesn't delete the note: it waits as a conflict until `memloft consolidate` settles it, the note changes or you put the
-copy back. [docs/design.md](docs/design.md#notes-about-several-projects) has the rules.
-
 **Settings files merge setting by setting.** If two machines changed the same one, each keeps its own value. `status`
 lists those, and the settings that stay on this machine because they could be a secret. No command prints a value.
 

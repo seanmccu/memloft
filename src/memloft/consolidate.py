@@ -1,8 +1,7 @@
 """memloft consolidate: have Claude Code settle what a sync can't, and open a pull request with what it proposes.
 
 The work happens in a clone of its own, so a sync can run meanwhile. No memory on this machine changes. Only the record
-of the last sync can: a note that one side deleted, or whose copy was deleted, stops being a conflict if Claude leaves
-it as it is."""
+of the last sync can: a note that one side deleted stops being a conflict if Claude leaves it as it is."""
 
 from collections.abc import Callable, Collection, Iterator, Mapping
 from dataclasses import dataclass, replace
@@ -14,10 +13,8 @@ from memloft import lock, manifest
 from memloft.github import PullRequestError
 from memloft.home import Home
 from memloft.manifest import Manifest, Pair
-from memloft.notes import REPO_HOME, repo_folder
-from memloft.notes import project_of as project_of_folder
+from memloft.notes import REPO_HOME
 from memloft.proposals import HOME, Ask, Change, Files, Proposals, Task, consolidate, find_tasks, project_of
-from memloft.sharing import copy_of
 from memloft.versions import digest
 from memloft.working_copy import WorkingCopy, real_url
 
@@ -59,16 +56,14 @@ def run(
     ask: Callable[[], Ask],
     pull_requests: PullRequests,
     starting: Callable[[list[Task]], None],
-    returning: Callable[[list[tuple[str, str]]], None],
     keeping: Callable[[list[str]], None],
     now: datetime,
 ) -> Done:
     """Consolidate what is in the memory repo now.
 
     url is the one this machine is set up with; claude_md says whether the user's CLAUDE.md is synced; ask gives what
-    asks Claude Code, once there is something to ask; starting is told what it is about to be asked; returning is told
-    which notes' copies come back with the next sync, each with the project it comes back to; keeping is told which
-    notes stay though one side had deleted them."""
+    asks Claude Code, once there is something to ask; starting is told what it is about to be asked; keeping is told
+    which notes stay though one side had deleted them."""
     real = real_url(url)
     problem = why_not_private(real)
     if problem:
@@ -82,17 +77,16 @@ def run(
         base = copy.branch()
         _refuse_a_second(copy, real, pull_requests)
         files = read_files(copy.files, claude_md=claude_md)
-        tasks = find_tasks(files, *flagged(manifest.load(home.manifest, url)))
+        tasks = find_tasks(files, kept_notes(manifest.load(home.manifest, url)))
         if not tasks:
             return Done(None, 0, Proposals())
         asking = ask()
         starting(tasks)
         proposals = consolidate(files, tasks, asking, claude_md=claude_md)
         changes = {path: after for path, after in proposals.files().items() if after != files.get(path)}
-        left = left_alone(tasks, proposals, changes)
         kept = kept_as_they_are(tasks, proposals, changes, files)
         if not changes:
-            _settle(home, url, left, kept, returning, keeping)
+            _settle(home, url, kept, keeping)
             if proposals.failed:
                 reasons = set(proposals.failed.values())  # often the same one for all, such as no sign-in
                 raise ConsolidateError(reasons.pop() if len(reasons) == 1 else "; ".join(failures(proposals.failed)))
@@ -101,7 +95,7 @@ def run(
         copy.start_branch(branch)
         copy.commit(changes, TITLE, machine)
         copy.push(why_not_private)
-        _settle(home, url, left, kept, returning, keeping)
+        _settle(home, url, kept, keeping)
         try:
             link = pull_requests.create(real, branch, base, TITLE, text(proposals))
         except PullRequestError as e:
@@ -143,37 +137,17 @@ def read_files(root: Path, *, claude_md: bool) -> dict[str, bytes]:
     return found if claude_md else {name: text for name, text in found.items() if not name.startswith(f"{REPO_HOME}/")}
 
 
-def flagged(last: Manifest) -> tuple[set[str], set[tuple[str, str]]]:
-    """The notes this machine flagged because one side deleted them and the other changed them, and those flagged
-    because a copy was deleted from another project's folder, each with that project."""
-    flags = list(_flags(last))
-    kept = {path for pair, name, path in flags if not last.entries(pair)[name].copy_deleted}
-    return kept, {(path, _project(pair)) for pair, name, path in flags if path not in kept}
+def kept_notes(last: Manifest) -> set[str]:
+    """The notes this machine flagged because one side deleted them and the other changed them."""
+    return {path for _, _, path in _flags(last)}
 
 
 def _flags(last: Manifest) -> Iterator[tuple[Pair, str, str]]:
     """Everything this machine flagged: where its entry is, and the note's path in the memory repo."""
     for pair, entries in last.folders.items():
         for name, entry in entries.items():
-            copy = copy_of(name)
-            if not entry.kept:
-                continue
-            if copy is None:
+            if entry.kept:
                 yield pair, name, f"{pair.repo}/{name}"
-            elif entry.origin:
-                # The memory repo only has the note it is a copy of
-                yield pair, name, f"{repo_folder(entry.origin)}/{copy.note}"
-
-
-def _project(pair: Pair) -> str:
-    return project_of_folder(pair.repo) or HOME
-
-
-def left_alone(tasks: Collection[Task], proposals: Proposals, changes: Collection[str]) -> set[tuple[str, str]]:
-    """The notes Claude was asked about because a copy was deleted, and left as they are, each with the project the
-    copy was in: they are about it after all."""
-    answered = [task for task in tasks if task.project not in proposals.failed]
-    return {(path, project) for task in answered for path, project in task.copies if path not in changes}
 
 
 def kept_as_they_are(
@@ -185,39 +159,24 @@ def kept_as_they_are(
     return {path: digest(files[path]) for task in answered for path in task.kept if path not in changes}
 
 
-def _settle(
-    home: Home,
-    url: str,
-    left: Collection[tuple[str, str]],
-    kept: Mapping[str, str],
-    returning: Callable[[list[tuple[str, str]]], None],
-    keeping: Callable[[list[str]], None],
-) -> None:
+def _settle(home: Home, url: str, kept: Mapping[str, str], keeping: Callable[[list[str]], None]) -> None:
     """Take the flags off what Claude left as it is. Otherwise it would stay a conflict, and every consolidation would
     ask about it again.
 
-    left is from left_alone(): forget those copies, so that the next sync brings them back. kept is from
-    kept_as_they_are(): those notes stay. A note with another text than Claude was shown keeps its flag."""
-    if not left and not kept:
+    kept is from kept_as_they_are(). A note with another text than Claude was shown keeps its flag."""
+    if not kept:
         return
-    returned: set[tuple[str, str]] = set()
     stay: set[str] = set()
     with lock.hold(home.lock):
         last = manifest.load(home.manifest, url)  # a sync may have saved it since
         folders = {pair: dict(entries) for pair, entries in last.folders.items()}
         for pair, name, path in _flags(last):
-            entry, copy = folders[pair][name], (path, _project(pair))
-            if entry.copy_deleted:
-                if copy in left:
-                    del folders[pair][name]
-                    returned.add(copy)
-            elif kept.get(path) == entry.digest:
+            entry = folders[pair][name]
+            if kept.get(path) == entry.digest:
                 folders[pair][name] = replace(entry, kept=False)
                 stay.add(path)
-        if returned or stay:
+        if stay:
             manifest.save(home.manifest, replace(last, folders=folders))
-    if returned:
-        returning(sorted(returned))
     if stay:
         keeping(sorted(stay))
 

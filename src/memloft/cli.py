@@ -303,14 +303,6 @@ def consolidate_memories(home: Home, settings: Settings, *, quiet: bool) -> int:
             names = ", ".join(consolidate.name_of(task.project) for task in tasks)
             print(f"Asking Claude Code about {names}. This can take several minutes.", flush=True)
 
-    def say_returning(copies: list[tuple[str, str]]) -> None:
-        if not quiet:
-            for note, project in copies:
-                print(
-                    f"Claude Code left {note} as it is, so the copy deleted from {project} comes back with the next "
-                    f"sync. To keep it out, take {project} out of the note's repos: field."
-                )
-
     def say_keeping(notes: list[str]) -> None:
         if not quiet:
             for note in notes:
@@ -325,7 +317,6 @@ def consolidate_memories(home: Home, settings: Settings, *, quiet: bool) -> int:
         ask=ask,
         pull_requests=github,
         starting=say_starting,
-        returning=say_returning,
         keeping=say_keeping,
         now=datetime.now(UTC),
     )

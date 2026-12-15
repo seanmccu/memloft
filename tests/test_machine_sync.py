@@ -15,15 +15,17 @@ from typing import Any
 import pytest
 from conftest import URL
 
-from memloft import files, machine_sync, report, setup
+from memloft import consolidate, files, machine_sync, report, setup
 from memloft.git import GitError
+from memloft.github import PullRequestError
 from memloft.home import Home
 from memloft.machine_sync import Change, File, Kind, NotReady, Outlook, Report, Scope, Setting, State
-from memloft.notes import gather
+from memloft.notes import gather, project_folder, repo_folder
 from memloft.projects import Projects
+from memloft.proposals import CLAUDE_MD
 from memloft.sync import Side
 from memloft.versions import conflict_name
-from memloft.working_copy import git
+from memloft.working_copy import WorkingCopy, git
 
 APP = "github.com/you/app"
 NOW = datetime(2026, 12, 14, 18, 30, tzinfo=UTC)
@@ -707,3 +709,76 @@ def test_looking_ahead_at_settings_and_personal_files_says_what_the_sync_then_do
     assert SECRET not in report.diff_text(outlook, Projects({}, {})) + str(state) + str(outlook)
     log = git(second.home.repo, "log", "--patch", "--all")
     assert re.search("opus|haiku|dark|light", log) and SECRET not in log
+
+
+class NoPullRequests:
+    """The memory repo's host without gh: nothing says which pull requests are open, and none can be opened."""
+
+    def open_pull_requests(self, _: str) -> dict[str, str]:
+        raise PullRequestError("no gh")
+
+    def create(self, *_: str) -> str:
+        raise PullRequestError("no gh")
+
+
+def consolidated(machine: Machine, changes: dict[str, str]) -> tuple[int, list[str]]:
+    """How often Claude Code was asked, and the notes it was said to keep. changes is what it proposes."""
+    asked: list[str] = []
+    kept: list[str] = []
+
+    def ask(question: str) -> object:
+        asked.append(question)
+        return {"changes": [{"path": path, "content": text, "reason": "why"} for path, text in changes.items()]}
+
+    try:
+        consolidate.run(
+            machine.home,
+            URL,
+            machine="pc",
+            claude_md=True,
+            why_not_private=private,
+            ask=lambda: ask,
+            pull_requests=NoPullRequests(),
+            starting=lambda _: None,
+            keeping=kept.extend,
+            now=NOW,
+        )
+    except consolidate.ConsolidateError:
+        assert changes  # its branch is pushed, with no pull request
+    return len(asked), kept
+
+
+@pytest.mark.parametrize("proposes", [False, True], ids=["no changes", "another change"])
+@pytest.mark.parametrize("what", ["note", "CLAUDE.md", "CLAUDE.local.md"])
+def test_what_one_side_deleted_stays_for_good_once_consolidation_keeps_it(
+    remote: Path, second: Machine, tmp_path: Path, what: str, proposes: bool
+) -> None:
+    checkout = tmp_path / "work"
+    without_git_dir = {name: value for name, value in os.environ.items() if name not in ("GIT_DIR", "GIT_INDEX_FILE")}
+    subprocess.run(["git", "init", "--quiet", str(checkout)], check=True, env=without_git_dir)
+    second.scope = replace(second.scope, checkouts={APP: [str(checkout)]})
+    second.put("lint.md", "Run ruff.")
+    path, here, file = {
+        "note": (f"{repo_folder(APP)}/lint.md", second.memory() / "lint.md", note("lint.md")),
+        "CLAUDE.md": (CLAUDE_MD, second.home.claude / "CLAUDE.md", File(None, "CLAUDE.md")),
+        "CLAUDE.local.md": (
+            f"{project_folder(APP)}/CLAUDE.local.md",
+            checkout / "CLAUDE.local.md",
+            File(APP, "CLAUDE.local.md"),
+        ),
+    }[what]
+    here.write_bytes(b"Use tabs.")
+    second.sync()
+    # As another machine's sync would
+    other = WorkingCopy(tmp_path / "other")
+    other.clone(URL)
+    other.commit({path: None}, "Delete", "other")
+    other.push(private)
+    here.write_bytes(b"Use spaces.")
+    assert second.sync().conflicts == second.state().conflicts == (file,)
+
+    assert consolidated(second, {f"{repo_folder(APP)}/new.md": "New."} if proposes else {}) == (1, [path])
+    assert second.state().conflicts == second.sync().conflicts == ()
+    assert here.read_bytes() == b"Use spaces."
+    if not proposes:  # else the branch it pushed has to be merged first
+        assert consolidated(second, {}) == (0, [])

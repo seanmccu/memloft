@@ -104,7 +104,6 @@ def consolidate(
         ask=asker,
         pull_requests=host or Host(),
         starting=announced.extend,
-        returning=lambda _: None,
         keeping=keeping,
         now=NOW,
     )
