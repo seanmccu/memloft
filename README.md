@@ -9,8 +9,9 @@ It's for people who use Claude Code on more than one computer, or in more than o
 The design is in [docs/design.md](docs/design.md), and the commands, options and settings it is built to are in
 [docs/cli.md](docs/cli.md).
 
-**Status:** being built, nothing to use yet. So far the command only reads its settings; the work is tracked in this
-repo's issues.
+**Status:** being built, nothing to use yet. So far the command reads its settings (`memloft config`) and shows which
+project each of Claude Code's folders on this machine belongs to (`memloft status`). The work is tracked in this repo's
+issues.
 
 ## Settings
 

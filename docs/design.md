@@ -63,6 +63,19 @@ clone on the same machine, gets a different folder and starts from nothing.
 memloft matches folders by the checkout's git remote instead, so every checkout of a project shares one memory.
 Worktrees need nothing extra: Claude Code already gives them the main checkout's memory.
 
+**Finding a folder's checkout.** A folder's name can't be turned back into a path, so memloft reads the working
+directories its session transcripts record, and takes the one that gives the folder's name. The first one recorded can
+be wrong: a session that was moved from another folder starts with the old path. A checkout used only through worktrees
+or subfolders has no transcripts in its own folder, so memloft finds it from theirs.
+
+Claude Code deletes old transcripts (after 30 days by default). A folder whose transcripts are all gone can't be
+placed this way, and `memloft status` lists it as unknown.
+
+**The project key** is the remote's host, owner and name: `github.com/<owner>/<name>`. It is the same for HTTPS and
+SSH, without user name, password, port or `.git`, and in lowercase, since hosts like GitHub take any case. The remote
+is `origin`, or the only one there is. A remote on this machine's disk doesn't count, since it means nothing on another
+machine. A host alias from `~/.ssh/config` is taken as written, so it only matches machines that use the same alias.
+
 **A checkout with no git remote is left out.** Nothing reliable says it is the same project on another machine, and
 matching by folder name could join two unrelated projects. Its memory and personal files stay on the machine, not
 backed up, and `memloft status` lists it with the reason. Once it has a remote, the next sync includes it.
@@ -261,6 +274,10 @@ app's worktrees under `.claude/worktrees/`, on Linux, and on macOS.
 
 So memloft uses the main checkout's path (git's common directory) for memory, and can't use a transcript's folder to
 find a session's memory.
+
+**Subfolders** work the same way. A session started in a folder inside a checkout keeps its transcript in a folder named
+after that path, and its system prompt points to the memory folder of the checkout's root. Checked on Windows only
+(2.1.325, print mode).
 
 ### 6. Unknown frontmatter
 

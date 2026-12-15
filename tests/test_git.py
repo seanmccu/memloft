@@ -1,0 +1,96 @@
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from memloft.git import GitError, look
+from memloft.projects import Checkout, Location, Reason
+
+URL = "https://github.com/you/app.git"
+
+
+def git(folder: Path, *arguments: str) -> None:
+    subprocess.run(["git", "-C", str(folder), *arguments], check=True, capture_output=True)
+
+
+@pytest.fixture(autouse=True)
+def only_the_tests_git_settings(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(tmp_path / "gitconfig"))
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path.resolve()))
+
+
+@pytest.fixture
+def app(tmp_path: Path) -> Path:
+    """A checkout with a commit and a remote."""
+    checkout = tmp_path.resolve() / "app"
+    checkout.mkdir()
+    git(checkout, "init")
+    git(checkout, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "--allow-empty", "-m", "start")
+    git(checkout, "remote", "add", "origin", URL)
+    return checkout
+
+
+def test_a_checkout(app: Path) -> None:
+    assert look(str(app)) == Location(True, Checkout(str(app), URL))
+
+
+def test_a_subfolder_belongs_to_the_checkout_around_it(app: Path) -> None:
+    (app / "src" / "app").mkdir(parents=True)
+    assert look(str(app / "src" / "app")) == Location(True, Checkout(str(app), URL), Reason.SUBFOLDER)
+
+
+def test_a_worktree_belongs_to_the_main_checkout(app: Path) -> None:
+    worktree = app.parent / "worktree"
+    git(app, "worktree", "add", str(worktree))
+    (worktree / "src").mkdir()
+    for path in (worktree, worktree / "src"):
+        assert look(str(path)) == Location(True, Checkout(str(app), URL), Reason.WORKTREE)
+
+
+def test_a_worktree_of_a_bare_repo_belongs_to_the_repo(app: Path) -> None:
+    bare, worktree = app.parent / "bare.git", app.parent / "worktree"
+    git(app, "clone", "--bare", str(app), str(bare))
+    git(bare, "worktree", "add", str(worktree))
+    assert look(str(worktree)) == Location(True, Checkout(str(bare), str(app)), Reason.WORKTREE)
+
+
+def test_a_deleted_worktree_still_says_where_the_checkout_around_it_is(app: Path) -> None:
+    (app / ".claude").mkdir()
+    location = look(str(app / ".claude" / "worktrees" / "gone"))
+    assert (location.exists, location.checkout) == (False, Checkout(str(app), URL))
+
+
+def test_a_folder_outside_any_checkout(tmp_path: Path) -> None:
+    assert look(str(tmp_path)) == Location(True, None)
+    assert look(str(tmp_path / "gone")) == Location(False, None)
+
+
+def test_the_only_remote_is_used_whatever_its_name(app: Path) -> None:
+    git(app, "remote", "rename", "origin", "github")
+    assert look(str(app)).checkout == Checkout(str(app), URL)
+
+
+def test_origin_is_used_when_there_are_several_remotes(app: Path) -> None:
+    git(app, "remote", "add", "another", "https://example.com/another")
+    assert look(str(app)).checkout == Checkout(str(app), URL)
+
+
+def test_several_remotes_without_origin_are_no_remote(app: Path) -> None:
+    git(app, "remote", "rename", "origin", "github")
+    git(app, "remote", "add", "another", "https://example.com/another")
+    assert look(str(app)).checkout == Checkout(str(app), None)
+
+
+def test_a_git_hooks_variables_dont_change_the_answer(app: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("GIT_DIR", str(app.parent / "elsewhere"))
+    assert look(str(app)) == Location(True, Checkout(str(app), URL))
+
+
+def test_without_git_it_says_so(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    def missing(*arguments: object, **options: object) -> None:
+        raise FileNotFoundError
+
+    monkeypatch.setattr(subprocess, "run", missing)
+    with pytest.raises(GitError, match="git isn't installed"):
+        look(str(tmp_path))
