@@ -142,6 +142,10 @@ was at the last sync:
 | both sides changed it differently | a conflict: both versions are kept, this machine's as `<name>.conflict-<hash>.md` |
 | one side deleted it, the other changed it | a conflict: the changed version is kept |
 
+A note with a `machine:` field in its frontmatter [is about that machine only](design.md#notes-that-are-true-on-one-machine).
+It syncs like any other, and its line in `MEMORY.md` says which machine it is about. If Claude dropped the field while
+rewriting the note, `sync` puts it back.
+
 `~/.claude/CLAUDE.md` syncs the same way, unless `sync.claude_md` is `false`. In a conflict, Claude Code follows the
 repo's version, since it only loads `CLAUDE.md`: move what is still needed from `CLAUDE.conflict-<hash>.md` into it,
 then delete that file.
