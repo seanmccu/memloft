@@ -82,4 +82,6 @@ def _start(draft: WorkingCopy, url: str, *, set_up: bool) -> None:
 def _finish(home: Home, draft: WorkingCopy, config: Path, new_config: bytes) -> None:
     config.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     config.write_bytes(new_config)
+    # One left from an earlier setup would make notes this repo never had look deleted
+    home.manifest.unlink(missing_ok=True)
     draft.path.rename(home.repo)

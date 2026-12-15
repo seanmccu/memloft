@@ -249,6 +249,14 @@ def test_init_exits_with_3_when_two_checkouts_notes_differ(
     assert "conflict: claude-code/repos/github.com/you/app/memory/build.md" in capsys.readouterr().err
 
 
+def test_init_names_the_notes_it_leaves_out(home: Path, memory_repo: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    add_checkout(home, "app", {"build.md": "one"})
+    memory = next(home.glob(".claude/projects/*/memory"))
+    (memory / "odd.md").mkdir()
+    assert main(["init", URL]) == 0
+    assert "app/memory/odd.md stays on this machine: not a regular file" in capsys.readouterr().err
+
+
 @pytest.mark.parametrize("command", ["init", "join"])
 def test_setting_up_with_a_public_repo_is_an_error(
     home: Path, memory_repo: Path, command: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]

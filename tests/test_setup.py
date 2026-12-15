@@ -90,6 +90,15 @@ def test_init_then_join_leave_both_machines_with_the_same_repo(remote: Path, tmp
     assert in_remote(remote, "log", "--format=%an <%ae>").strip() == b"laptop-7 <memloft@localhost>"
 
 
+def test_setting_up_forgets_the_last_sync_of_an_earlier_setup(remote: Path, tmp_path: Path) -> None:
+    init(machine(tmp_path, "laptop"))
+    desktop = machine(tmp_path, "desktop")
+    desktop.root.mkdir()
+    desktop.manifest.write_text("{}")
+    join(desktop)
+    assert not desktop.manifest.exists()
+
+
 def test_init_with_no_notes_still_sets_up_the_repo(remote: Path, tmp_path: Path) -> None:
     init(machine(tmp_path, "first"), Notes({}, ()))
     join(machine(tmp_path, "second"))

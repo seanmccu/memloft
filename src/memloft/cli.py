@@ -120,6 +120,8 @@ def init(home: Home, settings: Settings, url: str, config: Path) -> int:
     print(init_text(notes, url))
     for note in notes.conflicts:
         print(f"memloft: conflict: {note} differs between two checkouts of the project", file=sys.stderr)
+    for note, reason in notes.left_out.items():
+        print(f"memloft: warning: {note} stays on this machine: {reason}", file=sys.stderr)
     return 3 if notes.conflicts else 0
 
 

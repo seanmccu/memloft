@@ -1,38 +1,110 @@
 """The notes Claude Code keeps for each project on this machine, and where each goes in the memory repo."""
 
+import os
+import re
+import unicodedata
+from collections import Counter
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
-# Claude Code's index of the notes. Each machine rebuilds its own, so it is never sent
-INDEX = "MEMORY.md"
+from memloft.allowlist import INDEX, allowed
+
+LOOK_ALIKE = "another note's name differs only in upper and lower case or in how accents are stored"
 
 
 @dataclass(frozen=True)
 class Notes:
     files: dict[str, bytes]  # each note's path in the memory repo, and its text exactly as Claude Code wrote it
     conflicts: tuple[str, ...]  # notes left out: two folders of one project hold different versions
+    left_out: Mapping[str, str] = field(default_factory=dict)  # notes memloft won't sync, and why
 
     @property
     def projects(self) -> int:
         return len({path.partition("/memory/")[0] for path in self.files})
 
 
+@dataclass(frozen=True)
+class Snapshot:
+    """The notes in one folder, as they were when it was read."""
+
+    notes: Mapping[str, bytes]
+    left_out: Mapping[str, str] = field(default_factory=dict)  # names memloft won't sync, and why
+    new: bool = False  # no notes and no index: nobody has used this folder yet
+
+
+def repo_folder(project: str) -> str:
+    return f"claude-code/repos/{project}/memory"
+
+
 def repo_path(project: str, note: str) -> str:
-    return f"claude-code/repos/{project}/memory/{note}"
+    return f"{repo_folder(project)}/{note}"
+
+
+def memory_place(folder: str) -> str:
+    """A project folder's memory, relative to ~/.claude."""
+    return f"projects/{folder}/memory"
 
 
 def gather(claude_projects: Path, projects: Mapping[str, Iterable[str]]) -> Notes:
-    """Every project's notes. projects holds each project's key and its folders in claude_projects.
-
-    Only the notes are read: the rest of a project's folder, such as its transcripts, stays on the machine."""
+    """Every project's notes. projects holds each project's key and its folders in claude_projects."""
     versions: dict[str, set[bytes]] = {}
+    left_out: dict[str, str] = {}
     for project, folders in projects.items():
+        names: set[str] = set()
         for folder in folders:
-            for note in sorted((claude_projects / folder / "memory").glob("*.md")):
-                if note.name != INDEX and note.is_file():
-                    versions.setdefault(repo_path(project, note.name), set()).add(note.read_bytes())
+            found = read(claude_projects / folder / "memory", memory_place(folder))
+            names |= found.notes.keys()
+            left_out |= {repo_path(project, name): reason for name, reason in found.left_out.items()}
+            for name, text in found.notes.items():
+                versions.setdefault(repo_path(project, name), set()).add(text)
+        for name in look_alikes(names):
+            left_out[repo_path(project, name)] = LOOK_ALIKE
+    for path in left_out:
+        versions.pop(path, None)
     return Notes(
         files={path: next(iter(texts)) for path, texts in versions.items() if len(texts) == 1},
         conflicts=tuple(path for path, texts in versions.items() if len(texts) > 1),
+        left_out=left_out,
     )
+
+
+def read(folder: Path, place: str) -> Snapshot:
+    """The notes in a folder. place is where they belong in ~/.claude: only files the allowlist has there are opened.
+
+    A note that can't be read is an error, since leaving it out would look like a deletion."""
+    try:
+        with os.scandir(folder) as found:
+            entries = sorted(found, key=lambda entry: entry.name)
+    except FileNotFoundError:
+        return Snapshot({}, new=True)
+    notes: dict[str, bytes] = {}
+    left_out: dict[str, str] = {}
+    for entry in entries:
+        if not allowed(f"{place}/{entry.name}"):
+            continue
+        if not entry.is_file(follow_symlinks=False):
+            left_out[entry.name] = "not a regular file"  # a link could lead to a file that isn't on the allowlist
+        elif not _portable(entry.name):
+            left_out[entry.name] = "Windows doesn't allow this name"
+        else:
+            notes[entry.name] = Path(entry.path).read_bytes()
+    new = not notes and not left_out and all(entry.name != INDEX for entry in entries)
+    return Snapshot(notes, left_out, new)
+
+
+def look_alikes(names: Iterable[str]) -> set[str]:
+    """The names only some systems tell apart. On the rest, their files would overwrite each other."""
+    names = set(names)
+    same = Counter(_folded(name) for name in names)
+    return {name for name in names if same[_folded(name)] > 1}
+
+
+def _folded(name: str) -> str:
+    return unicodedata.normalize("NFC", unicodedata.normalize("NFC", name).casefold())
+
+
+def _portable(name: str) -> bool:
+    """Whether every system can have a file of this name. git on Windows can't check out a repo that holds another."""
+    device = re.fullmatch(r"(con|prn|aux|nul|com[1-9]|lpt[1-9])", name.split(".")[0].rstrip(), re.IGNORECASE)
+    return device is None and re.search(r'[<>:"|?*\\\x00-\x1f]', name) is None

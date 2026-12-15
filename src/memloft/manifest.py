@@ -1,0 +1,110 @@
+"""What every synced file looked like at the last sync: ~/.memloft/manifest.json.
+
+Comparing against it is how a sync tells a file one side added from a file the other side deleted. Save a changed
+manifest only once the memory repo has accepted the push. Saved earlier, a push that then fails would make the next
+sync take this machine's new notes for notes deleted in the repo."""
+
+import json
+from collections.abc import Mapping
+from dataclasses import dataclass, field, replace
+from pathlib import Path
+from typing import Any
+
+from memloft import files
+
+VERSION = 1
+
+
+class ManifestError(Exception):
+    """The manifest can't be used, so memloft can't tell what changed since the last sync."""
+
+
+@dataclass(frozen=True)
+class Entry:
+    """One file as both sides had it after the last sync."""
+
+    digest: str
+    # One side deleted the file while the other changed it, so it was kept, and nobody has touched it since
+    kept: bool = False
+
+
+Entries = Mapping[str, Entry]
+
+
+@dataclass(frozen=True)
+class Pair:
+    """A folder on this machine (relative to ~/.claude) and the one in the memory repo it syncs with."""
+
+    machine: str
+    repo: str
+
+
+@dataclass(frozen=True)
+class Manifest:
+    repo_url: str
+    folders: Mapping[Pair, Entries] = field(default_factory=dict)
+
+    def entries(self, pair: Pair) -> Entries:
+        """Empty if these two folders never synced with each other. A checkout whose git remote changed syncs with
+        another folder in the repo, where its notes are new, not deleted."""
+        return self.folders.get(pair, {})
+
+    def updated(self, pair: Pair, entries: Entries) -> "Manifest":
+        others = {p: e for p, e in self.folders.items() if p.machine != pair.machine}
+        return replace(self, folders={**others, pair: entries})
+
+
+def load(path: Path, repo_url: str) -> Manifest:
+    """The manifest, or an empty one if there is none yet or it is about another memory repo."""
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        if isinstance(data, dict) and isinstance(data.get("version"), int) and data["version"] > VERSION:
+            raise ManifestError(f"{path} was written by a newer memloft: update memloft on this machine")
+        manifest = _from_json(data)
+    except FileNotFoundError:
+        return Manifest(repo_url)
+    except OSError as e:
+        raise ManifestError(f"can't read {path}: {e.strerror or e}") from e
+    except (ValueError, KeyError, TypeError, AttributeError) as e:
+        raise ManifestError(
+            f"{path} is damaged. Delete it and sync again: no note is lost, but notes that differ are kept twice and "
+            "notes deleted since the last sync come back"
+        ) from e
+    return manifest if manifest.repo_url == repo_url else Manifest(repo_url)
+
+
+def save(path: Path, manifest: Manifest) -> None:
+    files.replace(path, (json.dumps(_to_json(manifest), indent=2, ensure_ascii=False) + "\n").encode("utf-8"))
+
+
+def _to_json(manifest: Manifest) -> dict[str, Any]:
+    return {
+        "version": VERSION,
+        "repo": manifest.repo_url,
+        "folders": [
+            {
+                "machine": pair.machine,
+                "repo": pair.repo,
+                "files": {name: {"digest": e.digest, "kept": e.kept} for name, e in sorted(entries.items())},
+            }
+            for pair, entries in sorted(manifest.folders.items(), key=lambda item: item[0].machine)
+        ],
+    }
+
+
+def _from_json(data: Any) -> Manifest:
+    return Manifest(
+        _typed(data["repo"], str),
+        {
+            Pair(_typed(folder["machine"], str), _typed(folder["repo"], str)): {
+                name: Entry(_typed(e["digest"], str), _typed(e["kept"], bool)) for name, e in folder["files"].items()
+            }
+            for folder in data["folders"]
+        },
+    )
+
+
+def _typed[T](value: object, kind: type[T]) -> T:
+    if not isinstance(value, kind):
+        raise TypeError(f"{value!r} isn't {kind.__name__}")
+    return value
