@@ -1,6 +1,6 @@
-"""Sync notes between this machine and memloft's working copy of the memory repo.
+"""Sync notes, and the user's own CLAUDE.md, between this machine and memloft's working copy of the memory repo.
 
-Each note is compared three ways: this machine's copy, the repo's, and both as they were at the last sync (the
+Each file is compared three ways: this machine's copy, the repo's, and both as they were at the last sync (the
 manifest). plan() decides and touches nothing; apply() carries a plan out. Neither runs git: the caller pulls first,
 then commits and pushes, then saves the manifest.
 
@@ -22,7 +22,9 @@ from memloft.index import rebuild
 from memloft.manifest import Entries, Entry, Manifest, Pair
 from memloft.notes import (
     LOOK_ALIKE,
+    REPO_HOME,
     Snapshot,
+    is_claude_md,
     look_alikes,
     memory_place,
     read,
@@ -34,6 +36,8 @@ from memloft.sharing import copy_name, copy_of, listed_projects, tag
 from memloft.versions import conflict_name, digest, original_name
 
 UNKNOWN_COPY = "a copy of a note from a project that is neither in the memory repo nor on this machine"
+# The files directly in ~/.claude
+HOME = Pair("", REPO_HOME)
 
 
 class Side(StrEnum):
@@ -161,16 +165,58 @@ def sync_projects(
     }
 
 
-def is_about(project: str, name: str, note: bytes) -> bool:
+def sync_claude_md(claude: Path, repo: Path, manifest: Manifest) -> tuple[Manifest, Result]:
+    """Sync the user's own CLAUDE.md. claude is ~/.claude, and repo is the working copy of the memory repo.
+
+    Run it before sync_projects, which brings back the notes whose absence says that ~/.claude was started over.
+
+    Returns the manifest to save once the push went through."""
+    return sync_files(claude, repo, HOME, manifest, permits=is_claude_md, started_over=_started_over(claude, manifest))
+
+
+def sync_files(
+    folder: Path,
+    repo: Path,
+    pair: Pair,
+    manifest: Manifest,
+    *,
+    permits: Callable[[str], bool],
+    started_over: bool = False,
+) -> tuple[Manifest, Result]:
+    """Sync files that are compared like notes but have no index. folder is the one on this machine, pair says which
+    one in the memory repo it goes with, and permits says, by name, which files in them to sync: the second versions
+    that conflicts leave too.
+
+    A file missing here was deleted, unless the folder is gone or was started_over: then it comes back.
+
+    Returns the manifest to save once the push went through."""
+    places = {Side.MACHINE: folder, Side.REPO: repo / pair.repo}
+    machine, stored = (read(places[side], "", permits) for side in (Side.MACHINE, Side.REPO))
+    missing = not machine.notes and not machine.left_out
+    last = manifest.entries(pair)
+    todo = plan(replace(machine, new=missing and (started_over or not folder.exists())), stored, last)
+    entries, done, busy = apply(todo, {side: place.joinpath for side, place in places.items()}, last)
+    conflicts = tuple(sorted(waiting_conflicts(entries)))
+    return manifest.updated(pair, entries), Result(done, conflicts, todo.left_out, tuple(sorted(busy)))
+
+
+def _started_over(claude: Path, manifest: Manifest) -> bool:
+    """Whether every note that was ever synced is gone from ~/.claude. Then somebody deleted the folder, and Claude Code
+    made it again: nobody chose to delete CLAUDE.md."""
+    synced = [pair.machine for pair, entries in manifest.folders.items() if entries and pair != HOME]
+    return bool(synced) and all(read(claude / place, place).new for place in synced)
+
+
+def is_about(project: str | None, name: str, note: bytes) -> bool:
     """Whether a note belongs in the project's folders under this name: all its own do, and copies of the notes that
     list it."""
     copy = copy_of(name)
     return copy is None or (project in listed_projects(note) and copy.tag != tag(project))
 
 
-def plan(machine: Snapshot, repo: Snapshot, last: Entries, project: str) -> Plan:
-    """What a sync has to do in one of the project's folders, given both sides now and what the manifest says about the
-    last sync."""
+def plan(machine: Snapshot, repo: Snapshot, last: Entries, project: str | None = None) -> Plan:
+    """What a sync has to do in one folder, given both sides now and what the manifest says about the last sync. project
+    is the one the folder is for, if it holds notes."""
     if machine.new:
         # The folder was deleted, or Claude Code made it again. Nobody deleted the notes one by one: bring them back.
         last = {}
@@ -251,7 +297,7 @@ def _step(name: str, machine: Snapshot, repo: Snapshot, last: Entries, left_out:
 
 
 def _copy_step(
-    name: str, machine: Snapshot, repo: Snapshot, last: Entries, left_out: Mapping[str, str], project: str
+    name: str, machine: Snapshot, repo: Snapshot, last: Entries, left_out: Mapping[str, str], project: str | None
 ) -> Step:
     """_step() for a copy of another project's note."""
     mine, stored, entry = machine.notes.get(name), repo.notes.get(name), last.get(name)

@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pytest
 
-from memloft.notes import gather, stored_projects
+from memloft.notes import gather, stored_projects, with_claude_md
 from memloft.sharing import copy_name, tag
 
 
@@ -75,3 +75,32 @@ def test_projects_stored_in_the_repo_are_found_at_any_depth(tmp_path: Path) -> N
         "gitlab.com/group/sub/site",
     ]
     assert list(stored_projects(tmp_path / "missing")) == []
+
+
+def test_claude_md_is_added_and_nothing_else_in_the_folder(tmp_path: Path) -> None:
+    write(tmp_path, "projects/app", "memory/build.md", b"build")
+    for name in ("CLAUDE.md", "CLAUDE.conflict-1f0c5a7e9b21.md", "settings.json", ".credentials.json", "mine.md"):
+        write(tmp_path, ".", name, name.encode())
+    notes = with_claude_md(gather(tmp_path / "projects", {"host/app": ["app"]}), tmp_path)
+    assert notes.files == {
+        "claude-code/repos/host/app/memory/build.md": b"build",
+        "claude-code/home/CLAUDE.md": b"CLAUDE.md",
+        "claude-code/home/CLAUDE.conflict-1f0c5a7e9b21.md": b"CLAUDE.conflict-1f0c5a7e9b21.md",
+    }
+    assert (notes.count, notes.projects, notes.has_claude_md) == (1, 1, True)
+
+
+def test_without_a_claude_md_there_is_none_to_add(tmp_path: Path) -> None:
+    notes = gather(tmp_path / "projects", {})
+    assert with_claude_md(notes, tmp_path) == notes
+    assert not notes.has_claude_md
+
+
+def test_a_claude_md_that_is_a_link_is_left_out(tmp_path: Path) -> None:
+    write(tmp_path, "dotfiles", "CLAUDE.md", b"rules")
+    try:
+        (tmp_path / "CLAUDE.md").symlink_to(tmp_path / "dotfiles" / "CLAUDE.md")
+    except OSError:
+        pytest.skip("this user can't make symbolic links")
+    notes = with_claude_md(gather(tmp_path / "projects", {}), tmp_path)
+    assert (notes.files, notes.left_out) == ({}, {"claude-code/home/CLAUDE.md": "not a regular file"})

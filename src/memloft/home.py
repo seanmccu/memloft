@@ -35,6 +35,11 @@ class Home:
         return self.root / "manifest.json"
 
     @property
+    def claude(self) -> Path:
+        """Claude Code's own folder."""
+        return self.user / ".claude"
+
+    @property
     def claude_projects(self) -> Path:
         """Where Claude Code keeps a folder for each path a session started in."""
-        return self.user / ".claude" / "projects"
+        return self.claude / "projects"
