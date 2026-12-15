@@ -242,6 +242,7 @@ def test_init_sends_claude_md_unless_a_setting_says_no(
     add_checkout(home, "app", {"build.md": "how to build"})
     (home / ".claude" / "CLAUDE.md").write_bytes(b"my rules\r\n")
     (home / ".claude" / ".credentials.json").write_text("{}")
+    (home / ".claude" / "settings.json").write_text('{"env": {"KEY": "secret"}}')
     if not synced:
         monkeypatch.setenv("MEMLOFT_SYNC_CLAUDE_MD", "false")
     assert main(["init", URL]) == 0
