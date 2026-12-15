@@ -9,7 +9,13 @@ from memloft.home import Home
 from memloft.settings import Settings, SettingsError, Source, env_name, load, resolve, with_repo_url
 
 USER = Path.cwd().anchor + "home"  # a full path on every system
-DEFAULTS = {"repo": {"url": ""}, "machine": {"name": ""}, "checkouts": {"folders": []}, "settings": {"never_sync": []}}
+DEFAULTS = {
+    "repo": {"url": ""},
+    "machine": {"name": ""},
+    "sync": {"claude_md": True},
+    "checkouts": {"folders": []},
+    "settings": {"never_sync": []},
+}
 FILE = Path("config.toml")
 
 
@@ -49,6 +55,7 @@ def test_the_file_wins_over_the_defaults_one_key_at_a_time() -> None:
     assert sources(settings) == {
         "repo.url": Source.FILE,
         "machine.name": Source.DEFAULT,
+        "sync.claude_md": Source.DEFAULT,
         "checkouts.folders": Source.DEFAULT,
         "settings.never_sync": Source.DEFAULT,
     }
@@ -74,6 +81,26 @@ def test_keys_that_never_sync() -> None:
     )
 
 
+def test_claude_md_is_synced_unless_a_setting_says_no() -> None:
+    off = {"sync": {"claude_md": False}}
+    assert settled().sync_claude_md
+    assert not settled(off).sync_claude_md
+    assert not settled(environ={"MEMLOFT_SYNC_CLAUDE_MD": "false"}).sync_claude_md
+    assert settled(off, {"MEMLOFT_SYNC_CLAUDE_MD": "true"}).sync_claude_md
+
+
+@pytest.mark.parametrize("value", ["false", 0, []])
+def test_only_true_and_false_are_either_in_the_file(value: object) -> None:
+    with pytest.raises(SettingsError, match="^config.toml: sync.claude_md must be true or false$"):
+        settled({"sync": {"claude_md": value}})
+
+
+@pytest.mark.parametrize("text", ["no", "0", "False"])
+def test_only_true_and_false_are_either_in_a_variable(text: str) -> None:
+    with pytest.raises(SettingsError, match="^MEMLOFT_SYNC_CLAUDE_MD must be true or false$"):
+        settled(environ={"MEMLOFT_SYNC_CLAUDE_MD": text})
+
+
 def test_a_list_in_a_variable_is_split_like_path() -> None:
     settings = settled(environ={"MEMLOFT_CHECKOUTS_FOLDERS": "~/git;;~/my work"})
     assert settings.checkout_folders == (Path(USER, "git"), Path(USER, "my work"))
@@ -83,7 +110,7 @@ def test_folders_can_start_with_a_tilde_and_are_shown_as_written() -> None:
     elsewhere = str(Path(USER, "elsewhere"))
     settings = settled({"checkouts": {"folders": ["~", "~/git", elsewhere]}})
     assert settings.checkout_folders == (Path(USER), Path(USER, "git"), Path(elsewhere))
-    assert settings.all[2].value == ["~", "~/git", elsewhere]
+    assert {s.key: s.value for s in settings.all}["checkouts.folders"] == ["~", "~/git", elsewhere]
 
 
 @pytest.mark.parametrize("folder", ["git", "./git", "~someone/git", ""])
@@ -150,6 +177,7 @@ def test_load_without_a_config_gives_the_packages_defaults_and_creates_nothing(t
     assert {s.key: s.value for s in settings.all} == {
         "repo.url": None,
         "machine.name": socket.gethostname(),
+        "sync.claude_md": True,
         "checkouts.folders": [],
         "settings.never_sync": [],
     }
