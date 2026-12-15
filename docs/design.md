@@ -139,6 +139,12 @@ Some rules are there only so that nothing is lost:
 - **A note that changes while a sync runs** is left as it is, and the next sync takes it.
 - **A memory folder with no notes and no `MEMORY.md`** was deleted or made again, not emptied note by note. Its notes
   come back from the repo; they aren't deleted there.
+- **A folder whose files are coming back is marked** with a file called `.memloft-restoring`, from before the first one
+  until all of them are there. If the sync is cut short in between, the folder isn't empty any more, and without the
+  marker the files still missing would look deleted. While it's there, a sync doesn't use the manifest for this folder:
+  it brings back whatever is missing, and where the two sides differ it keeps both versions. So a note deleted in that
+  short time comes back too. The same goes for `~/.claude` and for checkouts, where `CLAUDE.md` and `CLAUDE.local.md`
+  can have second versions.
 - **A missing `~/.claude/CLAUDE.md` comes back** if `~/.claude` is gone, or if every note ever synced is gone from it
   too: then the folder was deleted, and Claude Code may have made it again. Otherwise the user deleted the file, and it
   is deleted everywhere; the memory repo's history still has it.
