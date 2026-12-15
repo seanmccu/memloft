@@ -125,7 +125,7 @@ def read(folder: Path, place: str, permits: Callable[[str], bool] = allowed) -> 
             continue
         if not entry.is_file(follow_symlinks=False):
             left_out[entry.name] = "not a regular file"  # a link could lead to a file that isn't on the allowlist
-        elif not _portable(entry.name):
+        elif not portable(entry.name):
             left_out[entry.name] = "Windows doesn't allow this name"
         else:
             notes[entry.name] = Path(entry.path).read_bytes()
@@ -144,7 +144,7 @@ def _folded(name: str) -> str:
     return unicodedata.normalize("NFC", unicodedata.normalize("NFC", name).casefold())
 
 
-def _portable(name: str) -> bool:
+def portable(name: str) -> bool:
     """Whether every system can have a file of this name. git on Windows can't check out a repo that holds another."""
     device = re.fullmatch(r"(con|prn|aux|nul|com[1-9]|lpt[1-9])", name.split(".")[0].rstrip(), re.IGNORECASE)
     return device is None and re.search(r'[<>:"|?*\\\x00-\x1f]', name) is None

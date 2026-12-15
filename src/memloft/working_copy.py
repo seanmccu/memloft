@@ -53,11 +53,14 @@ class WorkingCopy:
             raise GitError(f"the memory repo has layout {layout}, and this memloft knows {LAYOUT}: update memloft")
         return True
 
-    def commit(self, files: Mapping[str, bytes], message: str, machine: str) -> None:
-        """Write files and commit them. The history says which machine it was, not who: the user's own name and email
-        aren't needed, and a host can refuse a push that shows a private email."""
+    def commit(self, files: Mapping[str, bytes | None], message: str, machine: str) -> None:
+        """Write files, or delete those that are None, and commit that. The history says which machine it was, not who:
+        the user's own name and email aren't needed, and a host can refuse a push that shows a private email."""
         for name, data in files.items():
             path = self.path / name
+            if data is None:
+                path.unlink()
+                continue
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(data)
         # --force: the user's own global ignore rules are for their projects
@@ -74,6 +77,23 @@ class WorkingCopy:
             if problem:
                 raise GitError(problem)
         git(self.path, "push", "--quiet", "--set-upstream", "origin", "HEAD")
+
+    def branch(self) -> str:
+        """The branch that is checked out. After a clone, the memory repo's main one."""
+        return git(self.path, "symbolic-ref", "--short", "HEAD")
+
+    def start_branch(self, name: str) -> None:
+        git(self.path, "switch", "--quiet", "--create", name)
+
+    def unmerged(self, prefix: str) -> list[str]:
+        """The memory repo's branches whose name starts with prefix and that hold a commit this one doesn't."""
+        return git(
+            self.path,
+            "for-each-ref",
+            "--no-merged=HEAD",
+            "--format=%(refname:lstrip=3)",
+            f"refs/remotes/origin/{prefix}*",
+        ).split()
 
     def is_pushed(self) -> bool:
         """Whether the remote has the last commit."""

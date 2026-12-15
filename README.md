@@ -10,8 +10,8 @@ The design is in [docs/design.md](docs/design.md), and the commands, options and
 [docs/cli.md](docs/cli.md).
 
 **Status:** being built, not ready to use yet. So far memloft shows which project each of Claude Code's folders on this
-machine belongs to (`memloft status`), and sets up the memory repo. Syncing comes next. The work is tracked in this
-repo's issues.
+machine belongs to (`memloft status`), sets up the memory repo, and consolidates what is in it
+(`memloft consolidate`). Syncing comes next. The work is tracked in this repo's issues.
 
 ## Setting up a machine
 
@@ -27,6 +27,30 @@ unless `sync.claude_md` is `false`. Git has to be able to push to the repo alrea
 one it can't tell is private.
 
 For now `join` only gives the machine its copy of the repo: the notes don't reach Claude Code until syncing is built.
+
+## Consolidating
+
+```
+memloft consolidate
+```
+
+A sync never decides what a note means. A note two machines changed is kept twice, and notes that say the same thing
+pile up. `memloft consolidate` has Claude Code settle those, and opens a pull request in your memory repo with what it
+proposes: conflicts settled, duplicates merged, notes moved to the project they are about, and rules that apply
+everywhere moved to your `~/.claude/CLAUDE.md`. Each change comes with a reason. Nothing reaches a machine until you
+merge the pull request and that machine syncs.
+
+**Run it when:**
+
+- memloft reports a conflict;
+- you have used Claude Code on several machines for a few weeks, since duplicates cause no warning;
+- a note keeps turning up in the wrong project.
+
+Sync first on the machines you use, so that it works from their latest notes. It never runs by itself: it uses your
+Claude account, with one question for each project that has something to settle. If nothing has, it asks nothing.
+
+It needs the `claude` command, signed in, and GitHub's `gh` command, signed in, to open the pull request. Without `gh`,
+or with a memory repo on another host, it pushes a branch and you open the pull request yourself.
 
 ## Settings
 

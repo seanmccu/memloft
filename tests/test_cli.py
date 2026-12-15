@@ -3,6 +3,7 @@ import os
 import re
 import socket
 import subprocess
+from collections.abc import Callable
 from importlib.metadata import version
 from pathlib import Path
 
@@ -10,7 +11,9 @@ import pytest
 
 from memloft import __version__, cli
 from memloft.cli import REASONS, main
+from memloft.consolidate import Done
 from memloft.projects import Reason, folder_name, full_folder_name
+from memloft.proposals import Proposals, Task
 
 
 @pytest.fixture
@@ -297,3 +300,44 @@ def test_init_refuses_a_url_the_environment_overrules(
     monkeypatch.setenv("MEMLOFT_REPO_URL", "https://example.com/you/other.git")
     assert main(["init", URL]) == 1
     assert "another memory repo, https://example.com/you/other.git" in capsys.readouterr().err
+
+
+def consolidate_gives(monkeypatch: pytest.MonkeyPatch, done: Done) -> None:
+    def run(*_: object, starting: Callable[[list[Task]], None], **__: object) -> Done:
+        if done.tasks:
+            starting([Task("github.com/you/app"), Task("")])
+        return done
+
+    monkeypatch.setattr("memloft.consolidate.run", run)
+
+
+@pytest.mark.parametrize(
+    ("done", "says"),
+    [
+        (Done("https://example.com/pull/1", 2, Proposals()), "Opened https://example.com/pull/1\n"),
+        (Done(None, 2, Proposals()), "Claude Code had no changes to propose."),
+        (Done(None, 0, Proposals()), "Nothing to consolidate"),
+    ],
+)
+def test_consolidate_says_what_came_of_it(
+    home: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], done: Done, says: str
+) -> None:
+    consolidate_gives(monkeypatch, done)
+    assert main(["consolidate"]) == 0
+    out = capsys.readouterr().out
+    assert says in out
+    assert ("Asking Claude Code about github.com/you/app, your CLAUDE.md." in out) == bool(done.tasks)
+
+
+def test_consolidate_names_a_project_it_got_no_answer_for(
+    home: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    consolidate_gives(monkeypatch, Done("link", 2, Proposals(failed={"github.com/you/app": "too long"})))
+    assert main(["consolidate"]) == 0
+    assert capsys.readouterr().err == "memloft: warning: nothing proposed for github.com/you/app: too long\n"
+
+
+def test_consolidate_needs_a_machine_that_is_set_up(home: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    assert main(["consolidate"]) == 1
+    captured = capsys.readouterr()
+    assert captured.out == "" and "memloft: error: this machine isn't set up yet" in captured.err

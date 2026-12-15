@@ -5,21 +5,24 @@ import io
 import json
 import os
 import sys
+from datetime import UTC, datetime
 from pathlib import Path
 
-from memloft import __version__, setup, transcripts
+from memloft import __version__, claude_code, consolidate, github, setup, transcripts
 from memloft.checkouts import find_checkouts
 from memloft.git import GitError, look, remote_url
 from memloft.home import Home
+from memloft.manifest import ManifestError
 from memloft.notes import Notes, gather, with_claude_md
 from memloft.projects import Checkout, Projects, Reason, add_checkouts, find_projects
+from memloft.proposals import ANSWER, Ask, AskError, Task
 from memloft.remote import why_not_private
 from memloft.settings import Setting, Settings, SettingsError, Source, env_name, load
 
 DESCRIPTION = (
     "Back up the memories Claude Code keeps, sync them across your machines through a private git repo of your own, "
-    "and consolidate what each machine learned. So far it only sets up your memory repo and "
-    "finds your projects: syncing comes in a later release."
+    "and consolidate what each machine learned. So far it only sets up your memory repo, finds "
+    "your projects and consolidates what is in the repo: syncing comes in a later release."
 )
 
 REASONS = {
@@ -43,6 +46,11 @@ def parser() -> argparse.ArgumentParser:
         p_setup = _add_command(commands, name, about)
         p_setup.add_argument("url", metavar="<repo-url>", help="an HTTPS or SSH URL of a private git repo of yours")
     _add_command(commands, "status", "show each project Claude Code has a folder for on this machine. Changes nothing")
+    _add_command(
+        commands,
+        "consolidate",
+        "have Claude Code settle conflicts and duplicate notes, and open a pull request in the memory repo",
+    )
     config = _add_command(commands, "config", "show the settings and where each came from. Changes nothing")
     config.add_argument("--json", action="store_true", help="print one JSON object, for scripts")
     return p
@@ -93,6 +101,8 @@ def main(argv: list[str] | None = None) -> int:
             return init(home, settings, args.url, args.config or home.config)
         if args.command == "join":
             return join(home, settings, args.url, args.config or home.config)
+        if args.command == "consolidate":
+            return consolidate_memories(home, settings)
         if args.command == "status":
             print(status_text(projects_here(home, settings)))
             return 0
@@ -100,7 +110,7 @@ def main(argv: list[str] | None = None) -> int:
         for problem in e.problems:
             print(f"memloft: error: {problem}", file=sys.stderr)
         return 1
-    except (GitError, OSError, setup.SetupError) as e:
+    except (AskError, consolidate.ConsolidateError, GitError, ManifestError, OSError, setup.SetupError) as e:
         print(f"memloft: error: {e}", file=sys.stderr)
         return 1
     print(config_json(settings) if args.json else config_text(settings, home))
@@ -134,6 +144,37 @@ def join(home: Home, settings: Settings, url: str, config: Path) -> int:
     check_settings(settings, url)
     setup.join(home, url, config, why_not_private=why_not_private)
     print(f"This machine now uses the memory repo {url}. Nothing else changed yet: this version can't sync notes.")
+    return 0
+
+
+def consolidate_memories(home: Home, settings: Settings) -> int:
+    def ask() -> Ask:
+        command = claude_code.find()
+        return lambda prompt: claude_code.ask(command, prompt, ANSWER)
+
+    def say_starting(tasks: list[Task]) -> None:
+        names = ", ".join(consolidate.name_of(task.project) for task in tasks)
+        print(f"Asking Claude Code about {names}. This can take several minutes.", flush=True)
+
+    done = consolidate.run(
+        home,
+        settings.repo_url,
+        machine=settings.machine_name,
+        claude_md=settings.sync_claude_md,
+        why_not_private=why_not_private,
+        ask=ask,
+        pull_requests=github,
+        starting=say_starting,
+        now=datetime.now(UTC),
+    )
+    for failure in consolidate.failures(done.proposals.failed):
+        print(f"memloft: warning: {failure}", file=sys.stderr)
+    if done.link:
+        print(f"Opened {done.link}\nReview it and merge it: until then, nothing changes on any machine.")
+    elif done.tasks:
+        print("Claude Code had no changes to propose.")
+    else:
+        print("Nothing to consolidate: the memory repo has no conflicts, and no notes that look like duplicates.")
     return 0
 
 
