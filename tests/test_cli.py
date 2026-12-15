@@ -13,6 +13,7 @@ import pytest
 from memloft import __version__, cli, machine_sync
 from memloft.cli import main
 from memloft.git import GitError
+from memloft.home import Home
 from memloft.projects import Reason, folder_name, full_folder_name
 from memloft.report import REASONS
 
@@ -226,7 +227,7 @@ def add_checkout(home: Path, name: str, notes: dict[str, str]) -> None:
     checkout = home / name
     subprocess.run(["git", "init", "--quiet", str(checkout)], check=True)
     subprocess.run(["git", "-C", str(checkout), "remote", "add", "origin", "git@github.com:you/app.git"], check=True)
-    folder = home / ".claude" / "projects" / folder_name(str(checkout))
+    folder = Home(home).claude_projects / folder_name(str(checkout))
     (folder / "memory").mkdir(parents=True)
     (folder / "session.jsonl").write_text(json.dumps({"cwd": str(checkout)}), encoding="utf-8")
     for note, text in notes.items():
@@ -242,7 +243,7 @@ def use_home(home: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 
 def memory(home: Path, checkout: str) -> Path:
-    return home / ".claude" / "projects" / folder_name(str(home / checkout)) / "memory"
+    return Home(home).claude_projects / folder_name(str(home / checkout)) / "memory"
 
 
 def test_init_sends_this_machines_notes_and_join_gets_them(
@@ -307,7 +308,7 @@ def test_notes_reach_a_checkout_claude_code_has_never_opened(
 
     second = use_home(home / "second", monkeypatch)
     add_checkout(second, "git/my_app", {})
-    shutil.rmtree(second / ".claude")  # only the checkout is left
+    shutil.rmtree(Home(second).claude)  # only the checkout is left
     monkeypatch.setenv("MEMLOFT_CHECKOUTS_FOLDERS", str(second / "git"))
     assert main(["join", URL]) == 0
     folder = memory(second, "git/my_app")

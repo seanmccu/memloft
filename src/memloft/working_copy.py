@@ -9,6 +9,7 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
+from memloft.files import any_length
 from memloft.git import REPO_VARIABLES, GitError
 
 # Set inside a git hook, where they would point git at the hook's repo
@@ -31,6 +32,11 @@ UPSTREAM = "@{upstream}"
 @dataclass(frozen=True)
 class WorkingCopy:
     path: Path
+
+    @property
+    def files(self) -> Path:
+        """The same folder, for opening the files in it. git gets path."""
+        return any_length(self.path)
 
     def clone(self, url: str) -> None:
         self.path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -61,7 +67,7 @@ class WorkingCopy:
         """Write files and commit them. The history says which machine it was, not who: the user's own name and email
         aren't needed, and a host can refuse a push that shows a private email."""
         for name, data in files.items():
-            path = self.path / name
+            path = self.files / name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(data)
         self._stage(*sorted({name.split("/")[0] for name in files}))
@@ -156,7 +162,7 @@ class WorkingCopy:
             os.unlink(path)
 
         if self.path.exists():
-            shutil.rmtree(self.path, onexc=make_writable)
+            shutil.rmtree(self.files, onexc=make_writable)
 
 
 def real_url(url: str) -> str:

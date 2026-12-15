@@ -103,6 +103,21 @@ def test_a_change_on_one_machine_reaches_the_other(remote: Path, first: Machine,
         assert second.notes() == first.notes() == ({} if text is None else {"build.md": text})
 
 
+def test_paths_over_260_characters_sync(first: Machine, second: Machine) -> None:
+    # Windows refuses these by default, and Claude Code writes them anyway. Where the limit is turned off, this passes
+    # without memloft doing anything for it
+    name = f"{'long-' * 40}.md"
+    first.put(name, "1")
+    first.sync()
+    assert note(name) in {edit.file for edit in second.look_ahead().edits}
+    second.sync()
+    assert second.notes() == {name: "1"}
+    second.put(name, None)
+    second.sync()
+    assert [change.kind for change in first.sync().changes] == [Kind.DELETED]
+    assert first.notes() == {}
+
+
 def test_memory_md_lists_the_notes_after_a_sync(first: Machine, second: Machine) -> None:
     first.put("build.md", "---\nname: Build\ndescription: use make\n---\n")
     first.put("MEMORY.md", "- [old](gone.md) - hook\n")
