@@ -49,7 +49,9 @@ No option turns these off:
 - **Overwriting a change that isn't synced yet,** on this machine or in the memory repo. A sync replaces a local file
   only if it is unchanged since the last sync. When both sides changed, both versions are kept.
 - **Merging a consolidation pull request.** Only the user merges it.
-- **Reading or sending anything from `~/.claude` that isn't on the [allowlist](design.md#an-allowlist).**
+- **Sending anything from `~/.claude` that isn't on the [allowlist](design.md#an-allowlist).** The one other thing
+  memloft reads there is the folders recorded in session transcripts, to find each project's checkout. They stay on the
+  machine.
 - **Sending a [secret in a settings file](design.md#secrets-in-settings-files),** or printing one. Those values stay on
   the machine.
 
@@ -180,8 +182,8 @@ It works before `init` or `join` too. It then lists the projects it finds, and `
 |---|---|
 | `repo` | the memory repo's `url`, and `last_sync`, the last sync that finished (`null` if none has) |
 | `machine` | this machine's name, from `machine.name` |
-| `projects` | each project on this machine: its `key` (the git remote's host, owner and name) and its `folders` under `~/.claude/projects` |
-| `skipped` | each folder there that isn't synced, and the `reason`: `checkout-gone` (its checkout was deleted or moved), `checkout-unknown` (nothing in it says which checkout it belongs to), `no-remote` (the checkout has no git remote; it syncs once it has one) or `worktree` (it uses the main checkout's memory) |
+| `projects` | each project on this machine: its `key` (the git remote's host, owner and name, in lowercase) and its `folders` under `~/.claude/projects` |
+| `skipped` | each folder there that isn't synced, and the `reason`: `checkout-gone` (its checkout was deleted or moved), `checkout-unknown` (nothing in it says which checkout it belongs to), `no-remote` (the checkout has no git remote, or only one that means nothing on another machine, such as a local path; it syncs once it has one), `subfolder` (it is inside a checkout, and uses that checkout's memory) or `worktree` (it uses the main checkout's memory) |
 | `waiting` | each file the next sync would move: the `change` (`added`, `changed` or `deleted`) and which side it comes `from` (`machine` or `repo`) |
 | `conflicts` | each file with two versions waiting for consolidation |
 | `own_values` | each settings `key` where this machine keeps its own value because both sides changed it; never the value, which could be private |

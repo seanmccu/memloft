@@ -7,15 +7,25 @@ import os
 import sys
 from pathlib import Path
 
-from memloft import __version__
+from memloft import __version__, transcripts
+from memloft.git import GitError, look
 from memloft.home import Home
+from memloft.projects import Projects, Reason, find_projects
 from memloft.settings import Setting, Settings, SettingsError, Source, env_name, load
 
 DESCRIPTION = (
     "Back up the memories Claude Code keeps, sync them across your machines through a private git repo of your own, "
-    "and consolidate what each machine learned. So far it only reads its settings: the other commands come in later "
-    "releases."
+    "and consolidate what each machine learned. So far it only reads its settings and finds your projects: the other "
+    "commands come in later releases."
 )
+
+REASONS = {
+    Reason.CHECKOUT_GONE: "its checkout was deleted or moved",
+    Reason.CHECKOUT_UNKNOWN: "nothing in it says which checkout it belongs to",
+    Reason.NO_REMOTE: "its checkout has no git remote that another machine could match",
+    Reason.SUBFOLDER: "it is inside a checkout, and uses that checkout's memory",
+    Reason.WORKTREE: "it is a worktree, and uses the main checkout's memory",
+}
 
 
 def parser() -> argparse.ArgumentParser:
@@ -23,11 +33,18 @@ def parser() -> argparse.ArgumentParser:
     _add_common_options(p, default=None)
     commands = p.add_subparsers(title="commands", dest="command", metavar="<command>")
 
-    about = "show the settings and where each came from"
-    config = commands.add_parser("config", help=about, description=f"{about[0].upper()}{about[1:]}. Changes nothing.")
-    # SUPPRESS: without the option here, keep what was given before the command
-    _add_common_options(config, default=argparse.SUPPRESS)
+    _add_command(commands, "status", "show each project Claude Code has a folder for on this machine")
+    config = _add_command(commands, "config", "show the settings and where each came from")
     config.add_argument("--json", action="store_true", help="print one JSON object, for scripts")
+    return p
+
+
+def _add_command(
+    commands: "argparse._SubParsersAction[argparse.ArgumentParser]", name: str, about: str
+) -> argparse.ArgumentParser:
+    p = commands.add_parser(name, help=about, description=f"{about[0].upper()}{about[1:]}. Changes nothing.")
+    # SUPPRESS: without the option here, keep what was given before the command
+    _add_common_options(p, default=argparse.SUPPRESS)
     return p
 
 
@@ -61,8 +78,36 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     for warning in settings.warnings:
         print(f"memloft: warning: {warning}", file=sys.stderr)
+    if args.command == "status":
+        return status(home)
     print(config_json(settings) if args.json else config_text(settings, home))
     return 0
+
+
+def status(home: Home) -> int:
+    folders = transcripts.folders(home.claude_projects)
+    try:
+        projects = find_projects(folders, look, ignore_case=sys.platform in ("win32", "darwin"))
+    except (GitError, OSError) as e:
+        print(f"memloft: error: {e}", file=sys.stderr)
+        return 1
+    print(status_text(projects))
+    return 0
+
+
+def status_text(projects: Projects) -> str:
+    found = [(key, folder) for key, folders in projects.found.items() for folder in folders]
+    skipped = [(folder, REASONS[reason]) for folder, reason in projects.skipped.items()]
+    return "\n\n".join(
+        [_table("Projects on this machine", found)] + ([_table("Not synced", skipped)] if skipped else [])
+    )
+
+
+def _table(title: str, rows: list[tuple[str, str]]) -> str:
+    if not rows:
+        return f"{title}: none"
+    width = max(len(first) for first, _ in rows)
+    return "\n".join([f"{title}:", *(f"  {first:<{width}}  {second}" for first, second in rows)])
 
 
 def config_json(settings: Settings) -> str:

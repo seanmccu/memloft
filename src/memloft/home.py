@@ -1,4 +1,4 @@
-"""Where memloft keeps its own files on this machine: ~/.memloft."""
+"""Where memloft keeps its own files on this machine, ~/.memloft, and where Claude Code keeps its own."""
 
 from dataclasses import dataclass
 from pathlib import Path
@@ -28,3 +28,8 @@ class Home:
     def manifest(self) -> Path:
         """What every synced file looked like at the last sync."""
         return self.root / "manifest.json"
+
+    @property
+    def claude_projects(self) -> Path:
+        """Where Claude Code keeps a folder for each path a session started in."""
+        return self.user / ".claude" / "projects"

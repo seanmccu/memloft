@@ -1,11 +1,13 @@
 import json
+import subprocess
 from importlib.metadata import version
 from pathlib import Path
 
 import pytest
 
 from memloft import __version__
-from memloft.cli import main
+from memloft.cli import REASONS, main
+from memloft.projects import Reason, folder_name
 
 
 @pytest.fixture
@@ -114,3 +116,46 @@ def test_a_warning_goes_to_stderr_and_memloft_carries_on(home: Path, capsys: pyt
     out, err = capsys.readouterr()
     assert json.loads(out)["file"] == str(path)
     assert err == f"memloft: warning: {path}: repo.ulr isn't a setting memloft knows\n"
+
+
+def claude_folder(home: Path, path: Path) -> str:
+    """A folder for path, as Claude Code makes it, with a transcript."""
+    folder = home / ".claude" / "projects" / folder_name(str(path))
+    folder.mkdir(parents=True)
+    (folder / "session.jsonl").write_text(json.dumps({"cwd": str(path)}) + "\n", encoding="utf-8")
+    return folder.name
+
+
+def test_status_lists_each_folder_with_its_project_or_the_reason(
+    home: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    checkout = home / "app"
+    for arguments in (["init", str(checkout)], ["-C", str(checkout), "remote", "add", "origin", "git@host.com:me/app"]):
+        subprocess.run(["git", *arguments], check=True, capture_output=True)
+    app, gone = claude_folder(home, checkout), claude_folder(home, home / "gone")
+    assert main(["status"]) == 0
+    assert capsys.readouterr().out == (
+        "Projects on this machine:\n"
+        f"  host.com/me/app  {app}\n"
+        "\n"
+        "Not synced:\n"
+        f"  {gone}  its checkout was deleted or moved\n"
+    )
+
+
+def test_status_without_claude_code(home: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    assert main(["status"]) == 0
+    assert capsys.readouterr().out == "Projects on this machine: none\n"
+
+
+def test_status_without_git_is_an_error(
+    home: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    claude_folder(home, home)
+    monkeypatch.setenv("PATH", str(home))  # a folder without git in it
+    assert main(["status"]) == 1
+    assert capsys.readouterr() == ("", "memloft: error: git isn't installed, or isn't on the PATH\n")
+
+
+def test_every_reason_has_words() -> None:
+    assert set(REASONS) == set(Reason)
