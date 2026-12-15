@@ -99,12 +99,13 @@ Sets up the first machine. The repo has to exist already and be private; it can 
 1. clones it into `~/.memloft`;
 2. adds memloft's layout, this machine's memories and the user's `~/.claude/CLAUDE.md` to the repo, and pushes;
 3. writes `repo.url` to `~/.memloft/config.toml`, or to the file `--config` names, which can be a new one;
-4. runs a first [`sync`](#sync), which records what later syncs compare with;
+4. runs a first [`sync`](#sync), which sends the settings files and each checkout's `CLAUDE.local.md` too, and records
+   what later syncs compare with;
 5. installs the hooks, as [`hooks install`](#hooks-install) does, unless given `--no-hooks`. If it can't, the machine
    is still set up: it says what to fix and exits with 1.
 
-This uploads memories. To see first which projects memloft finds on this machine, run `memloft status`, which works
-before `init`.
+This uploads memories and settings, without the [secrets](design.md#secrets-in-settings-files) in them. To see first
+which projects memloft finds on this machine, run `memloft status`, which works before `init`.
 
 `<repo-url>` is an HTTPS or SSH URL git can already clone and push to; memloft uses git's own sign-in. It refuses a
 URL with a password or token in it, since the URL is saved in the settings and shown by `memloft config`. That includes
@@ -350,7 +351,7 @@ keep working with the hooks an older one installed.
 |---|---|---|
 | `SessionStart` | a session starts, resumes or was compacted | pulls |
 | `UserPromptSubmit` | the user sends a message | pulls, if the last pull was at least `hooks.pull_minutes` ago |
-| `Stop` | Claude finishes a turn | pushes, if a synced file changed |
+| `Stop` | Claude finishes a turn | pushes, if a synced file in `~/.claude` changed |
 
 A pull and a push are each a whole [`sync`](#sync), so a push also brings in what the repo has.
 

@@ -10,10 +10,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from memloft.files import any_length
-from memloft.git import REPO_VARIABLES, GitError
-
-# Set inside a git hook, where they would point git at the hook's repo
-HOOK_VARIABLES = REPO_VARIABLES | {"GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_NAMESPACE", "GIT_PREFIX"}
+from memloft.git import HOOK_VARIABLES, GitError
 
 LAYOUT = 1
 # Says the repo is memloft's, and which layout it has

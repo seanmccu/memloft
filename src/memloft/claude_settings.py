@@ -9,7 +9,7 @@ settings.never_sync, and memloft's own hooks."""
 import json
 import re
 from collections.abc import Collection, Iterator, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
 from typing import Any, Final
@@ -17,6 +17,7 @@ from typing import Any, Final
 from memloft import files
 from memloft.manifest import Manifest, Pair
 from memloft.secret_values import holds_a_secret, is_secret, names_a_secret
+from memloft.sync import Side, Write, passes
 
 SETTINGS = Pair("settings.json", "claude-code/home/settings.json")
 
@@ -27,6 +28,8 @@ GROUPS = {"enabledPlugins", "extraKnownMarketplaces", "permissions", "pluginConf
 # memloft hooks run, with any path, quotes and options around it
 _OWN_HOOK = re.compile(r"""\bmemloft(\.exe)?["']?\s(.*\s)?hooks\s+run\b""", re.IGNORECASE)
 
+LINK = "it is a link, so something else manages it"
+
 Key = tuple[str, ...]
 
 
@@ -35,6 +38,10 @@ class _Absent(Enum):
 
 
 ABSENT: Final = _Absent.ABSENT  # no such key, which isn't the same as null
+
+# Stands for a link in the memory repo, which is never followed. It isn't JSON, so it is left out, as on Windows, where
+# git makes a link a file with the link's target in it.
+NOT_A_FILE = b""
 
 
 @dataclass(frozen=True)
@@ -52,9 +59,38 @@ class Plan:
 @dataclass(frozen=True)
 class Result:
     plan: Plan
-    machine_changed: bool
-    repo_changed: bool
+    writes: tuple[Write, ...] = ()  # whole files, with whatever secrets are in them: never print these
     busy: bool = False  # the file changed while the sync ran: the next sync takes it
+
+
+@dataclass(frozen=True)
+class Edit:
+    """What a sync would change in one settings file, by key. It never has the values, which could be private."""
+
+    creates: bool  # the file isn't there yet
+    added: tuple[str, ...]
+    changed: tuple[str, ...]
+    deleted: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class Copy:
+    """A settings file on this machine, and the values it had after the last sync."""
+
+    text: bytes | None
+    last: Mapping[str, Any]
+
+
+@dataclass(frozen=True)
+class Preview:
+    """What a sync would do to one settings file in the memory repo and its copies on this machine."""
+
+    repo: Edit | None = None
+    machine: Mapping[str, Edit] = field(default_factory=dict)  # the copies that would change
+    arriving: tuple[Edit, ...] = ()  # what the repo alone changes here, without what the copies get from each other
+    own_values: tuple[str, ...] = ()
+    held_back: tuple[str, ...] = ()
+    left_out: str | None = None
 
 
 def sync_settings(
@@ -65,18 +101,48 @@ def sync_settings(
     Returns the manifest to save once the push went through."""
     if machine.is_symlink():
         # Writing would replace the link with a file, behind the back of the dotfiles tool that made it
-        plan_ = Plan(None, None, {}, left_out="it is a link, so something else manages it")
-        return manifest, Result(plan_, False, False)
-    mine, theirs = _read(machine), _read(repo)
+        return manifest, Result(Plan(None, None, {}, left_out=LINK))
+    mine = _read(machine)
+    theirs = NOT_A_FILE if repo.is_symlink() else _read(repo)
     todo = plan(mine, theirs, manifest.settings_values(pair), never_sync)
     if todo.left_out:
-        return manifest, Result(todo, False, False)
+        return manifest, Result(todo)
+    writes: list[Write] = []
     # This machine's first: if it has to wait, so does the rest
-    if todo.machine is not None and not files.replace_unchanged(machine, mine, todo.machine):
-        return manifest, Result(todo, False, False, busy=True)
-    if todo.repo is not None and not files.replace_unchanged(repo, theirs, todo.repo):
-        return manifest, Result(todo, todo.machine != mine, False, busy=True)
-    return manifest.with_settings(pair, todo.values), Result(todo, todo.machine != mine, todo.repo != theirs)
+    for side, path, before, after in (
+        (Side.MACHINE, machine, mine, todo.machine),
+        (Side.REPO, repo, theirs, todo.repo),
+    ):
+        if after is not None and not files.replace_unchanged(path, before, after):
+            return manifest, Result(todo, tuple(writes), busy=True)
+        if before != after:
+            writes.append(Write(side, machine.name, before, after))
+    return manifest.with_settings(pair, todo.values), Result(todo, tuple(writes))
+
+
+def preview(copies: Mapping[str, Copy], stored: bytes | None, never_sync: Collection[str] = ()) -> Preview:
+    """What sync_settings would do to each copy on this machine of one settings file. stored is the memory repo's."""
+    now, repo = dict(copies), stored
+    plans: dict[str, Plan] = {}
+    for name in passes(list(copies)):
+        todo = plans[name] = plan(now[name].text, repo, now[name].last, never_sync)
+        now[name], repo = Copy(todo.machine, todo.values), todo.repo
+    alone = [_edit(copy.text, plan(copy.text, stored, copy.last, never_sync).machine) for copy in copies.values()]
+    edits = {name: _edit(copy.text, now[name].text) for name, copy in copies.items()}
+    return Preview(
+        _edit(stored, repo),
+        {name: edit for name, edit in edits.items() if edit},
+        tuple(edit for edit in alone if edit),
+        tuple(sorted({key for todo in plans.values() for key in todo.own_values})),
+        tuple(sorted({key for todo in plans.values() for key in todo.held_back})),
+        next((todo.left_out for todo in plans.values() if todo.left_out), None),
+    )
+
+
+def stored_text(stored: Mapping[str, bytes | None], name: str) -> bytes | None:
+    """A file from WorkingCopy.stored, as sync_settings would find it in the working copy."""
+    text = stored.get(name)
+    return NOT_A_FILE if text is None and name in stored else text
 
 
 def plan(machine: bytes | None, repo: bytes | None, last: Mapping[str, Any], never_sync: Collection[str] = ()) -> Plan:
@@ -183,6 +249,32 @@ def _separate_own_hooks(doc: Mapping[str, Any]) -> dict[str, Any]:
             others = [handler for handler in group["hooks"] if handler not in own] if own else []
             separated[event] += [{**group, "hooks": some} for some in (others, own) if some] if own else [group]
     return {**doc, "hooks": separated}
+
+
+# What changes, by key
+
+
+def _edit(before: bytes | None, after: bytes | None) -> Edit | None:
+    if before == after:
+        return None
+    old, new = (_separate_own_hooks(parse(text)) for text in (before, after))
+    kinds: dict[str, list[str]] = {"added": [], "changed": [], "deleted": []}
+    for key, kind in _differences(old, new):
+        kinds[kind].append(".".join(key))
+    return Edit(before is None, *(tuple(sorted(keys)) for keys in kinds.values()))
+
+
+def _differences(old: Any, new: Any, key: Key = ()) -> Iterator[tuple[Key, str]]:
+    """Every key with another value, or that is only on one side. Objects are compared key by key."""
+    if _same(old, new):
+        return
+    sides = [side for side in (old, new) if side is not ABSENT]
+    if all(isinstance(side, dict) for side in sides) and any(sides):
+        before, after = _object(old), _object(new)
+        for name in before | after:
+            yield from _differences(before.get(name, ABSENT), after.get(name, ABSENT), (*key, name))
+    else:
+        yield key, "added" if old is ABSENT else "deleted" if new is ABSENT else "changed"
 
 
 # The merge

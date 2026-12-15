@@ -94,7 +94,7 @@ class Preview:
     """What a sync would do, without doing it."""
 
     repo: Edits
-    machine: Mapping[str, Edits]  # for each of a project's folders in ~/.claude/projects, or one under ""
+    machine: Mapping[str, Edits]  # for each folder on this machine: "" is ~/.claude itself
     conflicts: tuple[str, ...]  # those it would leave, from earlier syncs too
     left_out: Mapping[str, str]
     held: frozenset[str]  # the files in repo that this machine has, be it as a copy in another project's folder
@@ -170,7 +170,7 @@ def sync_projects(
     writes: dict[str, list[Write]] = {project: [] for project in projects}
     left_out: dict[str, dict[str, str]] = {project: {} for project in projects}
     busy: dict[str, set[str]] = {project: set() for project in projects}
-    for project, folder in _passes(projects):
+    for project, folder in passes(_folders(projects)):
         pair = _pair(project, folder)
         memory = claude_projects / folder / "memory"
         last = manifest.entries(pair)
@@ -215,7 +215,7 @@ def preview_projects(
     }
     machine = dict(before)
     left_out: dict[str, dict[str, str]] = {project: {} for project in projects}
-    for project, folder in _passes(projects):
+    for project, folder in passes(_folders(projects)):
         pair, here = _pair(project, folder), (project, folder)
         last = manifest.entries(pair)
         todo = planner.plan(project, folder, machine[here], last)
@@ -300,10 +300,8 @@ def _folders(projects: Mapping[str, Sequence[str]]) -> list[tuple[str, str]]:
     return [(project, folder) for project, folders in projects.items() for folder in folders]
 
 
-def _passes(projects: Mapping[str, Sequence[str]]) -> list[tuple[str, str]]:
-    """The order to sync every project's folders in: what a later one adds to the repo has to reach the earlier ones
-    too."""
-    folders = _folders(projects)
+def passes[T](folders: Sequence[T]) -> list[T]:
+    """The order to sync folders in: what a later one adds to the repo has to reach the earlier ones too."""
     return [*folders, *folders[:-1]]
 
 
@@ -319,16 +317,8 @@ def sync_claude_md(claude: Path, repo: Path, manifest: Manifest) -> tuple[Manife
 
 def preview_claude_md(claude: Path, stored: Snapshot, manifest: Manifest) -> Preview:
     """What sync_claude_md would do. stored is what the memory repo holds of it."""
-    machine, last = _read_files(claude, is_claude_md, _started_over(claude, manifest)), manifest.entries(HOME)
-    todo = plan(machine, stored, last)
-    return Preview(
-        Edits(stored.notes, _once_done(todo, Side.REPO, stored).notes),
-        {"": Edits(machine.notes, _once_done(todo, Side.MACHINE, machine).notes)},
-        tuple(sorted(waiting_conflicts(_entries_once_done(todo, last)))),
-        todo.left_out,
-        held=frozenset(machine.notes),
-        offered=stored.notes,
-    )
+    started_over = _started_over(claude, manifest)
+    return preview_files({HOME.machine: claude}, HOME.repo, stored, manifest, is_claude_md, started_over)
 
 
 def sync_files(
@@ -353,6 +343,44 @@ def sync_files(
     entries, done, busy = apply(todo, {side: place.joinpath for side, place in places.items()}, last)
     conflicts = tuple(sorted(waiting_conflicts(entries)))
     return manifest.updated(pair, entries), Result(done, conflicts, todo.left_out, tuple(sorted(busy)))
+
+
+def preview_files(
+    folders: Mapping[str, Path],
+    repo: str,
+    stored: Snapshot,
+    manifest: Manifest,
+    permits: Callable[[str], bool],
+    started_over: bool,
+) -> Preview:
+    """What sync_files would do to each of these folders, which share one in the memory repo. They are named as in the
+    manifest, and so is repo. stored is what that one holds."""
+    machine = {name: _read_files(folder, permits, started_over) for name, folder in folders.items()}
+    return _preview(machine, {name: Pair(name, repo) for name in folders}, stored, manifest)
+
+
+def _preview(
+    folders: Mapping[str, Snapshot], pairs: Mapping[str, Pair], stored: Snapshot, manifest: Manifest
+) -> Preview:
+    """What a sync would do to folders on this machine that share one in the memory repo."""
+    machine, repo = dict(folders), stored
+    left_out: dict[str, str] = {}
+    for folder in passes(list(folders)):
+        last = manifest.entries(pairs[folder])
+        todo = plan(machine[folder], repo, last)
+        machine[folder] = _once_done(todo, Side.MACHINE, machine[folder])
+        repo = _once_done(todo, Side.REPO, repo)
+        manifest = manifest.updated(pairs[folder], _entries_once_done(todo, last))
+        left_out |= todo.left_out
+    conflicts = {name for pair in pairs.values() for name in waiting_conflicts(manifest.entries(pair))}
+    return Preview(
+        Edits(stored.notes, repo.notes),
+        {folder: Edits(folders[folder].notes, machine[folder].notes) for folder in machine},
+        tuple(sorted(conflicts)),
+        left_out,
+        held=frozenset(name for found in folders.values() for name in found.notes),
+        offered=stored.notes,
+    )
 
 
 def _read_files(folder: Path, permits: Callable[[str], bool], started_over: bool) -> Snapshot:
