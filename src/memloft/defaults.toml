@@ -16,3 +16,7 @@ claude_md = true
 [checkouts]
 # Folders to search for checkouts Claude Code hasn't opened on this machine yet
 folders = []
+
+[settings]
+# Keys in Claude Code's settings.json and settings.local.json that stay on this machine
+never_sync = []

@@ -111,7 +111,8 @@ def test_a_remote_that_means_nothing_elsewhere_has_no_key(url: str) -> None:
     ],
 )
 def test_a_folder_belongs_to_its_checkouts_project(folder: str, path: str) -> None:
-    assert found({folder: [path]}, {path: Location(True, Checkout(path, APP))}) == Projects({KEY: [folder]}, {})
+    expected = Projects({KEY: [folder]}, {}, {folder: path})
+    assert found({folder: [path]}, {path: Location(True, Checkout(path, APP))}) == expected
 
 
 def test_a_session_that_started_elsewhere_doesnt_decide_the_project() -> None:
@@ -155,6 +156,7 @@ def test_a_checkout_used_only_through_worktrees_is_found_from_them(exists: bool)
     folders = {"-git-app": [], "-git-app--claude-worktrees-x": [worktree]}
     projects = found(folders, {worktree: Location(exists, Checkout("/git/app", APP), Reason.WORKTREE)})
     assert projects.found == {KEY: ["-git-app"]}
+    assert projects.checkouts == {"-git-app": "/git/app"}
     assert list(projects.skipped) == ["-git-app--claude-worktrees-x"]
 
 
@@ -173,10 +175,14 @@ def test_a_long_name_is_cut_and_ends_in_claude_codes_hash() -> None:
 
 
 def test_a_checkout_claude_code_has_not_opened_gets_the_folder_it_will_use() -> None:
-    before = Projects({KEY: ["-home-you-app"]}, {"-home-you-old": Reason.CHECKOUT_GONE})
+    before = Projects(
+        {KEY: ["-home-you-app"]}, {"-home-you-old": Reason.CHECKOUT_GONE}, {"-home-you-app": "/home/you/app"}
+    )
     checkouts = [Checkout("/home/you/app2", APP), Checkout("/home/you/lib", "git@github.com:you/lib.git")]
     assert add_checkouts(before, checkouts, ignore_case=False) == Projects(
-        {KEY: ["-home-you-app", "-home-you-app2"], "github.com/you/lib": ["-home-you-lib"]}, before.skipped
+        {KEY: ["-home-you-app", "-home-you-app2"], "github.com/you/lib": ["-home-you-lib"]},
+        before.skipped,
+        {"-home-you-app": "/home/you/app", "-home-you-app2": "/home/you/app2", "-home-you-lib": "/home/you/lib"},
     )
 
 
@@ -189,7 +195,8 @@ def test_a_checkout_claude_code_has_not_opened_gets_the_folder_it_will_use() -> 
 )
 def test_a_folder_that_exists_is_used_rather_than_the_name_worked_out(folder: str, path: str) -> None:
     unknown = Projects({}, {folder: Reason.CHECKOUT_UNKNOWN})
-    assert add_checkouts(unknown, [Checkout(path, APP)], ignore_case=True) == Projects({KEY: [folder]}, {})
+    expected = Projects({KEY: [folder]}, {}, {folder: path})
+    assert add_checkouts(unknown, [Checkout(path, APP)], ignore_case=True) == expected
 
 
 @pytest.mark.parametrize(

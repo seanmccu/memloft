@@ -6,6 +6,7 @@ from fnmatch import fnmatchcase
 # * stands for one whole file or folder name, or part of it: it never crosses a /
 PATTERNS = (
     "projects/*/memory/*.md",
+    "settings.json",
     "CLAUDE.md",
     # A second version of it, from a conflict
     f"CLAUDE.conflict-{'[0-9a-f]' * 12}*.md",

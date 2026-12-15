@@ -52,6 +52,8 @@ No option turns these off:
 - **Sending anything from `~/.claude` that isn't on the [allowlist](design.md#an-allowlist).** The one other thing
   memloft reads there is the folders recorded in session transcripts, to find each project's checkout. They stay on the
   machine.
+- **Sending any other file from a checkout** than `CLAUDE.local.md` and `.claude/settings.local.json`, or one of these
+  where the project has it committed.
 - **Sending a [secret in a settings file](design.md#secrets-in-settings-files),** or printing one. Those values stay on
   the machine.
 
@@ -144,9 +146,13 @@ was at the last sync:
 repo's version, since it only loads `CLAUDE.md`: move what is still needed from `CLAUDE.conflict-<hash>.md` into it,
 then delete that file.
 
-`settings.json` and `settings.local.json` merge key by key. A key both sides changed isn't a conflict: each machine
-keeps its own value, and `status` lists the key. Values held back as secrets aren't merged: `status` lists their keys
-too.
+Each checkout's `CLAUDE.local.md` syncs the same way too, with the project's other checkouts, except that deleting it
+doesn't count: it comes back, since `git clean` or a new clone can take it away. Empty it instead. A file memloft creates
+in a checkout is added to its `.git/info/exclude`, so that git doesn't offer to commit it.
+
+`settings.json` and `settings.local.json` merge key by key, and lists in them item by item. A key both sides changed
+isn't a conflict: each machine keeps its own value, and `status` lists the key. To take the memory repo's value instead,
+delete the key and sync. Values held back as secrets aren't merged: `status` lists their keys too.
 
 If the memory repo can't be reached, it exits with 1 and the changes wait for the next sync. If another memloft is
 syncing on this machine, it waits for that one to finish first.
@@ -196,7 +202,7 @@ It works before `init` or `join` too. It then lists the projects it finds, and `
 | `waiting` | each file the next sync would move: the `change` (`added`, `changed` or `deleted`) and which side it comes `from` (`machine` or `repo`) |
 | `conflicts` | each file with two versions waiting for consolidation, or kept though one side deleted it |
 | `own_values` | each settings `key` where this machine keeps its own value because both sides changed it; never the value, which could be private |
-| `held_back` | each settings `key` whose value stays on this machine because it is or could be a secret: `env` for the whole `env` block, or the list's key for an item in a list, such as `permissions.allow`; never the value |
+| `held_back` | each settings `key` whose value stays on this machine because it is or could be a secret: `env` for the whole `env` block, the list's key for an item in a list, such as `permissions.allow`, or the whole setting a secret is in, such as `statusLine`; never the value |
 
 In the last four, `project` is the project's key, or `null` for a file in the home folder. `file` is the path inside
 the project (`memory/<note>.md`, `CLAUDE.local.md`, `.claude/settings.local.json`) or inside `~/.claude`
