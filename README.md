@@ -2,6 +2,8 @@
 
 Describe the project here: what it does and who it's for.
 
+The design is in [docs/design.md](docs/design.md).
+
 ## Starting a project from this template
 
 This repo is a GitHub template (seanmccu/template-python). To start a project:
@@ -42,6 +44,7 @@ every push to `main`. Renovate (`renovate.json`) opens daily update PRs for vers
 |---|---|
 | `src/app/` | the package |
 | `tests/` | its tests (pytest) |
+| `docs/design.md` | the design |
 | `pyproject.toml`, `uv.lock` | the project, its tools, and their pinned versions |
 | `.python-version` | the Python version uv uses (patch releases are taken as they come) |
 | `AGENTS.md` | rules for coding agents working here |
