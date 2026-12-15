@@ -69,12 +69,14 @@ def test_config_shows_each_value_and_where_it_came_from(
     path = write_config(home, '[checkouts]\nfolders = ["~/git", "~/work"]\n')
     monkeypatch.setenv("MEMLOFT_REPO_URL", "git@example.com:you/memories.git")
     monkeypatch.setenv("MEMLOFT_MACHINE_NAME", "laptop-7")
+    monkeypatch.setenv("MEMLOFT_SYNC_CLAUDE_MD", "false")
     assert main(["config"]) == 0
     assert capsys.readouterr().out == (
         f"Settings file: {path}\n"
         "\n"
         "repo.url           git@example.com:you/memories.git  MEMLOFT_REPO_URL\n"
         "machine.name       laptop-7                          MEMLOFT_MACHINE_NAME\n"
+        "sync.claude_md     false                             MEMLOFT_SYNC_CLAUDE_MD\n"
         "checkouts.folders  ~/git, ~/work                     file\n"
     )
 
@@ -96,6 +98,7 @@ def test_config_json(home: Path, capsys: pytest.CaptureFixture[str]) -> None:
         "settings": [
             {"key": "repo.url", "value": None, "source": "default"},
             {"key": "machine.name", "value": socket.gethostname(), "source": "default"},
+            {"key": "sync.claude_md", "value": True, "source": "default"},
             {"key": "checkouts.folders", "value": ["~/café"], "source": "file"},
         ],
     }
@@ -227,6 +230,24 @@ def test_init_sends_this_machines_notes_and_join_gets_them(
     assert config.read_text() == f'[repo]\nurl = "{URL}"\n'
     memory = second / ".memloft/repo/claude-code/repos/github.com/you/app/memory"
     assert [(note.name, note.read_text()) for note in memory.iterdir()] == [("build.md", "how to build")]
+
+
+@pytest.mark.parametrize("synced", [True, False])
+def test_init_sends_claude_md_unless_a_setting_says_no(
+    home: Path, memory_repo: Path, synced: bool, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    add_checkout(home, "app", {"build.md": "how to build"})
+    (home / ".claude" / "CLAUDE.md").write_bytes(b"my rules\r\n")
+    (home / ".claude" / ".credentials.json").write_text("{}")
+    if not synced:
+        monkeypatch.setenv("MEMLOFT_SYNC_CLAUDE_MD", "false")
+    assert main(["init", URL]) == 0
+    said = " and your CLAUDE.md" if synced else ""
+    assert capsys.readouterr().out == f"Set up the memory repo {URL} with 1 notes from 1 projects{said}.\n"
+    sent = home / ".memloft" / "repo" / "claude-code" / "home"
+    assert {file.name: file.read_bytes() for file in sent.glob("*")} == (
+        {"CLAUDE.md": b"my rules\r\n"} if synced else {}
+    )
 
 
 def test_init_sends_notes_of_a_checkout_only_the_search_finds(

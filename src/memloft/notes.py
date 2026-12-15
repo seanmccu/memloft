@@ -1,14 +1,21 @@
-"""The notes Claude Code keeps for each project on this machine, and where each goes in the memory repo."""
+"""The notes Claude Code keeps for each project on this machine, the user's own CLAUDE.md, and where each goes in the
+memory repo."""
 
 import os
+import posixpath
 import re
 import unicodedata
 from collections import Counter
-from collections.abc import Iterable, Mapping
-from dataclasses import dataclass, field
+from collections.abc import Callable, Iterable, Mapping
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from memloft.allowlist import INDEX, allowed
+from memloft.versions import original_name
+
+REPOS = "claude-code/repos"
+# Where the files directly in ~/.claude go
+REPO_HOME = "claude-code/home"
 
 LOOK_ALIKE = "another note's name differs only in upper and lower case or in how accents are stored"
 
@@ -21,7 +28,19 @@ class Notes:
 
     @property
     def projects(self) -> int:
-        return len({path.partition("/memory/")[0] for path in self.files})
+        return len({path.partition("/memory/")[0] for path in self._notes})
+
+    @property
+    def count(self) -> int:
+        return len(self._notes)
+
+    @property
+    def has_claude_md(self) -> bool:
+        return f"{REPO_HOME}/CLAUDE.md" in self.files
+
+    @property
+    def _notes(self) -> list[str]:
+        return [path for path in self.files if path.startswith(f"{REPOS}/")]
 
 
 @dataclass(frozen=True)
@@ -34,7 +53,7 @@ class Snapshot:
 
 
 def repo_folder(project: str) -> str:
-    return f"claude-code/repos/{project}/memory"
+    return f"{REPOS}/{project}/memory"
 
 
 def repo_path(project: str, note: str) -> str:
@@ -69,8 +88,24 @@ def gather(claude_projects: Path, projects: Mapping[str, Iterable[str]]) -> Note
     )
 
 
-def read(folder: Path, place: str) -> Snapshot:
-    """The notes in a folder. place is where they belong in ~/.claude: only files the allowlist has there are opened.
+def with_claude_md(notes: Notes, claude: Path) -> Notes:
+    """The notes, and the user's own CLAUDE.md. claude is ~/.claude."""
+    found = read(claude, "", is_claude_md)
+    return replace(
+        notes,
+        files=notes.files | {f"{REPO_HOME}/{name}": text for name, text in found.notes.items()},
+        left_out={**notes.left_out, **{f"{REPO_HOME}/{name}": reason for name, reason in found.left_out.items()}},
+    )
+
+
+def is_claude_md(path: str) -> bool:
+    """Whether a path in ~/.claude is the user's own CLAUDE.md, or a second version of it from a conflict."""
+    return original_name(path) == "CLAUDE.md" and allowed(path)
+
+
+def read(folder: Path, place: str, permits: Callable[[str], bool] = allowed) -> Snapshot:
+    """The notes in a folder, or other files that sync like them. place is where they belong in ~/.claude: only files
+    that permits accepts there, by default those on the allowlist, are opened.
 
     A note that can't be read is an error, since leaving it out would look like a deletion."""
     try:
@@ -81,7 +116,7 @@ def read(folder: Path, place: str) -> Snapshot:
     notes: dict[str, bytes] = {}
     left_out: dict[str, str] = {}
     for entry in entries:
-        if not allowed(f"{place}/{entry.name}"):
+        if not permits(posixpath.join(place, entry.name)):
             continue
         if not entry.is_file(follow_symlinks=False):
             left_out[entry.name] = "not a regular file"  # a link could lead to a file that isn't on the allowlist

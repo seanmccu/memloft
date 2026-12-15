@@ -18,12 +18,13 @@ repo's issues.
 Create an empty private git repo for your memories, on GitHub or any host that serves git over HTTPS. Then:
 
 ```
-memloft init <repo-url>     # on the first machine: sends its notes to the repo
+memloft init <repo-url>     # on the first machine: sends its notes and your CLAUDE.md to the repo
 memloft join <repo-url>     # on every other machine
 ```
 
-`init` uploads the notes of every project `memloft status` lists, so look there first. Git has to be able to push to the
-repo already. memloft refuses a public repo, and one it can't tell is private.
+`init` uploads the notes of every project `memloft status` lists, so look there first, and your `~/.claude/CLAUDE.md`
+unless `sync.claude_md` is `false`. Git has to be able to push to the repo already. memloft refuses a public repo, and
+one it can't tell is private.
 
 For now `join` only gives the machine its copy of the repo: the notes don't reach Claude Code until syncing is built.
 
@@ -33,6 +34,7 @@ For now `join` only gives the machine its copy of the repo: the notes don't reac
 |---|---|---|---|
 | `repo.url` | `MEMLOFT_REPO_URL` | none | the URL of your memory repo, the private git repo memloft syncs through |
 | `machine.name` | `MEMLOFT_MACHINE_NAME` | the computer's host name | what this machine is called in the memory repo's history |
+| `sync.claude_md` | `MEMLOFT_SYNC_CLAUDE_MD` | `true` | whether `~/.claude/CLAUDE.md` is synced; `false` if a dotfiles tool already manages it |
 | `checkouts.folders` | `MEMLOFT_CHECKOUTS_FOLDERS` | none | folders to search for checkouts Claude Code hasn't opened on this machine yet |
 
 Set them in `~/.memloft/config.toml`, which memloft works without:
@@ -48,8 +50,8 @@ folders = ["~/git", "~/work"]
 memloft reads the defaults that ship with it first, then this file, then the environment variables; a later one wins.
 
 - A folder is a full path, or starts with `~/`.
-- In an environment variable, a list is separated the way `PATH` is: `;` on Windows, `:` elsewhere. An empty variable
-  counts as not set.
+- In an environment variable, a list is separated the way `PATH` is: `;` on Windows, `:` elsewhere. `true` and
+  `false` are written that way. An empty variable counts as not set.
 - A setting memloft doesn't know is a warning. A value of the wrong type is an error.
 
 `memloft config` shows every setting, its value, and where the value came from; `--json` prints the same for scripts.
