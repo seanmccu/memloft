@@ -1,14 +1,15 @@
-"""Sync a project's notes between this machine and memloft's working copy of the memory repo.
+"""Sync a project's notes, and the user's own CLAUDE.md, between this machine and memloft's working copy of the memory
+repo.
 
-Each note is compared three ways: this machine's copy, the repo's, and both as they were at the last sync (the
+Each file is compared three ways: this machine's copy, the repo's, and both as they were at the last sync (the
 manifest). plan() decides and touches nothing; apply() carries a plan out. Neither runs git: the caller pulls first,
 then commits and pushes, then saves the manifest.
 
 Stopping at any point loses nothing. Until the manifest is saved, the next sync compares with the same last sync
 again and finishes the work."""
 
-from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, replace
 from enum import StrEnum
 from pathlib import Path
 
@@ -16,8 +17,11 @@ from memloft import files
 from memloft.frontmatter import machines, with_machines
 from memloft.index import rebuild
 from memloft.manifest import Entries, Entry, Manifest, Pair
-from memloft.notes import LOOK_ALIKE, Snapshot, look_alikes, memory_place, read, repo_folder
+from memloft.notes import LOOK_ALIKE, REPO_HOME, Snapshot, is_claude_md, look_alikes, memory_place, read, repo_folder
 from memloft.versions import conflict_name, digest, original_name
+
+# The files directly in ~/.claude
+HOME = Pair("", REPO_HOME)
 
 
 class Side(StrEnum):
@@ -84,6 +88,48 @@ def sync_project(
         left_out |= todo.left_out
         busy |= skipped
     return manifest, Result(tuple(writes), tuple(sorted(conflicts)), left_out, tuple(sorted(busy)))
+
+
+def sync_claude_md(claude: Path, repo: Path, manifest: Manifest) -> tuple[Manifest, Result]:
+    """Sync the user's own CLAUDE.md. claude is ~/.claude, and repo is the working copy of the memory repo.
+
+    Run it before sync_project, which brings back the notes whose absence says that ~/.claude was started over.
+
+    Returns the manifest to save once the push went through."""
+    return sync_files(claude, repo, HOME, manifest, permits=is_claude_md, started_over=_started_over(claude, manifest))
+
+
+def sync_files(
+    folder: Path,
+    repo: Path,
+    pair: Pair,
+    manifest: Manifest,
+    *,
+    permits: Callable[[str], bool],
+    started_over: bool = False,
+) -> tuple[Manifest, Result]:
+    """Sync files that are compared like notes but have no index. folder is the one on this machine, pair says which
+    one in the memory repo it goes with, and permits says, by name, which files in them to sync: the second versions
+    that conflicts leave too.
+
+    A file missing here was deleted, unless the folder is gone or was started_over: then it comes back.
+
+    Returns the manifest to save once the push went through."""
+    places = {Side.MACHINE: folder, Side.REPO: repo / pair.repo}
+    machine, stored = (read(places[side], "", permits) for side in (Side.MACHINE, Side.REPO))
+    missing = not machine.notes and not machine.left_out
+    last = manifest.entries(pair)
+    todo = plan(replace(machine, new=missing and (started_over or not folder.exists())), stored, last)
+    entries, done, busy = apply(todo, places, last)
+    conflicts = tuple(sorted(waiting_conflicts(entries)))
+    return manifest.updated(pair, entries), Result(done, conflicts, todo.left_out, tuple(sorted(busy)))
+
+
+def _started_over(claude: Path, manifest: Manifest) -> bool:
+    """Whether every note that was ever synced is gone from ~/.claude. Then somebody deleted the folder, and Claude Code
+    made it again: nobody chose to delete CLAUDE.md."""
+    synced = [pair.machine for pair, entries in manifest.folders.items() if entries and pair != HOME]
+    return bool(synced) and all(read(claude / place, place).new for place in synced)
 
 
 def plan(machine: Snapshot, repo: Snapshot, last: Entries) -> Plan:

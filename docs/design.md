@@ -37,7 +37,8 @@ Transcripts are never synced.
 
 **`~/.claude/CLAUDE.md` is synced by default,** and a setting turns that off for users whose dotfiles tool already
 manages it. The user writes this file, not Claude, but it is where rules that apply to every project belong, and
-consolidation needs it to promote a note into such a rule.
+consolidation needs it to promote a note into such a rule. It syncs as one file, by the [same rules as a
+note](#how-a-sync-compares). If it is a link, as some dotfiles tools make it, memloft leaves it alone and says so.
 
 ### Secrets in settings files
 
@@ -114,6 +115,9 @@ Some rules are there only so that nothing is lost:
 - **A note that changes while a sync runs** is left as it is, and the next sync takes it.
 - **A memory folder with no notes and no `MEMORY.md`** was deleted or made again, not emptied note by note. Its notes
   come back from the repo; they aren't deleted there.
+- **A missing `~/.claude/CLAUDE.md` comes back** if `~/.claude` is gone, or if every note ever synced is gone from it
+  too: then the folder was deleted, and Claude Code may have made it again. Otherwise the user deleted the file, and it
+  is deleted everywhere; the memory repo's history still has it.
 - **Some files are left out,** on both sides, and reported: links, names Windows can't have, and names that differ only
   in upper and lower case or in how accents are stored, which would overwrite each other on Windows and macOS.
 
