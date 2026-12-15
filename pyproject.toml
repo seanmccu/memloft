@@ -23,9 +23,9 @@ exclude-newer = "14 days"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-# In parallel, one worker per CPU, up to 24: most of the time goes to starting git, which is slow on Windows. On a PC
-# with 24 CPUs, 24 workers take half as long as 8 (2 minutes, not 4).
-addopts = "-q -n auto --maxprocesses 24"
+# In parallel, one worker per CPU, with no cap: most of the time goes to starting git, which is slow on Windows. On a
+# PC with 24 CPUs, 24 workers take half as long as 8 (2 minutes, not 4).
+addopts = "-q -n auto"
 
 [tool.ruff]
 line-length = 120
