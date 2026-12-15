@@ -4,7 +4,7 @@ machine, credentials and files later versions of Claude Code add included, until
 from fnmatch import fnmatchcase
 
 # * stands for one whole file or folder name, or part of it: it never crosses a /
-PATTERNS = ("projects/*/memory/*.md",)
+PATTERNS = ("projects/*/memory/*.md", "settings.json")
 
 # Claude Code's index of a project's notes. Each machine rebuilds its own, so it isn't synced.
 INDEX = "MEMORY.md"

@@ -21,6 +21,7 @@ def home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.delenv("MEMLOFT_REPO_URL", raising=False)
     monkeypatch.delenv("MEMLOFT_MACHINE_NAME", raising=False)
     monkeypatch.delenv("MEMLOFT_CHECKOUTS_FOLDERS", raising=False)
+    monkeypatch.delenv("MEMLOFT_SETTINGS_NEVER_SYNC", raising=False)
     return tmp_path
 
 
@@ -73,9 +74,10 @@ def test_config_shows_each_value_and_where_it_came_from(
     assert capsys.readouterr().out == (
         f"Settings file: {path}\n"
         "\n"
-        "repo.url           git@example.com:you/memories.git  MEMLOFT_REPO_URL\n"
-        "machine.name       laptop-7                          MEMLOFT_MACHINE_NAME\n"
-        "checkouts.folders  ~/git, ~/work                     file\n"
+        "repo.url             git@example.com:you/memories.git  MEMLOFT_REPO_URL\n"
+        "machine.name         laptop-7                          MEMLOFT_MACHINE_NAME\n"
+        "checkouts.folders    ~/git, ~/work                     file\n"
+        "settings.never_sync  (none)                            default\n"
     )
 
 
@@ -97,6 +99,7 @@ def test_config_json(home: Path, capsys: pytest.CaptureFixture[str]) -> None:
             {"key": "repo.url", "value": None, "source": "default"},
             {"key": "machine.name", "value": socket.gethostname(), "source": "default"},
             {"key": "checkouts.folders", "value": ["~/café"], "source": "file"},
+            {"key": "settings.never_sync", "value": [], "source": "default"},
         ],
     }
 

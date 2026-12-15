@@ -3,8 +3,9 @@ import pytest
 from memloft.allowlist import allowed
 
 
-def test_a_note_in_a_projects_memory_is_allowed() -> None:
+def test_notes_and_the_settings_file_are_allowed() -> None:
     assert allowed("projects/C--Users-you-git-app/memory/build-steps.md")
+    assert allowed("settings.json")
 
 
 @pytest.mark.parametrize(
@@ -12,7 +13,8 @@ def test_a_note_in_a_projects_memory_is_allowed() -> None:
     [
         ".credentials.json",
         "CLAUDE.md",
-        "settings.json",
+        "settings.local.json",
+        "projects/app/settings.json",
         "history.jsonl",
         "projects/app/0a1b2c.jsonl",
         "projects/app/notes.md",

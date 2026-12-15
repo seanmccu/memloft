@@ -50,6 +50,14 @@ holds back:
 `memloft status` names the keys it held back, never their values. A sync leaves the values already on a machine as
 they are. Refusing the whole file was the alternative, but then one API key would stop every setting from syncing.
 
+**What looks like a secret:** a key whose name says so (`apiKey`, `authToken`, `Authorization`), and text with a known
+token format, a password or token given as an option, a variable or in a URL, or 32 or more letters and digits in a row.
+A reference such as `$TOKEN` isn't one. It is a guess that leans towards holding back: a setting held back by mistake
+only stays on one machine. It can still miss a secret that looks like ordinary text, so `env` is the place for those.
+
+**How much is held back:** in a list, the one item. Elsewhere the whole setting, such as `statusLine` or one
+marketplace, because Claude Code can reject a file where an object has only some of its keys.
+
 ## An allowlist
 
 `~/.claude` also holds credentials, so memloft works from an allowlist: only the paths listed above ever leave it.
@@ -116,6 +124,29 @@ Some rules are there only so that nothing is lost:
   come back from the repo; they aren't deleted there.
 - **Some files are left out,** on both sides, and reported: links, names Windows can't have, and names that differ only
   in upper and lower case or in how accents are stored, which would overwrite each other on Windows and macOS.
+
+### Settings files merge key by key
+
+`settings.json` and `settings.local.json` are compared the same three ways, but each key on its own, so two machines'
+changes to different settings both arrive. Objects are compared key by key all the way down.
+
+- **Lists merge item by item,** such as `permissions.allow`: what either side added is added, and what either side
+  removed is removed. The order of the items isn't compared and doesn't sync.
+- **A key both sides changed** keeps each machine's own value, and the repo keeps its own. It stays that way, and
+  `memloft status` lists it, until the values are the same again. To take the repo's value, delete the key and sync.
+- **A key one side deleted and the other changed** keeps the change.
+- **The first sync of a machine** has nothing to compare with, so it adds up both sides.
+
+These stay on the machine, and the merge never sees them, so it can't delete or overwrite them on either side:
+[secrets](#secrets-in-settings-files), the keys in memloft's `settings.never_sync` setting, and memloft's own hooks. If
+memloft's hooks synced, `memloft hooks remove` on one machine would turn automatic sync off on all of them.
+
+A file that isn't a valid JSON object is left out, and so is one that is a link, since writing it would break the
+dotfiles tool that made the link. A file that is missing comes back; its keys aren't deleted elsewhere. A file the merge
+doesn't change keeps its bytes.
+
+The manifest holds the values themselves for these files, not a hash, since it takes the old values to merge lists. It
+has only values that are in the repo too, so no secrets.
 
 ## `MEMORY.md` is rebuilt, never merged
 
@@ -194,7 +225,7 @@ memloft keeps its own files on each machine in `~/.memloft`. None of them are sy
 | `config.toml` | the user's settings |
 | `repo/` | memloft's working copy of the memory repo |
 | `repo.new/` | the working copy while `init` or `join` sets it up; it becomes `repo/` as the last step, so a machine with `repo/` is set up |
-| `manifest.json` | what every synced file looked like at the last sync, as a hash, and which memory repo that was with |
+| `manifest.json` | what every synced file looked like at the last sync, as a hash for a note and as the synced values for a settings file, and which memory repo that was with |
 
 Settings are read in three layers, and a later one wins: the defaults that ship in the package, `config.toml`, then
 environment variables (`MEMLOFT_<TABLE>_<KEY>`).

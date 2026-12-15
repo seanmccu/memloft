@@ -140,8 +140,9 @@ was at the last sync:
 | both sides changed it differently | a conflict: both versions are kept, this machine's as `<note>.conflict-<hash>.md` |
 | one side deleted it, the other changed it | a conflict: the changed version is kept |
 
-`settings.json` and `settings.local.json` merge key by key. A key both sides changed isn't a conflict: each machine
-keeps its own value, and `status` lists the key. Values held back as secrets aren't merged: `status` lists their keys
+`settings.json` and `settings.local.json` merge key by key, and lists in them item by item. A key both sides changed
+isn't a conflict: each machine keeps its own value, and `status` lists the key. To take the memory repo's value instead,
+delete the key and sync. Values held back as secrets aren't merged: `status` lists their keys
 too.
 
 If the memory repo can't be reached, it exits with 1 and the changes wait for the next sync. If another memloft is
@@ -192,7 +193,7 @@ It works before `init` or `join` too. It then lists the projects it finds, and `
 | `waiting` | each file the next sync would move: the `change` (`added`, `changed` or `deleted`) and which side it comes `from` (`machine` or `repo`) |
 | `conflicts` | each file with two versions waiting for consolidation, or kept though one side deleted it |
 | `own_values` | each settings `key` where this machine keeps its own value because both sides changed it; never the value, which could be private |
-| `held_back` | each settings `key` whose value stays on this machine because it is or could be a secret: `env` for the whole `env` block, or the list's key for an item in a list, such as `permissions.allow`; never the value |
+| `held_back` | each settings `key` whose value stays on this machine because it is or could be a secret: `env` for the whole `env` block, the list's key for an item in a list, such as `permissions.allow`, or the whole setting a secret is in, such as `statusLine`; never the value |
 
 In the last four, `project` is the project's key, or `null` for a file in the home folder. `file` is the path inside
 the project (`memory/<note>.md`, `CLAUDE.local.md`, `.claude/settings.local.json`) or inside `~/.claude`

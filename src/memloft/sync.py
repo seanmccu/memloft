@@ -169,17 +169,4 @@ def _writes_a_file(step: Step) -> bool:
 
 def _carry_out(write: Write, folder: Path) -> bool:
     """False if the file isn't what it was when the plan was made."""
-    path = folder / write.name
-    try:
-        now = path.read_bytes()
-    except FileNotFoundError:
-        now = None
-    if now == write.after:
-        return True
-    if now != write.before:
-        return False
-    if write.after is None:
-        path.unlink()
-    else:
-        files.replace(path, write.after)
-    return True
+    return files.replace_unchanged(folder / write.name, write.before, write.after)

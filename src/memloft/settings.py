@@ -56,6 +56,7 @@ class Settings:
     repo_url: str | None
     machine_name: str
     checkout_folders: tuple[Path, ...]
+    never_sync: tuple[str, ...]
 
 
 def env_name(key: str) -> str:
@@ -149,6 +150,7 @@ def resolve(
         repo_url=url.value if isinstance(url.value, str) else None,
         machine_name=name if isinstance(name, str) else host,
         checkout_folders=tuple(checkout_folders),
+        never_sync=tuple(found["settings.never_sync"].value or ()),
     )
 
 
