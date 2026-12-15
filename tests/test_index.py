@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pytest
 
-from memloft.index import contents, entry, rebuild
+from memloft.index import contents, entry, preview, rebuild
 
 BUILD = b"""---
 name: build-steps
@@ -95,3 +95,16 @@ def test_a_write_that_fails_leaves_the_old_index(tmp_path: Path, monkeypatch: py
     with pytest.raises(OSError, match="disk full"):
         rebuild(tmp_path)
     assert {path.name: path.read_bytes() for path in tmp_path.iterdir()} == {"MEMORY.md": b"old\n", "build.md": BUILD}
+
+
+def test_preview_says_what_rebuild_will_do_and_writes_nothing(tmp_path: Path) -> None:
+    assert preview(tmp_path / "none", {}, {}) == (None, None)
+    (tmp_path / "a.md").write_bytes(b"a")
+    (tmp_path / "b.md").write_bytes(b"b")
+    (tmp_path / "MEMORY.md").write_bytes(b"mine\n")
+    old, new = preview(tmp_path, {"a.md": b"a", "b.md": b"b"}, {"b.md": b"b", "c.md": b"c"})
+    assert (old, (tmp_path / "MEMORY.md").read_bytes()) == (b"mine\n", b"mine\n")
+    (tmp_path / "a.md").unlink()
+    (tmp_path / "c.md").write_bytes(b"c")
+    rebuild(tmp_path)
+    assert (tmp_path / "MEMORY.md").read_bytes() == new

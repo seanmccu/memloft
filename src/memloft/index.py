@@ -18,22 +18,35 @@ def rebuild(folder: Path) -> bool:
 
     A file that is right already isn't written: Claude Code would take it for changed. A folder with no notes gets no
     MEMORY.md, since that is how a sync knows a folder nobody has used from one whose notes were all deleted."""
-    if not folder.is_dir():
+    old, notes = _read(folder)
+    new = _wanted(old, notes)
+    if new is None or new == old:
         return False
+    files.replace(folder / INDEX, new)
+    return True
+
+
+def preview(folder: Path, before: Mapping[str, bytes], after: Mapping[str, bytes]) -> tuple[bytes | None, bytes | None]:
+    """A folder's MEMORY.md now, and what rebuild would make it once the notes in before have become those in after."""
+    old, notes = _read(folder)
+    return old, _wanted(old, {name: note for name, note in notes.items() if name not in before} | dict(after))
+
+
+def _read(folder: Path) -> tuple[bytes | None, dict[str, bytes]]:
+    """The MEMORY.md and the notes that are in a folder."""
+    if not folder.is_dir():
+        return None, {}
     notes = {
         path.name: path.read_bytes()
         for path in folder.glob("*.md")
         if path.name.casefold() != INDEX.casefold() and path.is_file()
     }
     index = folder / INDEX
-    old = index.read_bytes() if index.exists() else None
-    if old is None and not notes:
-        return False
-    new = contents(notes, old or b"")
-    if new == old:
-        return False
-    files.replace(index, new)
-    return True
+    return index.read_bytes() if index.exists() else None, notes
+
+
+def _wanted(old: bytes | None, notes: Mapping[str, bytes]) -> bytes | None:
+    return None if old is None and not notes else contents(notes, old or b"")
 
 
 def contents(notes: Mapping[str, bytes], old: bytes = b"") -> bytes:
