@@ -2,7 +2,8 @@ from pathlib import Path
 
 import pytest
 
-from memloft.notes import gather
+from memloft.notes import gather, stored_projects
+from memloft.sharing import copy_name, tag
 
 
 def write(projects: Path, folder: str, name: str, data: bytes) -> None:
@@ -55,3 +56,22 @@ def test_names_that_look_alike_in_two_checkouts_are_left_out(tmp_path: Path) -> 
     notes = gather(tmp_path, {"host/app": ["app", "app2"], "host/other": ["app2"]})
     assert notes.files == {"claude-code/repos/host/other/memory/build.md": b"two"}
     assert len(notes.left_out) == 2 and notes.conflicts == ()
+
+
+def test_a_copy_of_another_projects_note_is_left_out(tmp_path: Path) -> None:
+    copy = copy_name("build.md", tag("host/app"))
+    write(tmp_path, "site", f"memory/{copy}", b"build")
+    notes = gather(tmp_path, {"host/site": ["site"]})
+    assert notes.files == {} and list(notes.left_out) == [f"claude-code/repos/host/site/memory/{copy}"]
+
+
+def test_projects_stored_in_the_repo_are_found_at_any_depth(tmp_path: Path) -> None:
+    for project in ("github.com/you/app", "gitlab.com/group/sub/site", "github.com/you/memory"):
+        write(tmp_path / "claude-code/repos", project, "memory/build.md", b"build")
+    write(tmp_path / "claude-code/repos", "github.com/you/no-notes", "CLAUDE.local.md", b"mine")
+    assert sorted(stored_projects(tmp_path)) == [
+        "github.com/you/app",
+        "github.com/you/memory",
+        "gitlab.com/group/sub/site",
+    ]
+    assert list(stored_projects(tmp_path / "missing")) == []

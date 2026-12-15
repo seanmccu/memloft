@@ -62,21 +62,27 @@ def frontmatter(note: bytes) -> dict[str, str]:
     """A note's top-level frontmatter fields, each as one line of text.
 
     Read loosely, not as YAML: Claude writes these by hand, and a description with a colon in it isn't valid YAML."""
-    lines = note.decode("utf-8-sig", "replace").replace("\r\n", "\n").split("\n")
-    if lines[0].rstrip() != "---":
-        return {}
     fields: dict[str, list[str]] = {}
     key = None
-    for line in lines[1:]:
-        if line.rstrip() == "---":
-            return {key: _text(parts) for key, parts in fields.items()}
+    for line in frontmatter_lines(note):
         field = re.match(r"([\w-]+):(?:\s+(.*))?$", line)
         if field:
             key = field[1]
             fields[key] = [field[2] or ""]
         elif key and line[:1] in (" ", "\t"):
             fields[key].append(line)  # the value goes on
-    return {}  # the frontmatter never ends, so it isn't frontmatter
+    return {key: _text(parts) for key, parts in fields.items()}
+
+
+def frontmatter_lines(note: bytes) -> list[str]:
+    """The lines between the two --- at the start of a note, or none if it doesn't start that way."""
+    lines = note.decode("utf-8-sig", "replace").replace("\r\n", "\n").split("\n")
+    if lines[0].rstrip() != "---":
+        return []
+    for end, line in enumerate(lines[1:], start=1):
+        if line.rstrip() == "---":
+            return lines[1:end]
+    return []  # the frontmatter never ends, so it isn't frontmatter
 
 
 def _text(parts: list[str]) -> str:

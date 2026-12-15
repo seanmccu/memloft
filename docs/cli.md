@@ -108,7 +108,8 @@ an HTTPS URL with only a user name, which can be a token.
 
 When two checkouts of one project hold different versions of a note, the note is a conflict: it stays on this machine,
 out of the repo, until it is settled. A file memloft [doesn't sync](design.md#how-a-sync-compares), such as a link, stays
-on this machine too, with a warning.
+on this machine too, with a warning. So does a [copy of another project's note](design.md#notes-about-several-projects),
+left from an earlier setup.
 
 It stops, changing nothing, if this machine is already set up, if the settings name another memory repo, or if the repo
 already holds memloft's layout (use `join`). If `init` fails partway, such as when the network drops, running it again finishes the job.
@@ -139,6 +140,10 @@ was at the last sync:
 | both sides made the same change | nothing to do |
 | both sides changed it differently | a conflict: both versions are kept, this machine's as `<note>.conflict-<hash>.md` |
 | one side deleted it, the other changed it | a conflict: the changed version is kept |
+
+A note that lists other projects in its `repos:` field is copied into their folders, as
+`<note>.from-<project>-<hash>.md`, and an edit to a copy changes the note. Deleting a copy doesn't delete the note: it
+counts as a conflict, for consolidation to settle ([how that works](design.md#notes-about-several-projects)).
 
 `settings.json` and `settings.local.json` merge key by key. A key both sides changed isn't a conflict: each machine
 keeps its own value, and `status` lists the key. Values held back as secrets aren't merged: `status` lists their keys
@@ -190,7 +195,7 @@ It works before `init` or `join` too. It then lists the projects it finds, and `
 | `projects` | each project on this machine: its `key` (the git remote's host, owner and name, in lowercase) and its `folders` under `~/.claude/projects`, including one that doesn't exist yet, for a checkout found through `checkouts.folders` |
 | `skipped` | each folder there that isn't synced, and the `reason`: `checkout-gone` (its checkout was deleted or moved), `checkout-unknown` (nothing in it says which checkout it belongs to, and the search of `checkouts.folders` didn't find it), `no-remote` (the checkout has no git remote, or only one that means nothing on another machine, such as a local path; it syncs once it has one), `subfolder` (it is inside a checkout, and uses that checkout's memory) or `worktree` (it uses the main checkout's memory) |
 | `waiting` | each file the next sync would move: the `change` (`added`, `changed` or `deleted`) and which side it comes `from` (`machine` or `repo`) |
-| `conflicts` | each file with two versions waiting for consolidation, or kept though one side deleted it |
+| `conflicts` | each file with two versions waiting for consolidation, or kept though one side deleted it, and each note whose copy in this project was deleted |
 | `own_values` | each settings `key` where this machine keeps its own value because both sides changed it; never the value, which could be private |
 | `held_back` | each settings `key` whose value stays on this machine because it is or could be a secret: `env` for the whole `env` block, or the list's key for an item in a list, such as `permissions.allow`; never the value |
 

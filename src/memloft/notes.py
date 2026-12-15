@@ -4,13 +4,17 @@ import os
 import re
 import unicodedata
 from collections import Counter
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from memloft.allowlist import INDEX, allowed
+from memloft.sharing import copy_of
 
 LOOK_ALIKE = "another note's name differs only in upper and lower case or in how accents are stored"
+COPY = "a copy of another project's note, which belongs in that project's folder"
+
+_REPOS = "claude-code/repos"
 
 
 @dataclass(frozen=True)
@@ -34,11 +38,19 @@ class Snapshot:
 
 
 def repo_folder(project: str) -> str:
-    return f"claude-code/repos/{project}/memory"
+    return f"{_REPOS}/{project}/memory"
 
 
 def repo_path(project: str, note: str) -> str:
     return f"{repo_folder(project)}/{note}"
+
+
+def stored_projects(repo: Path) -> Iterator[str]:
+    """The key of every project with notes in the working copy of the memory repo."""
+    for folder, _, files in os.walk(repo / _REPOS):
+        path = Path(folder)
+        if path.name == "memory" and any(name.endswith(".md") for name in files):
+            yield path.parent.relative_to(repo / _REPOS).as_posix()
 
 
 def memory_place(folder: str) -> str:
@@ -57,6 +69,8 @@ def gather(claude_projects: Path, projects: Mapping[str, Iterable[str]]) -> Note
             names |= found.notes.keys()
             left_out |= {repo_path(project, name): reason for name, reason in found.left_out.items()}
             for name, text in found.notes.items():
+                if copy_of(name):
+                    left_out[repo_path(project, name)] = COPY
                 versions.setdefault(repo_path(project, name), set()).add(text)
         for name in look_alikes(names):
             left_out[repo_path(project, name)] = LOOK_ALIKE

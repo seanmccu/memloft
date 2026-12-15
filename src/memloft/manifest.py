@@ -24,8 +24,11 @@ class Entry:
     """One file as both sides had it after the last sync."""
 
     digest: str
-    # One side deleted the file while the other changed it, so it was kept, and nobody has touched it since
+    # One side deleted the file while the other changed it, so it was kept, and nobody has touched it since. Or this
+    # folder's copy of another project's note was deleted, and the note itself wasn't.
     kept: bool = False
+    # For a copy of another project's note, that project: a change to the copy goes back there
+    origin: str | None = None
 
 
 Entries = Mapping[str, Entry]
@@ -85,7 +88,10 @@ def _to_json(manifest: Manifest) -> dict[str, Any]:
             {
                 "machine": pair.machine,
                 "repo": pair.repo,
-                "files": {name: {"digest": e.digest, "kept": e.kept} for name, e in sorted(entries.items())},
+                "files": {
+                    name: {"digest": e.digest, "kept": e.kept, "origin": e.origin}
+                    for name, e in sorted(entries.items())
+                },
             }
             for pair, entries in sorted(manifest.folders.items(), key=lambda item: item[0].machine)
         ],
@@ -97,7 +103,12 @@ def _from_json(data: Any) -> Manifest:
         _typed(data["repo"], str),
         {
             Pair(_typed(folder["machine"], str), _typed(folder["repo"], str)): {
-                name: Entry(_typed(e["digest"], str), _typed(e["kept"], bool)) for name, e in folder["files"].items()
+                name: Entry(
+                    _typed(e["digest"], str),
+                    _typed(e["kept"], bool),
+                    None if e["origin"] is None else _typed(e["origin"], str),
+                )
+                for name, e in folder["files"].items()
             }
             for folder in data["folders"]
         },

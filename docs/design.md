@@ -117,6 +117,45 @@ Some rules are there only so that nothing is lost:
 - **Some files are left out,** on both sides, and reported: links, names Windows can't have, and names that differ only
   in upper and lower case or in how accents are stored, which would overwrite each other on Windows and macOS.
 
+## Notes about several projects
+
+Claude Code files every note under the folder its session started in, whatever projects the session worked on. A
+`repos:` field in a note's frontmatter lists the projects it is about, by their keys:
+
+```
+metadata:
+  repos: [github.com/you/app, github.com/you/site]
+```
+
+Without the field, a note is about the project it was written in. memloft never adds it or guesses it: that, and moving
+a note to another project, is for the user, Claude or consolidation. It is read loosely, as
+[Unknown frontmatter](#6-unknown-frontmatter) explains: one value or a list, at the top level or under `metadata:`, and
+a remote's URL works as a key.
+
+**The memory repo has the note once,** under its own project. On a sync, the folders of each other project it lists get
+a copy. It stays in its own project whether it lists that one or not.
+
+**A copy is called `<note>.from-<project>-<hash>.md`,** such as `build.from-app-1f0c5a7e9b21.md`. The hash is of the
+project's key. The name is always the same, so:
+
+- notes called `build.md` in several projects don't get in each other's way;
+- a copy is never taken for one of the project's own notes, even if the manifest is lost or a sync stopped halfway.
+
+**A copy is compared with the one note three ways,** like any other, and the manifest records the project it came from.
+So an edit to a copy changes the note, and one sync brings that to every folder on the machine that has it. If both
+changed, the second version goes next to the note, in the note's own project. Two things differ from a project's own
+notes:
+
+- **Deleting a copy doesn't delete the note.** It can mean that the note isn't about this project, or that it's wrong,
+  and memloft can't tell which. The copy stays deleted in that folder, and the machine flags it in its manifest, for
+  consolidation, until somebody changes or deletes the note. If it changed and still lists the project, the copy comes
+  back. Deleting the note in its own project deletes its copies.
+- **A note that no longer lists a project leaves its folders.** The edit can be made in the note or in any copy.
+
+A copy whose project is neither in the memory repo nor on the machine is left out and reported, since nothing says
+where a change to it would go. `init` leaves every copy out: the notes they come from are uploaded from their own
+projects.
+
 ## `MEMORY.md` is rebuilt, never merged
 
 `MEMORY.md` is derived from the notes: one line per note. memloft rebuilds it from the merged notes on every sync
@@ -194,7 +233,7 @@ memloft keeps its own files on each machine in `~/.memloft`. None of them are sy
 | `config.toml` | the user's settings |
 | `repo/` | memloft's working copy of the memory repo |
 | `repo.new/` | the working copy while `init` or `join` sets it up; it becomes `repo/` as the last step, so a machine with `repo/` is set up |
-| `manifest.json` | what every synced file looked like at the last sync, as a hash, and which memory repo that was with |
+| `manifest.json` | what every synced file looked like at the last sync, as a hash, which project each copied note came from, and which memory repo that was with |
 
 Settings are read in three layers, and a later one wins: the defaults that ship in the package, `config.toml`, then
 environment variables (`MEMLOFT_<TABLE>_<KEY>`).
