@@ -58,8 +58,8 @@ class Home:
 
     @property
     def claude_settings(self) -> Path:
-        """Claude Code's own settings file, where its hooks are."""
-        return self.claude / "settings.json"
+        """Claude Code's own settings file, where its hooks are. The commands print it, so it is the normal path."""
+        return self.user / ".claude" / "settings.json"
 
     @property
     def claude_projects(self) -> Path:
