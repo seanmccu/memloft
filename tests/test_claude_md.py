@@ -7,7 +7,7 @@ import pytest
 
 from memloft import files
 from memloft.manifest import Entry, Manifest, Pair
-from memloft.sync import Result, sync_claude_md, sync_files, sync_project
+from memloft.sync import Result, sync_claude_md, sync_files, sync_projects
 from memloft.versions import conflict_name, original_name
 
 PROJECT = "github.com/you/app"
@@ -31,7 +31,7 @@ class Machine:
 
     def sync(self) -> Result:
         manifest, result = sync_claude_md(self.claude, self.repo, self.manifest)
-        self.manifest, _ = sync_project(self.claude / "projects", self.repo, PROJECT, ["app"], manifest)
+        self.manifest, _ = sync_projects(self.claude / "projects", self.repo, {PROJECT: ["app"]}, manifest)
         return result
 
     def files(self) -> dict[str, bytes]:
@@ -188,7 +188,7 @@ def test_it_comes_back_when_only_some_notes_are_back_yet(one: Machine, monkeypat
     with monkeypatch.context() as m:
         crash_on_write(m, 3)
         with pytest.raises(OSError, match="the disk is full"):
-            sync_project(one.claude / "projects", one.repo, PROJECT, ["app"], one.manifest)
+            sync_projects(one.claude / "projects", one.repo, {PROJECT: ["app"]}, one.manifest)
     assert (one.memory / "a.md").exists() and not (one.memory / "b.md").exists()
     one.sync()
     assert one.files() == {"CLAUDE.md": b"rules"}

@@ -1,4 +1,4 @@
-"""A note's frontmatter: its fields, and the one that names the machines the note is true on.
+"""A note's frontmatter: its fields, and those that name things, such as the machines the note is true on.
 
 Read loosely, not as YAML: Claude writes these by hand, and a description with a colon in it isn't valid YAML. Claude
 Code also rewrites them, and can move a field under metadata: or turn one value into a list."""
@@ -21,9 +21,14 @@ def machines(note: bytes) -> tuple[str, ...] | None:
     """The machines its machine: field says the note is true on. None if it has no such field.
 
     The field can be there and empty. That is how a user says the note is true everywhere after all."""
+    return names(note, "machine")
+
+
+def names(note: bytes, field: str) -> tuple[str, ...] | None:
+    """What a field names, one thing or several, at the top level or under metadata:. None if the note hasn't got it."""
     top = _note_fields(note)
     under_metadata = _fields(textwrap.dedent("\n".join(top.get("metadata", [])[1:])).split("\n"))
-    value = top.get("machine", under_metadata.get("machine"))
+    value = top.get(field, under_metadata.get(field))
     return None if value is None else _names(value)
 
 

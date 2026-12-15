@@ -6,7 +6,12 @@ from memloft.manifest import Entry, Manifest, ManifestError, Pair, load, save
 
 URL = "git@github.com:you/memories.git"
 PAIR = Pair("projects/app/memory", "claude-code/repos/github.com/you/app/memory")
-ENTRIES = {"build.md": Entry("abc"), "café.md": Entry("def", kept=True, machines=("laptop-7", "desktop-2"))}
+ENTRIES = {
+    "build.md": Entry("abc"),
+    "café.md": Entry(
+        "def", kept=True, copy_deleted=True, origin="github.com/you/site", machines=("laptop-7", "desktop-2")
+    ),
+}
 
 
 def test_it_reads_back_what_it_saved(tmp_path: Path) -> None:
@@ -47,3 +52,11 @@ def test_a_file_from_a_newer_memloft_is_an_error(tmp_path: Path) -> None:
     path.write_text('{"version": 2}', encoding="utf-8")
     with pytest.raises(ManifestError, match="update memloft"):
         load(path, URL)
+
+
+def test_a_manifest_from_before_notes_were_copied_is_read(tmp_path: Path) -> None:
+    path = tmp_path / "manifest.json"
+    save(path, Manifest(URL).updated(PAIR, {"build.md": Entry("abc")}))
+    path.write_text(path.read_text(encoding="utf-8").replace(',\n          "origin": null', ""), encoding="utf-8")
+    assert "origin" not in path.read_text(encoding="utf-8")
+    assert load(path, URL).entries(PAIR) == {"build.md": Entry("abc")}

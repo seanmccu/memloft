@@ -5,7 +5,7 @@ import os
 import shutil
 import stat
 import subprocess
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -136,12 +136,12 @@ class WorkingCopy:
         """The memory repo's last commit, as of the last fetch."""
         return git(self.path, "rev-parse", "--verify", UPSTREAM)
 
-    def stored(self, folders: Iterable[str]) -> dict[str, dict[str, bytes | None]]:
-        """What the memory repo held at the last fetch: the files directly in each folder, None for one that isn't a
-        regular file.
+    def stored(self, wants: Callable[[str], bool]) -> dict[str, dict[str, bytes | None]]:
+        """What the memory repo held at the last fetch: the files directly in each folder that wants accepts, None for
+        one that isn't a regular file.
 
         It reads git's own record, not the files in the working copy, which a sync may be changing."""
-        wanted = {folder: dict[str, bytes | None]() for folder in folders}
+        found: dict[str, dict[str, bytes | None]] = {}
         blobs: list[tuple[str, str, str]] = []
         for line in _run(self.path, ["ls-tree", "-r", "-z", UPSTREAM, "--", f"{FOLDER}/"]).split(b"\0"):
             if not line:
@@ -149,21 +149,22 @@ class WorkingCopy:
             about, _, path = line.decode("utf-8", "surrogateescape").partition("\t")
             mode, _, blob = about.split(" ")
             folder, _, name = path.rpartition("/")
-            if folder not in wanted:
+            if not wants(folder):
                 continue
+            files = found.setdefault(folder, {})
             if mode.startswith("100"):
                 blobs.append((folder, name, blob))
             else:
-                wanted[folder][name] = None
+                files[name] = None
         answer = _run(self.path, ["cat-file", "--batch"], "".join(f"{blob}\n" for *_, blob in blobs).encode())
         at = 0
         for folder, name, _ in blobs:
             # "<id> blob <size>", a line end, the contents, a line end
             start = answer.index(b"\n", at) + 1
             at = start + int(answer[at:start].split()[2])
-            wanted[folder][name] = answer[start:at]
+            found[folder][name] = answer[start:at]
             at += 1
-        return wanted
+        return found
 
     def is_pushed(self) -> bool:
         """Whether the remote has the last commit."""

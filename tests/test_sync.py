@@ -8,7 +8,7 @@ import pytest
 from memloft import files
 from memloft.manifest import Entry, Manifest, Pair
 from memloft.notes import read
-from memloft.sync import Result, Side, apply, plan, sync_project
+from memloft.sync import Result, Side, apply, plan, sync_projects
 from memloft.versions import conflict_name, digest
 
 PROJECT = "github.com/you/app"
@@ -33,10 +33,10 @@ class Machine:
         return self.repo / "claude-code" / "repos" / PROJECT / "memory"
 
     def sync(self, save: bool = True) -> Result:
-        manifest, result = sync_project(self.claude / "projects", self.repo, PROJECT, self.folders, self.manifest)
+        manifest, results = sync_projects(self.claude / "projects", self.repo, {PROJECT: self.folders}, self.manifest)
         if save:
             self.manifest = manifest
-        return result
+        return results[PROJECT]
 
     def notes(self, folder: str = "app") -> Notes:
         return notes(self.memory(folder))
@@ -420,11 +420,11 @@ def test_a_note_claude_writes_during_the_sync_is_left_for_the_next(machine: Mach
     machine.sync()
     put(machine.stored, "build.md", theirs)
     pair = Pair("projects/app/memory", f"claude-code/repos/{PROJECT}/memory")
-    places = {Side.MACHINE: machine.memory(), Side.REPO: machine.stored}
+    paths = {Side.MACHINE: machine.memory().joinpath, Side.REPO: machine.stored.joinpath}
     last = machine.manifest.entries(pair)
-    todo = plan(read(machine.memory(), pair.machine), read(machine.stored, pair.machine), last)
+    todo = plan(read(machine.memory(), pair.machine), read(machine.stored, pair.machine), last, PROJECT)
     put(machine.memory(), "build.md", b"just written")
-    entries, done, busy = apply(todo, places, last)
+    entries, done, busy = apply(todo, paths, last)
     assert busy == {"build.md"} and done == ()
     assert entries == {"build.md": Entry(digest(b"last"))}
     assert machine.notes() == {"build.md": b"just written"}
