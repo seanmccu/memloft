@@ -9,9 +9,9 @@ It's for people who use Claude Code on more than one computer, or in more than o
 The design is in [docs/design.md](docs/design.md), and the commands, options and settings it is built to are in
 [docs/cli.md](docs/cli.md).
 
-**Status:** being built, not ready to use yet. So far memloft shows which project each of Claude Code's folders on this
-machine belongs to (`memloft status`), and sets up the memory repo. Syncing comes next. The work is tracked in this
-repo's issues.
+**Status:** being built, not released yet. So far memloft syncs each project's memory notes and your
+`~/.claude/CLAUDE.md`, when you run `memloft sync`. Settings files, each checkout's personal files, syncing by itself
+and consolidation come next. The work is tracked in this repo's issues.
 
 ## Setting up a machine
 
@@ -26,14 +26,35 @@ memloft join <repo-url>     # on every other machine
 unless `sync.claude_md` is `false`. Git has to be able to push to the repo already. memloft refuses a public repo, and
 one it can't tell is private.
 
-For now `join` only gives the machine its copy of the repo: the notes don't reach Claude Code until syncing is built.
+`join` brings what is in the repo to this machine and sends what is on this machine to the repo.
+
+## Syncing
+
+```
+memloft status     # what is synced, waiting or in conflict; changes nothing
+memloft diff       # what a sync would change, line by line; changes no memories
+memloft sync       # pull, merge and push everything now
+```
+
+- **`sync`** gives each side what changed on the other since the last sync, and rebuilds each project's `MEMORY.md`
+  from its notes. If the memory repo can't be reached, nothing changes and the next sync finishes the work.
+- **`status`** lists each project and its folders, and the folders that aren't synced and why. It doesn't use the
+  network, so it knows the memory repo as of the last `sync` or `diff`. `--json` prints the same for scripts.
+- **`diff`** looks at the memory repo as it is now.
+
+**A conflict loses nothing.** When two machines changed the same note, the repo's version keeps the name and this
+machine's is kept next to it as `<note>.conflict-<hash>.md`. Put what you want to keep in the first, delete the second,
+and sync. If one machine deleted a note that another changed, the changed note is kept.
+
+All three commands exit with 0 when all is well, 1 on an error, and 3 while a conflict waits (`diff`: if a sync would
+leave one). `--quiet` prints only problems. [docs/cli.md](docs/cli.md) has the details.
 
 ## Settings
 
 | Setting | Environment variable | Default | What it is |
 |---|---|---|---|
 | `repo.url` | `MEMLOFT_REPO_URL` | none | the URL of your memory repo, the private git repo memloft syncs through |
-| `machine.name` | `MEMLOFT_MACHINE_NAME` | the computer's host name | what this machine is called in the memory repo's history |
+| `machine.name` | `MEMLOFT_MACHINE_NAME` | the computer's host name | what this machine is called in `memloft status` and in the memory repo's history |
 | `sync.claude_md` | `MEMLOFT_SYNC_CLAUDE_MD` | `true` | whether `~/.claude/CLAUDE.md` is synced; `false` if a dotfiles tool already manages it |
 | `checkouts.folders` | `MEMLOFT_CHECKOUTS_FOLDERS` | none | folders to search for checkouts Claude Code hasn't opened on this machine yet |
 | `settings.never_sync` | `MEMLOFT_SETTINGS_NEVER_SYNC` | none | keys in Claude Code's `settings.json` and `settings.local.json` that stay on this machine, such as `permissions.defaultMode`; a key covers everything under it. Takes effect once syncing is built |

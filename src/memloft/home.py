@@ -35,6 +35,11 @@ class Home:
         return self.root / "manifest.json"
 
     @property
+    def lock(self) -> Path:
+        """Held while memloft syncs, so that two never do at once."""
+        return self.root / "lock"
+
+    @property
     def claude(self) -> Path:
         """Claude Code's own folder."""
         return self.user / ".claude"

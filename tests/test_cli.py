@@ -1,6 +1,7 @@
 import json
 import os
 import re
+import shutil
 import socket
 import subprocess
 from importlib.metadata import version
@@ -8,9 +9,11 @@ from pathlib import Path
 
 import pytest
 
-from memloft import __version__, cli
-from memloft.cli import REASONS, main
+from memloft import __version__, cli, machine_sync
+from memloft.cli import main
+from memloft.git import GitError
 from memloft.projects import Reason, folder_name, full_folder_name
+from memloft.report import REASONS
 
 
 @pytest.fixture
@@ -131,6 +134,9 @@ def test_a_warning_goes_to_stderr_and_memloft_carries_on(home: Path, capsys: pyt
     assert err == f"memloft: warning: {path}: repo.ulr isn't a setting memloft knows\n"
 
 
+NOT_SET_UP = "Memory repo: none. Set this machine up with memloft init or memloft join."
+
+
 def claude_folder(home: Path, path: Path) -> str:
     """A folder for path, as Claude Code makes it, with a transcript."""
     folder = home / ".claude" / "projects" / folder_name(str(path))
@@ -148,6 +154,8 @@ def test_status_lists_each_folder_with_its_project_or_the_reason(
     app, gone = claude_folder(home, checkout), claude_folder(home, home / "gone")
     assert main(["status"]) == 0
     assert capsys.readouterr().out == (
+        f"{NOT_SET_UP}\n"
+        "\n"
         "Projects on this machine:\n"
         f"  host.com/me/app  {app}\n"
         "\n"
@@ -168,14 +176,16 @@ def test_status_lists_checkouts_claude_code_has_not_opened(
     monkeypatch.setenv("MEMLOFT_CHECKOUTS_FOLDERS", os.pathsep.join([str(git), str(missing)]))
     assert main(["status"]) == 0
     out, err = capsys.readouterr()
-    assert out == f"Projects on this machine:\n  host.com/me/app  {full_folder_name(str(git / 'app'))}\n"
+    assert (
+        out == f"{NOT_SET_UP}\n\nProjects on this machine:\n  host.com/me/app  {full_folder_name(str(git / 'app'))}\n"
+    )
     assert err == f"memloft: warning: checkouts.folders has {missing}, which isn't a folder\n"
     assert not (home / ".claude").exists()
 
 
 def test_status_without_claude_code(home: Path, capsys: pytest.CaptureFixture[str]) -> None:
     assert main(["status"]) == 0
-    assert capsys.readouterr().out == "Projects on this machine: none\n"
+    assert capsys.readouterr().out == f"{NOT_SET_UP}\n\nProjects on this machine: none\n"
 
 
 def test_status_without_git_is_an_error(
@@ -217,6 +227,18 @@ def add_checkout(home: Path, name: str, notes: dict[str, str]) -> None:
         (folder / "memory" / note).write_text(text, encoding="utf-8")
 
 
+def use_home(home: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Become another machine, whose user's home folder this is."""
+    home.mkdir(exist_ok=True)
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
+    return home
+
+
+def memory(home: Path, checkout: str) -> Path:
+    return home / ".claude" / "projects" / folder_name(str(home / checkout)) / "memory"
+
+
 def test_init_sends_this_machines_notes_and_join_gets_them(
     home: Path, memory_repo: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -224,15 +246,21 @@ def test_init_sends_this_machines_notes_and_join_gets_them(
     assert main(["init", URL]) == 0
     assert capsys.readouterr().out == f"Set up the memory repo {URL} with 1 notes from 1 projects.\n"
 
-    second = home / "second"
-    second.mkdir()
-    monkeypatch.setenv("HOME", str(second))
-    monkeypatch.setenv("USERPROFILE", str(second))
+    second = use_home(home / "second", monkeypatch)
+    add_checkout(second, "app", {"test.md": "how to test"})
     config = second / "new.toml"
     assert main(["join", URL, "--config", str(config)]) == 0
     assert config.read_text() == f'[repo]\nurl = "{URL}"\n'
-    memory = second / ".memloft/repo/claude-code/repos/github.com/you/app/memory"
-    assert [(note.name, note.read_text()) for note in memory.iterdir()] == [("build.md", "how to build")]
+    assert capsys.readouterr().out == (
+        f"This machine now uses the memory repo {URL}.\n"
+        "To this machine:\n"
+        "  added  github.com/you/app  memory/build.md\n"
+        "\n"
+        f"To {URL}:\n"
+        "  added  github.com/you/app  memory/test.md\n"
+    )
+    assert (memory(second, "app") / "build.md").read_text() == "how to build"
+    assert "(build.md)" in (memory(second, "app") / "MEMORY.md").read_text()
 
 
 @pytest.mark.parametrize("synced", [True, False])
@@ -265,13 +293,67 @@ def test_init_sends_notes_of_a_checkout_only_the_search_finds(
     assert "with 1 notes from 1 projects" in capsys.readouterr().out
 
 
+def test_notes_reach_a_checkout_claude_code_has_never_opened(
+    home: Path, memory_repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    add_checkout(home, "app", {"build.md": "---\nname: Build\ndescription: how to build\n---\n"})
+    main(["init", URL])
+
+    second = use_home(home / "second", monkeypatch)
+    add_checkout(second, "git/my_app", {})
+    shutil.rmtree(second / ".claude")  # only the checkout is left
+    monkeypatch.setenv("MEMLOFT_CHECKOUTS_FOLDERS", str(second / "git"))
+    assert main(["join", URL]) == 0
+    folder = memory(second, "git/my_app")
+    assert {file.name for file in folder.iterdir()} == {"build.md", "MEMORY.md"}
+    assert (folder / "MEMORY.md").read_text(encoding="utf-8") == "- [Build](build.md) — how to build\n"
+
+    use_home(home, monkeypatch)
+    (memory(home, "app") / "test.md").write_text("how to test")
+    assert main(["sync"]) == 0
+    use_home(second, monkeypatch)
+    assert main(["sync"]) == 0
+    assert (folder / "test.md").read_text() == "how to test"
+    assert (folder / "MEMORY.md").read_text(encoding="utf-8") == (
+        "- [Build](build.md) — how to build\n- [test](test.md)\n"
+    )
+
+
 def test_init_exits_with_3_when_two_checkouts_notes_differ(
     home: Path, memory_repo: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     add_checkout(home, "app", {"build.md": "one"})
     add_checkout(home, "app2", {"build.md": "two"})
     assert main(["init", URL]) == 3
-    assert "conflict: claude-code/repos/github.com/you/app/memory/build.md" in capsys.readouterr().err
+    assert capsys.readouterr().err == (
+        "memloft: conflict: github.com/you/app: memory/build.md waits for consolidation\n"
+    )
+    for checkout in ("app", "app2"):
+        notes = [note.read_text() for note in memory(home, checkout).glob("build*.md")]
+        assert sorted(notes) == ["one", "two"]
+
+
+def test_a_note_changed_between_init_and_the_first_sync_is_no_conflict(home: Path, memory_repo: Path) -> None:
+    add_checkout(home, "app", {"build.md": "one"})
+    assert main(["init", URL]) == 0
+    (memory(home, "app") / "build.md").write_text("two")
+    assert main(["sync"]) == 0
+
+
+def test_when_only_the_first_sync_fails_sync_finishes(
+    home: Path, memory_repo: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def fail(*_: object, **__: object) -> None:
+        raise GitError("the network dropped")
+
+    add_checkout(home, "app", {"build.md": "one"})
+    with monkeypatch.context() as broken:
+        broken.setattr(machine_sync, "sync", fail)
+        assert main(["init", URL]) == 1
+    assert "this machine is set up, but its first sync failed: the network dropped. Run memloft sync" in (
+        capsys.readouterr().err
+    )
+    assert main(["sync"]) == 0
 
 
 def test_init_names_the_notes_it_leaves_out(home: Path, memory_repo: Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -279,7 +361,7 @@ def test_init_names_the_notes_it_leaves_out(home: Path, memory_repo: Path, capsy
     memory = next(home.glob(".claude/projects/*/memory"))
     (memory / "odd.md").mkdir()
     assert main(["init", URL]) == 0
-    assert "app/memory/odd.md stays on this machine: not a regular file" in capsys.readouterr().err
+    assert "app: memory/odd.md isn't synced: not a regular file" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize("command", ["init", "join"])
@@ -298,3 +380,157 @@ def test_init_refuses_a_url_the_environment_overrules(
     monkeypatch.setenv("MEMLOFT_REPO_URL", "https://example.com/you/other.git")
     assert main(["init", URL]) == 1
     assert "another memory repo, https://example.com/you/other.git" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("command", ["sync", "diff"])
+def test_sync_and_diff_need_a_machine_that_is_set_up(
+    home: Path, command: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main([command]) == 1
+    out, err = capsys.readouterr()
+    assert out == "" and "isn't set up yet. Run memloft init <repo-url>" in err
+    assert list(home.iterdir()) == []
+
+
+def test_sync_status_and_diff(home: Path, memory_repo: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    add_checkout(home, "app", {"build.md": "---\nname: Build\n---\nuse make\n"})
+    main(["init", URL])
+    (memory(home, "app") / "build.md").write_bytes(b"---\nname: Build\n---\nuse ninja\n")
+    (memory(home, "app") / "test.md").write_bytes(b"use pytest\n")
+    capsys.readouterr()
+
+    assert main(["status", "--json"]) == 0
+    shown = json.loads(capsys.readouterr().out)
+    assert re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", shown["repo"].pop("last_sync"))
+    assert shown == {
+        "repo": {"url": URL},
+        "machine": socket.gethostname(),
+        "projects": [{"key": "github.com/you/app", "folders": [folder_name(str(home / "app"))]}],
+        "skipped": [],
+        "waiting": [
+            {"project": "github.com/you/app", "file": "memory/build.md", "change": "changed", "from": "machine"},
+            {"project": "github.com/you/app", "file": "memory/test.md", "change": "added", "from": "machine"},
+        ],
+        "conflicts": [],
+        "own_values": [],
+        "held_back": [],
+    }
+
+    assert main(["diff"]) == 0
+    assert capsys.readouterr().out == (
+        "In the memory repo:\n"
+        "\n"
+        "changed: github.com/you/app  memory/build.md\n"
+        "  @@ -1,4 +1,4 @@\n"
+        "   ---\n"
+        "   name: Build\n"
+        "   ---\n"
+        "  -use make\n"
+        "  +use ninja\n"
+        "\n"
+        "added: github.com/you/app  memory/test.md\n"
+        "  @@ -0,0 +1 @@\n"
+        "  +use pytest\n"
+        "\n"
+        "On this machine:\n"
+        "\n"
+        "changed: github.com/you/app  memory/MEMORY.md\n"
+        "  @@ -1 +1,2 @@\n"
+        "   - [Build](build.md)\n"
+        "  +- [test](test.md)\n"
+    )
+
+    assert main(["sync"]) == 0
+    assert capsys.readouterr().out == (
+        f"To {URL}:\n  changed  github.com/you/app  memory/build.md\n  added    github.com/you/app  memory/test.md\n"
+    )
+    assert main(["sync"]) == 0
+    assert capsys.readouterr().out == "Nothing to sync.\n"
+    assert main(["diff"]) == 0
+    assert capsys.readouterr().out == "A sync would change nothing.\n"
+
+
+def test_status_for_people(home: Path, memory_repo: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    add_checkout(home, "app", {"build.md": "one"})
+    add_checkout(home, "app2", {"build.md": "two"})
+    main(["init", URL])
+    (memory(home, "app") / "test.md").write_text("use pytest")
+    capsys.readouterr()
+    assert main(["status"]) == 3
+    out = capsys.readouterr().out
+    assert out.startswith(f"Memory repo: {URL}\nMachine: {socket.gethostname()}\nLast sync: 2")
+    assert out.endswith(
+        "Waiting to go to the memory repo:\n"
+        "  added  github.com/you/app  memory/test.md\n"
+        "\n"
+        "Waiting to come to this machine: none\n"
+        "\n"
+        "Conflicts waiting for consolidation:\n"
+        "  github.com/you/app  memory/build.md\n"
+    )
+
+
+def test_a_conflict_makes_every_command_exit_with_3_and_quiet_prints_only_that(
+    home: Path, memory_repo: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    add_checkout(home, "app", {"build.md": "one"})
+    add_checkout(home, "app2", {"build.md": "two"})
+    conflict = "memloft: conflict: github.com/you/app: memory/build.md waits for consolidation\n"
+    for argv in (["--quiet", "init", URL], ["sync", "--quiet"], ["--quiet", "status"], ["diff", "--quiet"]):
+        assert main(argv) == 3
+        assert capsys.readouterr() == ("", conflict)
+    # JSON isn't hidden, and is all there is
+    assert main(["status", "--json", "--quiet"]) == 3
+    out, err = capsys.readouterr()
+    assert json.loads(out)["conflicts"] == [{"project": "github.com/you/app", "file": "memory/build.md"}]
+    assert err == ""
+
+
+def test_status_json_before_this_machine_is_set_up(home: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    assert main(["status", "--json"]) == 0
+    shown = json.loads(capsys.readouterr().out)
+    assert shown.pop("machine") == socket.gethostname()
+    assert shown == {"repo": None} | {
+        key: [] for key in ("projects", "skipped", "waiting", "conflicts", "own_values", "held_back")
+    }
+
+
+def test_quiet_hides_the_settings_but_not_their_json(home: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    assert main(["config", "--quiet"]) == 0
+    assert capsys.readouterr() == ("", "")
+    assert main(["config", "--quiet", "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)["file"] is None
+
+
+def test_a_damaged_manifest_is_an_error(home: Path, memory_repo: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    main(["init", URL])
+    (home / ".memloft" / "manifest.json").write_text("{")
+    for command in ("sync", "status", "diff"):
+        capsys.readouterr()
+        assert main([command]) == 1
+        assert "Delete it and sync again" in capsys.readouterr().err
+
+
+def test_claude_md_is_in_status_diff_and_sync_unless_the_setting_is_off(
+    home: Path, memory_repo: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    main(["init", URL])
+    (home / ".claude").mkdir()
+    (home / ".claude" / "CLAUDE.md").write_bytes(b"be brief\n")
+    monkeypatch.setenv("MEMLOFT_SYNC_CLAUDE_MD", "false")
+    capsys.readouterr()
+    assert main(["status", "--json"]) == main(["diff"]) == main(["sync"]) == 0
+    out = capsys.readouterr().out
+    assert '"waiting": []' in out and out.endswith("A sync would change nothing.\nNothing to sync.\n")
+
+    monkeypatch.delenv("MEMLOFT_SYNC_CLAUDE_MD")
+    assert main(["status", "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)["waiting"] == [
+        {"project": None, "file": "CLAUDE.md", "change": "added", "from": "machine"}
+    ]
+    assert main(["diff"]) == 0
+    assert capsys.readouterr().out == (
+        "In the memory repo:\n\nadded: ~/.claude  CLAUDE.md\n  @@ -0,0 +1 @@\n  +be brief\n"
+    )
+    assert main(["sync"]) == 0
+    assert capsys.readouterr().out == f"To {URL}:\n  added  ~/.claude  CLAUDE.md\n"
