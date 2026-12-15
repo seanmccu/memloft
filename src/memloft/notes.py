@@ -6,12 +6,11 @@ import posixpath
 import re
 import unicodedata
 from collections import Counter
-from collections.abc import Callable, Iterable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from memloft.allowlist import INDEX, allowed
-from memloft.sharing import copy_of
 from memloft.versions import original_name
 
 REPOS = "claude-code/repos"
@@ -19,7 +18,6 @@ REPOS = "claude-code/repos"
 REPO_HOME = "claude-code/home"
 
 LOOK_ALIKE = "another note's name differs only in upper and lower case or in how accents are stored"
-COPY = "a copy of another project's note, which belongs in that project's folder"
 
 # In a folder while a sync brings its files back. Left there, it says that the sync was cut short.
 RESTORING = ".memloft-restoring"
@@ -71,20 +69,6 @@ def repo_path(project: str, note: str) -> str:
     return f"{repo_folder(project)}/{note}"
 
 
-def project_of(folder: str) -> str | None:
-    """The project whose notes a folder in the memory repo holds. None if it isn't such a folder."""
-    match = re.fullmatch(f"{REPOS}/(.+)/memory", folder)
-    return match[1] if match else None
-
-
-def stored_projects(repo: Path) -> Iterator[str]:
-    """The key of every project with notes in the working copy of the memory repo."""
-    for folder, _, files in os.walk(repo / REPOS):
-        project = project_of(Path(folder).relative_to(repo).as_posix())
-        if project and any(name.endswith(".md") for name in files):
-            yield project
-
-
 def memory_place(folder: str) -> str:
     """A project folder's memory, relative to ~/.claude."""
     return f"projects/{folder}/memory"
@@ -101,8 +85,6 @@ def gather(claude_projects: Path, projects: Mapping[str, Iterable[str]]) -> Note
             names |= found.notes.keys()
             left_out |= {repo_path(project, name): reason for name, reason in found.left_out.items()}
             for name, text in found.notes.items():
-                if copy_of(name):
-                    left_out[repo_path(project, name)] = COPY
                 versions.setdefault(repo_path(project, name), set()).add(text)
         for name in look_alikes(names):
             left_out[repo_path(project, name)] = LOOK_ALIKE

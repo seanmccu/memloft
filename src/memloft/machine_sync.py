@@ -1,7 +1,8 @@
 """Sync this whole machine, or work out what a sync would do: memloft sync, status and diff.
 
-sync.py compares the projects' notes, or CLAUDE.md, claude_settings.py a settings file, and personal.py the user's own
-files in a project's checkouts. This adds everything around them: the lock, git, and the record of the last sync."""
+sync.py compares one project's notes, or CLAUDE.md, claude_settings.py a settings file, and personal.py the user's own
+files in a project's checkouts. This adds everything around them: the lock, git, every project, and the record of the
+last sync."""
 
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
@@ -14,7 +15,7 @@ from memloft.claude_settings import LINK, SETTINGS, stored_text, sync_settings
 from memloft.git import GitError
 from memloft.home import Home
 from memloft.manifest import Manifest
-from memloft.notes import REPO_HOME, is_claude_md, memory_place, project_folder, project_of, sort_out
+from memloft.notes import REPO_HOME, is_claude_md, memory_place, project_folder, repo_folder, sort_out
 from memloft.personal import checkout_conflicts, preview_checkouts, sync_checkouts
 from memloft.sync import (
     HOME,
@@ -23,10 +24,10 @@ from memloft.sync import (
     Side,
     Write,
     preview_claude_md,
-    preview_projects,
+    preview_project,
     project_conflicts,
     sync_claude_md,
-    sync_projects,
+    sync_project,
     waiting_conflicts,
 )
 from memloft.versions import original_name
@@ -232,7 +233,7 @@ def look_ahead(home: Home, copy: WorkingCopy, scope: Scope, waiting: Callable[[]
     return Outlook(
         tuple(edits),
         tuple(edit for file, preview in previews.settings for edit in _settings_edits(file, preview)),
-        _by_name(File(project, prefix + name) for project, prefix, p in previews.files for name in p.conflicts),
+        tuple(File(project, prefix + name) for project, prefix, p in previews.files for name in p.conflicts),
         previews.left_out,
     )
 
@@ -246,8 +247,9 @@ def _merge(home: Home, copy: WorkingCopy, scope: Scope, last: Manifest) -> tuple
         results.append((None, "", result))
     last, result = _sync_settings(home, copy, scope, last)
     results.append((None, "", result))
-    last, of_projects = sync_projects(home.claude_projects, copy.files, scope.projects, last)
-    results += [(project, NOTES, result) for project, result in of_projects.items()]
+    for project, folders in scope.projects.items():
+        last, result = sync_project(home.claude_projects, copy.files, project, folders, last)
+        results.append((project, NOTES, result))
     for project, checkouts in scope.checkouts.items():
         last, done = sync_checkouts(copy.files, project, checkouts, last, scope.never_sync)
         results.append((project, "", done))
@@ -268,15 +270,10 @@ def _sync_settings(home: Home, copy: WorkingCopy, scope: Scope, last: Manifest) 
 
 def _keep_flags(earlier: Manifest, new: Manifest) -> Manifest:
     """The new manifest, with the notes an earlier attempt kept though one side had deleted them still flagged. That
-    attempt brought the note back, so to the next one it is the same on both sides. A deleted copy isn't brought back:
-    each attempt finds that out by itself."""
+    attempt brought the note back, so to the next one it is the same on both sides."""
     folders = {}
     for pair, entries in new.folders.items():
-        kept = {
-            (name, entry.digest)
-            for name, entry in earlier.entries(pair).items()
-            if entry.kept and not entry.copy_deleted
-        }
+        kept = {(name, entry.digest) for name, entry in earlier.entries(pair).items() if entry.kept}
         folders[pair] = {
             name: replace(entry, kept=entry.kept or (name, entry.digest) in kept) for name, entry in entries.items()
         }
@@ -294,26 +291,20 @@ def _message(report: Report) -> str:
 
 
 def _previews(home: Home, copy: WorkingCopy, scope: Scope, last: Manifest) -> _Previews:
-    """What a sync would do. It needs every project's notes, since any can be about a project on this machine too."""
-    wanted = {REPO_HOME, *map(project_folder, scope.checkouts)}
-    stored = copy.stored(lambda folder: folder in wanted or project_of(folder) is not None)
-    stored_home = stored.get(REPO_HOME, {})
+    """What a sync would do."""
+    stored = copy.stored([REPO_HOME, *map(repo_folder, scope.projects), *map(project_folder, scope.checkouts)])
     previews = _Previews([], [], {})
     if scope.claude_md:
-        claude_md = preview_claude_md(home.claude, sort_out(stored_home, "", is_claude_md), last)
+        claude_md = preview_claude_md(home.claude, sort_out(stored[REPO_HOME], "", is_claude_md), last)
         previews.files.append((None, "", claude_md))
-    settings = _preview_settings(home, stored_home, scope, last)
+    settings = _preview_settings(home, stored[REPO_HOME], scope, last)
     previews.settings.append((File(None, SETTINGS.machine), settings))
-    # The allowlist is written for ~/.claude, where every project's folder has the same files
-    notes = {
-        project: sort_out(texts, memory_place("project"))
-        for folder, texts in stored.items()
-        if (project := project_of(folder))
-    }
-    of_projects = preview_projects(home.claude_projects, notes, scope.projects, last)
-    previews.files.extend((project, NOTES, preview) for project, preview in of_projects.items())
+    for project, folders in scope.projects.items():
+        # The allowlist is the same for each of the folders
+        notes = sort_out(stored[repo_folder(project)], memory_place(folders[0]))
+        previews.files.append((project, NOTES, preview_project(home.claude_projects, notes, project, folders, last)))
     for project, checkouts in scope.checkouts.items():
-        found = preview_checkouts(stored.get(project_folder(project), {}), project, checkouts, last, scope.never_sync)
+        found = preview_checkouts(stored[project_folder(project)], project, checkouts, last, scope.never_sync)
         previews.files.append((project, "", found.local))
         previews.settings.append((File(project, personal.SETTINGS), found.settings))
         previews.left_out.update({File(project, name): why for name, why in found.left_out.items()})
@@ -336,20 +327,22 @@ def _preview_settings(
 def _waiting(project: str | None, prefix: str, preview: Preview) -> set[Change]:
     """What the next sync would move, as docs/cli.md lists it. A note changed on both sides is listed for both, and
     under its own name: the second version the sync will make of it doesn't exist yet."""
+    here = {name for notes in preview.machine.values() for name in notes.before}
+    stored = preview.repo.before
     found = set()
 
     def add(name: str, kind: Kind, origin: Side) -> None:
         found.add(Change(File(project, prefix + name), kind, origin))
 
     for name, before, after in preview.repo.differences():
-        if name in preview.held or after is None:
+        if name in here or after is None:
             add(name, kind_of(before, after), Side.MACHINE)
         else:
             add(original_name(name), Kind.CHANGED, Side.MACHINE)
     for notes in preview.machine.values():
         for name, before, after in notes.differences():
             # What comes from another checkout on this machine isn't the repo's
-            if preview.offered.get(name) == after:
+            if stored.get(name) == after:
                 add(name, kind_of(before, after), Side.REPO)
     return found
 
@@ -382,11 +375,7 @@ def _conflicts(scope: Scope, last: Manifest) -> tuple[File, ...]:
         found += [File(project, NOTES + name) for name in project_conflicts(project, folders, last)]
     for project, checkouts in scope.checkouts.items():
         found += [File(project, name) for name in checkout_conflicts(project, checkouts, last)]
-    return _by_name(found)
-
-
-def _by_name(files: Iterable[File]) -> tuple[File, ...]:
-    return tuple(sorted(files, key=lambda file: (file.project or "", file.path)))
+    return tuple(sorted(found, key=lambda file: (file.project or "", file.path)))
 
 
 def _in_order(changes: Iterable[Change]) -> tuple[Change, ...]:

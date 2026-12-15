@@ -25,13 +25,8 @@ class Entry:
 
     digest: str
     # One side deleted the file while the other changed it, so it was kept. Since then nobody has touched it, and
-    # consolidation hasn't settled it. Or this folder's copy of another project's note was deleted, and the note itself
-    # wasn't.
+    # consolidation hasn't settled it.
     kept: bool = False
-    # Whether it is kept for that last reason. Putting the copy back settles it.
-    copy_deleted: bool = False
-    # For a copy of another project's note, that project: a change to the copy goes back there
-    origin: str | None = None
     # What its machine: field named, so that a sync can tell when Claude dropped the field
     machines: tuple[str, ...] = ()
 
@@ -107,13 +102,7 @@ def _to_json(manifest: Manifest) -> dict[str, Any]:
                 "machine": pair.machine,
                 "repo": pair.repo,
                 "files": {
-                    name: {
-                        "digest": e.digest,
-                        "kept": e.kept,
-                        "copy_deleted": e.copy_deleted,
-                        "origin": e.origin,
-                        "machines": list(e.machines),
-                    }
+                    name: {"digest": e.digest, "kept": e.kept, "machines": list(e.machines)}
                     for name, e in sorted(entries.items())
                 },
             }
@@ -134,8 +123,6 @@ def _from_json(data: Any) -> Manifest:
                 name: Entry(
                     _typed(e["digest"], str),
                     _typed(e["kept"], bool),
-                    _typed(e.get("copy_deleted", False), bool),
-                    None if e.get("origin") is None else _typed(e["origin"], str),
                     tuple(_typed(machine, str) for machine in _typed(e.get("machines", []), list)),
                 )
                 for name, e in folder["files"].items()
