@@ -1,11 +1,13 @@
-# CI: runs on every pull request, whatever branch it goes into (the agents' task PRs go into agent/issue-*
-# branches), and on every push to main. Actions are pinned by commit, tools by exact version.
+# CI for memloft: runs on every pull request, whatever branch it goes into, and on every push to main and to
+# feature/** branches. Actions are pinned by commit, tools by exact version.
 name: CI
 
 on:
   pull_request:
+  # feature/**: branches that collect several PRs before one PR to main. A merge there gets its own run, since two
+  # PRs that pass on their own can still break each other.
   push:
-    branches: [main]
+    branches: [main, "feature/**"]
   workflow_dispatch:
 
 permissions:
@@ -22,7 +24,7 @@ env:
 
 jobs:
   # Where each job runs: on the owner's machines (runshed, a fresh sandbox per job) while their heartbeat is fresh,
-  # else on GitHub's ubuntu-24.04. github.com/seanmccu/runshed, pinned at the v0.3.1 release.
+  # else on GitHub's runners named here. github.com/seanmccu/runshed, pinned at the v0.3.1 release.
   pick:
     uses: seanmccu/runshed/.github/workflows/pick.yml@9da3783d77b4f7ddfd979ed972186bf7c029d666 # v0.3.1
     # Only for the comment on a PR whose jobs ran on GitHub's runners instead
@@ -31,12 +33,28 @@ jobs:
     with:
       vars: ${{ toJSON(vars) }}
       linux-hosted: ubuntu-24.04
+      windows-hosted: windows-latest
+      macos-hosted: macos-latest
 
   python:
-    name: Lint, types and tests
+    # memloft runs on Linux, Windows and macOS, so the checks run on each: with the Python in .python-version, and
+    # on Linux also with 3.12, the oldest pyproject.toml allows. Then the package is built and run from its wheel,
+    # outside the checkout, as a user would install it.
+    name: "Python ${{ matrix.python || 'from .python-version' }} (${{ matrix.system }})"
     needs: pick
-    runs-on: ${{ fromJSON(needs.pick.outputs.linux) }}
+    strategy:
+      fail-fast: false
+      matrix:
+        system: [linux, windows, macos]
+        python: [""]
+        include:
+          - system: linux
+            python: "3.12"
+    runs-on: ${{ fromJSON(needs.pick.outputs[matrix.system]) }}
     timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -45,12 +63,29 @@ jobs:
         with:
           version: 0.13.10
           enable-cache: false
-      # uv installs the Python in .python-version and the tools in uv.lock; --locked fails if uv.lock is out of date
-      - run: uv sync --locked
-      - run: uv run --locked ruff check
-      - run: uv run --locked ruff format --check
-      - run: uv run --locked mypy
-      - run: uv run --locked pytest
+      # uv installs the Python in .python-version (or UV_PYTHON) and the tools in uv.lock; --locked fails if uv.lock
+      # is out of date
+      - name: ruff, mypy and pytest
+        env:
+          PYTHON: ${{ matrix.python }}
+        run: |
+          if [ -n "$PYTHON" ]; then export UV_PYTHON="$PYTHON"; fi
+          uv sync --locked
+          uv run --locked python --version
+          uv run --locked ruff check
+          uv run --locked ruff format --check
+          uv run --locked mypy
+          uv run --locked pytest
+      - name: Installed from its wheel, outside the checkout
+        env:
+          PYTHON: ${{ matrix.python }}
+        run: |
+          if [ -n "$PYTHON" ]; then export UV_PYTHON="$PYTHON"; fi
+          uv build --wheel -o "$RUNNER_TEMP/wheels"
+          cd "$RUNNER_TEMP"
+          uvx --isolated --from wheels/memloft-*.whl memloft --version | tee version.txt
+          grep -q "^memloft " version.txt
+          uvx --isolated --from wheels/memloft-*.whl memloft --help > /dev/null
 
   secrets:
     name: Secret scan
@@ -69,3 +104,19 @@ jobs:
           echo "${GITLEAKS_SHA256}  $RUNNER_TEMP/${tarball}" | sha256sum --check
           tar -xzf "$RUNNER_TEMP/$tarball" -C "$RUNNER_TEMP" gitleaks
           "$RUNNER_TEMP/gitleaks" git --redact --no-banner --verbose .
+
+  # The one check main's ruleset requires: it passes only when every job above passed or was skipped, so adding a
+  # job here needs no change to the ruleset.
+  all:
+    name: "memloft: all checks"
+    needs: [pick, python, secrets]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every job passed or was skipped
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "results: $RESULTS"
+          for r in $RESULTS; do [ "$r" = success ] || [ "$r" = skipped ] || exit 1; done
