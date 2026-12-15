@@ -7,19 +7,34 @@ import os
 import sys
 import time
 from collections.abc import Mapping, Sequence
+from datetime import UTC, datetime
 from functools import cache
 from pathlib import Path
 from shutil import which
 
-from memloft import __version__, claude_hooks, hook_events, hook_state, machine_sync, report, setup, transcripts
+from memloft import (
+    __version__,
+    claude_code,
+    claude_hooks,
+    consolidate,
+    github,
+    hook_events,
+    hook_state,
+    machine_sync,
+    report,
+    setup,
+    transcripts,
+)
 from memloft.checkouts import find_checkouts
 from memloft.claude_hooks import HooksError
+from memloft.consolidate import ConsolidateError
 from memloft.git import GitError, look, remote_url
 from memloft.home import Home
 from memloft.machine_sync import File, NotReady, Scope
 from memloft.manifest import ManifestError
 from memloft.notes import Notes, gather, with_claude_md
 from memloft.projects import Checkout, Projects, add_checkouts, find_projects, project_key
+from memloft.proposals import ANSWER, Ask, AskError, Task
 from memloft.remote import why_not_private
 from memloft.settings import Setting, Settings, SettingsError, Source, env_name, load
 from memloft.sync import Side
@@ -46,6 +61,11 @@ def parser() -> argparse.ArgumentParser:
     _add_command(commands, "sync", "pull, merge and push everything now")
     status = _add_command(commands, "status", "show what is synced, waiting or in conflict. Changes nothing")
     _add_command(commands, "diff", "show what a sync would change, line by line. Changes no memories")
+    _add_command(
+        commands,
+        "consolidate",
+        "have Claude Code settle conflicts and duplicate notes, and open a pull request in the memory repo",
+    )
     config = _add_command(commands, "config", "show the settings and where each came from. Changes nothing")
     hooks = _add_command(commands, "hooks", "turn automatic sync on or off on this machine")
     hook_commands = hooks.add_subparsers(title="commands", dest="hooks_command", metavar="<command>")
@@ -117,7 +137,16 @@ def main(argv: list[str] | None = None) -> int:
         for problem in e.problems:
             print(f"memloft: error: {problem}", file=sys.stderr)
         return 1
-    except (GitError, HooksError, ManifestError, NotReady, OSError, setup.SetupError) as e:
+    except (
+        AskError,
+        ConsolidateError,
+        GitError,
+        HooksError,
+        ManifestError,
+        NotReady,
+        OSError,
+        setup.SetupError,
+    ) as e:
         print(f"memloft: error: {e}", file=sys.stderr)
         return 1
 
@@ -133,6 +162,8 @@ def run(args: argparse.Namespace, home: Home, settings: Settings) -> int:
         return status(home, settings, quiet=args.quiet, as_json=args.json)
     if args.command == "diff":
         return diff(home, settings, quiet=args.quiet)
+    if args.command == "consolidate":
+        return consolidate_memories(home, settings, quiet=args.quiet)
     if args.command == "hooks":
         if args.hooks_command == "install":
             install_hooks(home, args.config, quiet=args.quiet)
@@ -260,6 +291,40 @@ def diff(home: Home, settings: Settings, *, quiet: bool) -> int:
         print(report.diff_text(outlook, projects))
     _warn_left_out(outlook.left_out)
     return _say_conflicts(outlook.conflicts)
+
+
+def consolidate_memories(home: Home, settings: Settings, *, quiet: bool) -> int:
+    def ask() -> Ask:
+        command = claude_code.find()
+        return lambda prompt: claude_code.ask(command, prompt, ANSWER)
+
+    def say_starting(tasks: list[Task]) -> None:
+        if not quiet:
+            names = ", ".join(consolidate.name_of(task.project) for task in tasks)
+            print(f"Asking Claude Code about {names}. This can take several minutes.", flush=True)
+
+    done = consolidate.run(
+        home,
+        machine_sync.open_repo(home, settings.repo_url).url(),
+        machine=settings.machine_name,
+        claude_md=settings.sync_claude_md,
+        why_not_private=why_not_private,
+        ask=ask,
+        pull_requests=github,
+        starting=say_starting,
+        now=datetime.now(UTC),
+    )
+    for failure in consolidate.failures(done.proposals.failed):
+        print(f"memloft: warning: {failure}", file=sys.stderr)
+    if quiet:
+        return 0
+    if done.link:
+        print(f"Opened {done.link}\nReview it and merge it, then run memloft sync. Until then, no machine changes.")
+    elif done.tasks:
+        print("Claude Code had no changes to propose.")
+    else:
+        print("Nothing to consolidate: the memory repo has no conflicts, and no notes that look like duplicates.")
+    return 0
 
 
 def scope_of(settings: Settings, projects: Projects) -> Scope:

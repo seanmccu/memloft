@@ -11,7 +11,8 @@ The design is in [docs/design.md](docs/design.md), and the commands, options and
 
 **Status:** being built, not released yet. So far memloft syncs each project's memory notes, your `~/.claude/CLAUDE.md`
 and `settings.json`, and each checkout's `CLAUDE.local.md` and `.claude/settings.local.json`, by itself while you use
-Claude Code and when you run `memloft sync`. Consolidation comes next. The work is tracked in this repo's issues.
+Claude Code and when you run `memloft sync`. It has Claude Code consolidate the memories when you run
+`memloft consolidate`. The work is tracked in this repo's issues.
 
 ## Setting up a machine
 
@@ -47,7 +48,8 @@ memloft sync       # pull, merge and push everything now
 
 **A conflict loses nothing.** When two machines changed the same note, the repo's version keeps the name and this
 machine's is kept next to it as `<note>.conflict-<hash>.md`. Put what you want to keep in the first, delete the second,
-and sync. If one machine deleted a note that another changed, the changed note is kept.
+and sync, or have Claude Code do it with [`memloft consolidate`](#consolidating). If one machine deleted a note that
+another changed, the changed note is kept.
 
 **Settings files merge setting by setting.** If two machines changed the same one, each keeps its own value. `status`
 lists those, and the settings that stay on this machine because they could be a secret. No command prints a value.
@@ -74,6 +76,30 @@ memloft hooks status      # is it on?
 
 They change only memloft's own hooks in `~/.claude/settings.json`, on this machine only. The hooks run `memloft`, so it
 has to be on your PATH.
+
+## Consolidating
+
+```
+memloft consolidate
+```
+
+A sync never decides what a note means. A note two machines changed is kept twice, and notes that say the same thing
+pile up. `memloft consolidate` has Claude Code settle those, and opens a pull request in your memory repo with what it
+proposes: conflicts settled, duplicates merged, notes moved to the project they are about, and rules that apply
+everywhere moved to your `~/.claude/CLAUDE.md`. Each change comes with a reason. Nothing reaches a machine until you
+merge the pull request and that machine syncs.
+
+**Run it when:**
+
+- memloft reports a conflict;
+- you have used Claude Code on several machines for a few weeks, since duplicates cause no warning;
+- a note keeps turning up in the wrong project.
+
+Sync first on the machines you use, so that it works from their latest notes. It never runs by itself: it uses your
+Claude account, with one question for each project that has something to settle. If nothing has, it asks nothing.
+
+It needs the `claude` command, signed in, and GitHub's `gh` command, signed in, to open the pull request. Without `gh`,
+or with a memory repo on another host, it pushes a branch and you open the pull request yourself.
 
 ## Settings
 
