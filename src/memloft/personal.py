@@ -6,13 +6,13 @@ left alone, and one memloft creates is hidden from git."""
 
 import os
 from collections.abc import Collection, Iterable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from memloft.claude_settings import sync_settings
 from memloft.git import hide, tracked
 from memloft.manifest import Manifest, Pair
-from memloft.notes import project_folder, read
+from memloft.notes import RESTORING, project_folder, read
 from memloft.sync import Side, Write, plan, sync_files
 from memloft.versions import original_name
 
@@ -90,7 +90,10 @@ def _sync_checkout(
 
 def _sync_local(checkout: Path, repo: Path, pair: Pair, manifest: Manifest, result: Result) -> Manifest:
     here, there = read(checkout, "", _is_local), read(repo / pair.repo, "", _is_local)
-    for step in plan(here, there, manifest.entries(pair) if here.notes else {}).steps.values():
+    todo = plan(replace(here, new=not here.notes), there, manifest.entries(pair))
+    if todo.restores:
+        hide(checkout, RESTORING)
+    for step in todo.steps.values():
         for write in step.writes:
             if write.side is Side.MACHINE and write.before is None:
                 hide(checkout, write.name, None if write.name == LOCAL else CONFLICTS)

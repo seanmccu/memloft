@@ -6,9 +6,10 @@ manifest). plan() decides and touches nothing; apply() carries a plan out. Neith
 then commits and pushes, then saves the manifest.
 
 Stopping at any point loses nothing. Until the manifest is saved, the next sync compares with the same last sync
-again and finishes the work."""
+again and finishes the work. Bringing back a folder that was deleted is the one case where that isn't enough: halfway,
+the files still missing look deleted. A marker in the folder says they aren't, until all of them are back."""
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence, Set
 from dataclasses import dataclass, replace
 from enum import StrEnum
 from pathlib import Path
@@ -17,7 +18,17 @@ from memloft import files
 from memloft.frontmatter import machines, with_machines
 from memloft.index import rebuild
 from memloft.manifest import Entries, Entry, Manifest, Pair
-from memloft.notes import LOOK_ALIKE, REPO_HOME, Snapshot, is_claude_md, look_alikes, memory_place, read, repo_folder
+from memloft.notes import (
+    LOOK_ALIKE,
+    REPO_HOME,
+    RESTORING,
+    Snapshot,
+    is_claude_md,
+    look_alikes,
+    memory_place,
+    read,
+    repo_folder,
+)
 from memloft.versions import conflict_name, digest, original_name
 
 # The files directly in ~/.claude
@@ -51,6 +62,7 @@ class Step:
 class Plan:
     steps: Mapping[str, Step]
     left_out: Mapping[str, str]
+    restores: bool = False  # brings back files that the manifest has, so they'd look deleted if it were cut short
 
 
 @dataclass(frozen=True)
@@ -93,7 +105,8 @@ def sync_project(
 def sync_claude_md(claude: Path, repo: Path, manifest: Manifest) -> tuple[Manifest, Result]:
     """Sync the user's own CLAUDE.md. claude is ~/.claude, and repo is the working copy of the memory repo.
 
-    Run it before sync_project, which brings back the notes whose absence says that ~/.claude was started over.
+    Run it before sync_project, which brings back the notes whose absence says that ~/.claude was started over. If it
+    fails, don't go on to sync_project.
 
     Returns the manifest to save once the push went through."""
     return sync_files(claude, repo, HOME, manifest, permits=is_claude_md, started_over=_started_over(claude, manifest))
@@ -127,24 +140,28 @@ def sync_files(
 
 def _started_over(claude: Path, manifest: Manifest) -> bool:
     """Whether every note that was ever synced is gone from ~/.claude. Then somebody deleted the folder, and Claude Code
-    made it again: nobody chose to delete CLAUDE.md."""
+    made it again: nobody chose to delete CLAUDE.md. Notes that a sync was still bringing back count as gone."""
     # The other folders in the manifest are checkouts, which say nothing about ~/.claude
     synced = [p.machine for p, entries in manifest.folders.items() if entries and p.machine.startswith("projects/")]
-    return bool(synced) and all(read(claude / place, place).new for place in synced)
+    found = [read(claude / place, place) for place in synced]
+    return bool(found) and all(memory.new or memory.restoring for memory in found)
 
 
 def plan(machine: Snapshot, repo: Snapshot, last: Entries) -> Plan:
     """What a sync has to do, given both sides now and what the manifest says about the last sync."""
-    if machine.new:
-        # The folder was deleted, or Claude Code made it again. Nobody deleted the notes one by one: bring them back.
-        last = {}
+    lost: Set[str] = set()
+    if machine.new or machine.restoring:
+        # The folder was deleted, or Claude Code made it again. Nobody deleted the notes one by one: bring them back. If
+        # an earlier sync was cut short doing that, a note here may be a new one, by someone who never saw the old one.
+        lost, last = last.keys(), {}
     left_out = {**repo.left_out, **machine.left_out}
     names = sorted((machine.notes.keys() | repo.notes.keys() | last.keys()) - left_out.keys())
     steps = {name: _step(name, machine, repo, last, left_out) for name in names}
     for name in look_alikes({name for step in steps.values() for name in step.entries}):
         left_out[name] = LOOK_ALIKE
         steps.pop(name, None)
-    return Plan(steps, left_out)
+    brought_back = {write.name for step in steps.values() for write in step.writes if write.side is Side.MACHINE}
+    return Plan(steps, left_out, restores=not brought_back.isdisjoint(lost))
 
 
 def apply(plan: Plan, places: Mapping[Side, Path], last: Entries) -> tuple[Entries, tuple[Write, ...], set[str]]:
@@ -153,6 +170,9 @@ def apply(plan: Plan, places: Mapping[Side, Path], last: Entries) -> tuple[Entri
     entries = {name: entry for name, entry in last.items() if name in plan.left_out}
     done: list[Write] = []
     busy: set[str] = set()
+    marker = places[Side.MACHINE] / RESTORING
+    if plan.restores:
+        files.replace(marker, b"memloft is bringing back the files in this folder. The next sync finishes it.\n")
     # Deletions first: where upper and lower case are the same, deleting Build.md after writing build.md would delete
     # the new file
     for name, step in sorted(plan.steps.items(), key=lambda item: _writes_a_file(item[1])):
@@ -165,6 +185,9 @@ def apply(plan: Plan, places: Mapping[Side, Path], last: Entries) -> tuple[Entri
             entries |= step.entries
         elif name in last:
             entries[name] = last[name]
+    # A busy note may be a new one that is in the way of the old one, which then isn't back yet
+    if not busy:
+        marker.unlink(missing_ok=True)
     return entries, tuple(done), busy
 
 

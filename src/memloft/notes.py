@@ -19,6 +19,9 @@ REPO_HOME = "claude-code/home"
 
 LOOK_ALIKE = "another note's name differs only in upper and lower case or in how accents are stored"
 
+# In a folder while a sync brings its files back. Left there, it says that the sync was cut short.
+RESTORING = ".memloft-restoring"
+
 
 @dataclass(frozen=True)
 class Notes:
@@ -50,6 +53,7 @@ class Snapshot:
     notes: Mapping[str, bytes]
     left_out: Mapping[str, str] = field(default_factory=dict)  # names memloft won't sync, and why
     new: bool = False  # no notes and no index: nobody has used this folder yet
+    restoring: bool = False  # a sync that was bringing its notes back was cut short
 
 
 def project_folder(project: str) -> str:
@@ -130,7 +134,7 @@ def read(folder: Path, place: str, permits: Callable[[str], bool] = allowed) -> 
         else:
             notes[entry.name] = Path(entry.path).read_bytes()
     new = not notes and not left_out and all(entry.name != INDEX for entry in entries)
-    return Snapshot(notes, left_out, new)
+    return Snapshot(notes, left_out, new, restoring=any(entry.name == RESTORING for entry in entries))
 
 
 def look_alikes(names: Iterable[str]) -> set[str]:
