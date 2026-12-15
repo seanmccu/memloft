@@ -52,6 +52,8 @@ No option turns these off:
 - **Sending anything from `~/.claude` that isn't on the [allowlist](design.md#an-allowlist).** The one other thing
   memloft reads there is the folders recorded in session transcripts, to find each project's checkout. They stay on the
   machine.
+- **Sending any other file from a checkout** than `CLAUDE.local.md` and `.claude/settings.local.json`, or one of these
+  where the project has it committed.
 - **Sending a [secret in a settings file](design.md#secrets-in-settings-files),** or printing one. Those values stay on
   the machine.
 
@@ -143,6 +145,10 @@ was at the last sync:
 `~/.claude/CLAUDE.md` syncs the same way, unless `sync.claude_md` is `false`. In a conflict, Claude Code follows the
 repo's version, since it only loads `CLAUDE.md`: move what is still needed from `CLAUDE.conflict-<hash>.md` into it,
 then delete that file.
+
+Each checkout's `CLAUDE.local.md` syncs the same way too, with the project's other checkouts, except that deleting it
+doesn't count: it comes back, since `git clean` or a new clone can take it away. Empty it instead. A file memloft creates
+in a checkout is added to its `.git/info/exclude`, so that git doesn't offer to commit it.
 
 `settings.json` and `settings.local.json` merge key by key, and lists in them item by item. A key both sides changed
 isn't a conflict: each machine keeps its own value, and `status` lists the key. To take the memory repo's value instead,

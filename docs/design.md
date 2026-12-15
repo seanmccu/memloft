@@ -40,6 +40,16 @@ manages it. The user writes this file, not Claude, but it is where rules that ap
 consolidation needs it to promote a note into such a rule. It syncs as one file, by the [same rules as a
 note](#how-a-sync-compares). If it is a link, as some dotfiles tools make it, memloft leaves it alone and says so.
 
+**`CLAUDE.local.md` and `settings.local.json` sync between a project's checkouts,** matched by git remote as its memory
+is. `CLAUDE.local.md` syncs by the [same rules as a note](#how-a-sync-compares), and `settings.local.json` [merges key
+by key](#settings-files-merge-key-by-key). A checkout is the project's, not memloft's, so:
+
+- **memloft opens no other file there,** and leaves either of these alone in a checkout where it is committed.
+- **What memloft creates is hidden from git.** A file that is new to a checkout, such as one from another machine or the
+  second version of a conflict, could be committed by the next `git add`. If nothing ignores it yet, memloft first adds
+  it to the checkout's own `.git/info/exclude`, which git never commits.
+- **Only main checkouts get them,** not worktrees.
+
 ### Secrets in settings files
 
 Secret values stay on the machine; the rest of the file syncs. In `settings.json` and `settings.local.json`, memloft
@@ -126,6 +136,9 @@ Some rules are there only so that nothing is lost:
 - **A missing `~/.claude/CLAUDE.md` comes back** if `~/.claude` is gone, or if every note ever synced is gone from it
   too: then the folder was deleted, and Claude Code may have made it again. Otherwise the user deleted the file, and it
   is deleted everywhere; the memory repo's history still has it.
+- **A missing `CLAUDE.local.md` or `settings.local.json` always comes back.** `git clean` and a new clone take them
+  away too, and memloft can't tell those from a deletion. To be rid of one everywhere, empty it, or delete it from the
+  memory repo.
 - **Some files are left out,** on both sides, and reported: links, names Windows can't have, and names that differ only
   in upper and lower case or in how accents are stored, which would overwrite each other on Windows and macOS.
 

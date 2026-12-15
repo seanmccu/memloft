@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from memloft.git import GitError, look
+from memloft.git import GitError, hide, look, tracked
 from memloft.projects import Checkout, Location, Reason
 
 URL = "https://github.com/you/app.git"
@@ -17,6 +17,7 @@ def git(folder: Path, *arguments: str) -> None:
 def only_the_tests_git_settings(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(tmp_path / "gitconfig"))
     monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))  # where the user's own git/ignore is, with Claude Code's line
     monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path.resolve()))
 
 
@@ -94,3 +95,48 @@ def test_without_git_it_says_so(tmp_path: Path, monkeypatch: pytest.MonkeyPatch)
     monkeypatch.setattr(subprocess, "run", missing)
     with pytest.raises(GitError, match="git isn't installed"):
         look(str(tmp_path))
+
+
+LOCAL, SETTINGS = "CLAUDE.local.md", ".claude/settings.local.json"
+
+
+def test_a_file_git_has_is_tracked_whatever_its_case(app: Path) -> None:
+    (app / ".claude").mkdir()
+    (app / LOCAL).write_text("mine")
+    (app / ".claude" / "Settings.local.json").write_text("{}")
+    assert tracked(app, [LOCAL, SETTINGS]) == set()
+    git(app, "add", ".claude")
+    assert tracked(app, [LOCAL, SETTINGS]) == {SETTINGS}
+
+
+def test_a_bare_repo_or_a_folder_outside_git_has_no_files_to_track(app: Path) -> None:
+    bare = app.parent / "bare.git"
+    git(app, "clone", "--bare", str(app), str(bare))
+    assert tracked(bare, [LOCAL]) is None
+    assert tracked(app.parent, [LOCAL]) is None
+
+
+def status(checkout: Path) -> str:
+    command = ["git", "-C", str(checkout), "status", "--porcelain", "--untracked-files=all"]
+    return subprocess.run(command, check=True, capture_output=True, text=True).stdout
+
+
+def test_a_hidden_file_isnt_offered_to_commit(app: Path) -> None:
+    exclude = app / ".git" / "info" / "exclude"
+    exclude.parent.mkdir(exist_ok=True)
+    exclude.write_bytes(b"mine")  # no newline at the end
+    (app / ".claude").mkdir()
+    for name in (LOCAL, SETTINGS):
+        (app / name).write_text("{}")
+        hide(app, name)
+        hide(app, name)
+    assert status(app) == ""
+    assert exclude.read_bytes() == b"mine\n/CLAUDE.local.md\n/.claude/settings.local.json\n"
+
+
+def test_a_file_that_is_ignored_already_needs_no_hiding(app: Path) -> None:
+    exclude = app / ".git" / "info" / "exclude"
+    before = exclude.read_bytes() if exclude.exists() else None
+    (app / ".gitignore").write_text("*.local.md\n")
+    hide(app, LOCAL)
+    assert (exclude.read_bytes() if exclude.exists() else None) == before

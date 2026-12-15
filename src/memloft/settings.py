@@ -58,8 +58,8 @@ class Settings:
     repo_url: str | None
     machine_name: str
     checkout_folders: tuple[Path, ...]
-    sync_claude_md: bool
     never_sync: tuple[str, ...]
+    sync_claude_md: bool
 
 
 def env_name(key: str) -> str:
@@ -131,7 +131,7 @@ def resolve(
         where = env_name(url.key) if url.source is Source.ENVIRONMENT else f"{file}: {url.key}"
         problems.append(f"{where} has a user name, password or token in it: take it out, and let git sign in itself")
 
-    folders, never_sync = found["checkouts.folders"], found["settings.never_sync"].value
+    folders = found["checkouts.folders"]
     checkout_folders: list[Path] = []
     for text in folders.value if isinstance(folders.value, list) else []:
         folder = _full_path(text, user)
@@ -150,6 +150,7 @@ def resolve(
         for name in sorted(environ)
         if name.startswith(PREFIX) and name not in names
     ]
+    never = found["settings.never_sync"].value
     return Settings(
         file=file,
         all=tuple(found.values()),
@@ -157,8 +158,8 @@ def resolve(
         repo_url=url.value if isinstance(url.value, str) else None,
         machine_name=name if isinstance(name, str) else host,
         checkout_folders=tuple(checkout_folders),
+        never_sync=tuple(never) if isinstance(never, list) else (),
         sync_claude_md=found["sync.claude_md"].value is True,
-        never_sync=tuple(never_sync) if isinstance(never_sync, list) else (),
     )
 
 
