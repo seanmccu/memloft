@@ -29,7 +29,7 @@ A change isn't done until all of these pass. CI runs them on every pull request;
   by commit. `.python-version` names the Python version without the patch: patch releases are only fixes, and
   the checks depend on the tools in `uv.lock`, not on them.
 - Don't edit `.github/workflows/`: the agents' GitHub Apps can't push workflow changes. If CI needs a change,
-  say what and why in the pull request and the owner makes it.
+  say what and why in the pull request and the maintainer makes it.
 
 ## Never
 
