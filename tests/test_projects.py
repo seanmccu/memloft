@@ -2,7 +2,18 @@ from collections.abc import Mapping
 
 import pytest
 
-from memloft.projects import Checkout, Location, Projects, Reason, find_projects, folder_name, is_folder_of, project_key
+from memloft.projects import (
+    Checkout,
+    Location,
+    Projects,
+    Reason,
+    add_checkouts,
+    find_projects,
+    folder_name,
+    full_folder_name,
+    is_folder_of,
+    project_key,
+)
 
 APP = "https://github.com/you/app.git"
 KEY = "github.com/you/app"
@@ -151,3 +162,55 @@ def test_a_checkout_found_from_a_worktree_can_still_have_no_remote() -> None:
     folders = {"-git-app": [], "-tmp-x": ["/tmp/x"]}
     projects = found(folders, {"/tmp/x": Location(True, Checkout("/git/app", None), Reason.WORKTREE)})
     assert projects.skipped == {"-git-app": Reason.NO_REMOTE, "-tmp-x": Reason.WORKTREE}
+
+
+def test_a_long_name_is_cut_and_ends_in_claude_codes_hash() -> None:
+    # What Claude Code 2.1.325 named the folder of this path on Windows
+    b = "b" * 60
+    path = rf"C:\Users\Public\memloft-probe\{b}\{b}\{b}-" + "\u00e9"
+    assert full_folder_name(path) == folder_name(path)[:200] + "-ur90nd"
+    assert full_folder_name("/home/you/app") == "-home-you-app"
+
+
+def test_a_checkout_claude_code_has_not_opened_gets_the_folder_it_will_use() -> None:
+    before = Projects({KEY: ["-home-you-app"]}, {"-home-you-old": Reason.CHECKOUT_GONE})
+    checkouts = [Checkout("/home/you/app2", APP), Checkout("/home/you/lib", "git@github.com:you/lib.git")]
+    assert add_checkouts(before, checkouts, ignore_case=False) == Projects(
+        {KEY: ["-home-you-app", "-home-you-app2"], "github.com/you/lib": ["-home-you-lib"]}, before.skipped
+    )
+
+
+@pytest.mark.parametrize(
+    ("folder", "path"),
+    [
+        ("c--Users-you-app", r"C:\Users\you\app"),
+        (folder_name("/home/" + "b" * 250)[:200] + "-another", "/home/" + "b" * 250),
+    ],
+)
+def test_a_folder_that_exists_is_used_rather_than_the_name_worked_out(folder: str, path: str) -> None:
+    unknown = Projects({}, {folder: Reason.CHECKOUT_UNKNOWN})
+    assert add_checkouts(unknown, [Checkout(path, APP)], ignore_case=True) == Projects({KEY: [folder]}, {})
+
+
+@pytest.mark.parametrize(
+    "before",
+    [
+        Projects({KEY: ["-home-you-my-app"]}, {}),
+        Projects({"github.com/you/other": ["-home-you-my-app"]}, {}),
+        Projects({}, {"-home-you-my-app": Reason.CHECKOUT_GONE}),
+    ],
+)
+def test_a_folder_whose_transcripts_say_whose_it_is_stays_as_it_is(before: Projects) -> None:
+    assert add_checkouts(before, [Checkout("/home/you/my-app", APP)], ignore_case=False) == before
+
+
+@pytest.mark.parametrize("other", ["https://github.com/you/other.git", None])
+def test_one_name_for_two_projects_is_neither_ones(other: str | None) -> None:
+    checkouts = [Checkout("/home/you/my-app", APP), Checkout("/home/you/my_app", other)]
+    for before in (Projects({}, {}), Projects({}, {"-home-you-my-app": Reason.CHECKOUT_UNKNOWN})):
+        assert add_checkouts(before, checkouts, ignore_case=False) == before
+
+
+def test_a_checkout_without_a_remote_gets_no_folder() -> None:
+    none = Projects({}, {})
+    assert add_checkouts(none, [Checkout("/home/you/app", None)], ignore_case=False) == none

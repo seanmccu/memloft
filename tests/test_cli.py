@@ -1,4 +1,5 @@
 import json
+import os
 import re
 import socket
 import subprocess
@@ -9,7 +10,7 @@ import pytest
 
 from memloft import __version__, cli
 from memloft.cli import REASONS, main
-from memloft.projects import Reason, folder_name
+from memloft.projects import Reason, folder_name, full_folder_name
 
 
 @pytest.fixture
@@ -149,6 +150,23 @@ def test_status_lists_each_folder_with_its_project_or_the_reason(
     )
 
 
+def test_status_lists_checkouts_claude_code_has_not_opened(
+    home: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    git, missing = (home / "git").resolve(), home / "missing"
+    for arguments in (
+        ["init", str(git / "app")],
+        ["-C", str(git / "app"), "remote", "add", "origin", "host.com:me/app"],
+    ):
+        subprocess.run(["git", *arguments], check=True, capture_output=True)
+    monkeypatch.setenv("MEMLOFT_CHECKOUTS_FOLDERS", os.pathsep.join([str(git), str(missing)]))
+    assert main(["status"]) == 0
+    out, err = capsys.readouterr()
+    assert out == f"Projects on this machine:\n  host.com/me/app  {full_folder_name(str(git / 'app'))}\n"
+    assert err == f"memloft: warning: checkouts.folders has {missing}, which isn't a folder\n"
+    assert not (home / ".claude").exists()
+
+
 def test_status_without_claude_code(home: Path, capsys: pytest.CaptureFixture[str]) -> None:
     assert main(["status"]) == 0
     assert capsys.readouterr().out == "Projects on this machine: none\n"
@@ -209,6 +227,17 @@ def test_init_sends_this_machines_notes_and_join_gets_them(
     assert config.read_text() == f'[repo]\nurl = "{URL}"\n'
     memory = second / ".memloft/repo/claude-code/repos/github.com/you/app/memory"
     assert [(note.name, note.read_text()) for note in memory.iterdir()] == [("build.md", "how to build")]
+
+
+def test_init_sends_notes_of_a_checkout_only_the_search_finds(
+    home: Path, memory_repo: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    add_checkout(home, "app", {"build.md": "how to build"})
+    for transcript in (home / ".claude" / "projects").glob("*/*.jsonl"):
+        transcript.unlink()  # as Claude Code does after 30 days
+    monkeypatch.setenv("MEMLOFT_CHECKOUTS_FOLDERS", str(home))
+    assert main(["init", URL]) == 0
+    assert "with 1 notes from 1 projects" in capsys.readouterr().out
 
 
 def test_init_exits_with_3_when_two_checkouts_notes_differ(
