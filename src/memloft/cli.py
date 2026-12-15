@@ -311,6 +311,11 @@ def consolidate_memories(home: Home, settings: Settings, *, quiet: bool) -> int:
                     f"sync. To keep it out, take {project} out of the note's repos: field."
                 )
 
+    def say_keeping(notes: list[str]) -> None:
+        if not quiet:
+            for note in notes:
+                print(f"Claude Code left {note} as it is, so it stays, though it had been deleted in one place.")
+
     done = consolidate.run(
         home,
         machine_sync.open_repo(home, settings.repo_url).url(),
@@ -321,6 +326,7 @@ def consolidate_memories(home: Home, settings: Settings, *, quiet: bool) -> int:
         pull_requests=github,
         starting=say_starting,
         returning=say_returning,
+        keeping=say_keeping,
         now=datetime.now(UTC),
     )
     for failure in consolidate.failures(done.proposals.failed):

@@ -71,8 +71,8 @@ changes nothing, says what to do, and exits with 1.
 
 - `init`, `join`, `sync` and `status` exit with 3 while any conflict waits, including one from an earlier sync.
 - `diff` exits with 3 if a sync run now would.
-- `consolidate` exits with 0 once its pull request is open, though the conflicts stay until the user merges it and
-  syncs.
+- `consolidate` exits with 0 once its pull request is open, though the conflicts it proposes changes for stay until the
+  user merges it and syncs.
 - `hooks run` always exits with 0: see [below](#hooks-run).
 
 ## Output
@@ -145,7 +145,7 @@ was at the last sync:
 | one side changed, added or deleted it | the other side gets the same change |
 | both sides made the same change | nothing to do |
 | both sides changed it differently | a conflict: both versions are kept, this machine's as `<name>.conflict-<hash>.md` |
-| one side deleted it, the other changed it | a conflict: the changed version is kept |
+| one side deleted it, the other changed it | a conflict: the changed version is kept, until consolidation settles it or it is changed or deleted again |
 
 A note that lists other projects in its `repos:` field is copied into their folders, as
 `<note>.from-<project>-<hash>.md`, and an edit to a copy changes the note. Deleting a copy doesn't delete the note: it
@@ -254,8 +254,9 @@ machine syncs.
   host, it pushes the branch `memloft/consolidate-<date>-<time>`, names it, and exits with 1.
 - It works from what is in the memory repo, so run `memloft sync` first.
 - It also asks about a note that this machine flagged because one side deleted it and the other changed it, or because
-  its copy was deleted from another project's folder. If Claude leaves the second kind as it is, that isn't a conflict
-  any more: the next sync brings the copy back, and `consolidate` says so.
+  its copy was deleted from another project's folder. If Claude leaves such a note as it is, that isn't a conflict any
+  more, with or without a pull request, and `consolidate` says so: the first kind stays, and the next sync brings the
+  second kind's copy back. If Claude proposes a change to the note or gives no usable answer, the conflict stays.
 - If Claude Code gives no usable answer for one project, that is a warning, and the pull request has the rest. If it
   gives none for any, it exits with 1.
 - If Claude Code has no changes to propose, it says so and exits with 0.

@@ -819,11 +819,13 @@ def consolidate_gives(monkeypatch: pytest.MonkeyPatch, done: Done) -> None:
         *_: object,
         starting: Callable[[list[Task]], None],
         returning: Callable[[list[tuple[str, str]]], None],
+        keeping: Callable[[list[str]], None],
         **__: object,
     ) -> Done:
         if done.tasks:
             starting([Task("github.com/you/app"), Task("")])
             returning([("claude-code/repos/github.com/you/app/memory/build.md", "github.com/you/site")])
+            keeping(["claude-code/home/CLAUDE.md"])
         return done
 
     monkeypatch.setattr("memloft.consolidate.run", run)
@@ -853,6 +855,7 @@ def test_consolidate_says_what_came_of_it(
     assert says in out
     assert ("Asking Claude Code about github.com/you/app, your CLAUDE.md." in out) == bool(done.tasks)
     assert ("the copy deleted from github.com/you/site comes back" in out) == bool(done.tasks)
+    assert ("left claude-code/home/CLAUDE.md as it is, so it stays" in out) == bool(done.tasks)
     assert main(["consolidate", "--quiet"]) == 0
     assert capsys.readouterr() == ("", "")
 

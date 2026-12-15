@@ -1,7 +1,8 @@
 """memloft consolidate: have Claude Code settle what a sync can't, and open a pull request with what it proposes.
 
 The work happens in a clone of its own, so a sync can run meanwhile. No memory on this machine changes. Only the record
-of the last sync can: a deleted copy whose note Claude leaves as it is stops being a conflict."""
+of the last sync can: a note that one side deleted, or whose copy was deleted, stops being a conflict if Claude leaves
+it as it is."""
 
 from collections.abc import Callable, Collection, Iterator, Mapping
 from dataclasses import dataclass, replace
@@ -15,8 +16,9 @@ from memloft.home import Home
 from memloft.manifest import Manifest, Pair
 from memloft.notes import REPO_HOME, repo_folder
 from memloft.notes import project_of as project_of_folder
-from memloft.proposals import HOME, Ask, Change, Proposals, Task, consolidate, find_tasks, project_of
+from memloft.proposals import HOME, Ask, Change, Files, Proposals, Task, consolidate, find_tasks, project_of
 from memloft.sharing import copy_of
+from memloft.versions import digest
 from memloft.working_copy import WorkingCopy, real_url
 
 # Every branch memloft pushes for a pull request starts with this, so that a later run can find it
@@ -58,13 +60,15 @@ def run(
     pull_requests: PullRequests,
     starting: Callable[[list[Task]], None],
     returning: Callable[[list[tuple[str, str]]], None],
+    keeping: Callable[[list[str]], None],
     now: datetime,
 ) -> Done:
     """Consolidate what is in the memory repo now.
 
     url is the one this machine is set up with; claude_md says whether the user's CLAUDE.md is synced; ask gives what
     asks Claude Code, once there is something to ask; starting is told what it is about to be asked; returning is told
-    which notes' copies come back with the next sync, each with the project it comes back to."""
+    which notes' copies come back with the next sync, each with the project it comes back to; keeping is told which
+    notes stay though one side had deleted them."""
     real = real_url(url)
     problem = why_not_private(real)
     if problem:
@@ -86,8 +90,9 @@ def run(
         proposals = consolidate(files, tasks, asking, claude_md=claude_md)
         changes = {path: after for path, after in proposals.files().items() if after != files.get(path)}
         left = left_alone(tasks, proposals, changes)
+        kept = kept_as_they_are(tasks, proposals, changes, files)
         if not changes:
-            _let_return(home, url, left, returning)
+            _settle(home, url, left, kept, returning, keeping)
             if proposals.failed:
                 reasons = set(proposals.failed.values())  # often the same one for all, such as no sign-in
                 raise ConsolidateError(reasons.pop() if len(reasons) == 1 else "; ".join(failures(proposals.failed)))
@@ -96,7 +101,7 @@ def run(
         copy.start_branch(branch)
         copy.commit(changes, TITLE, machine)
         copy.push(why_not_private)
-        _let_return(home, url, left, returning)
+        _settle(home, url, left, kept, returning, keeping)
         try:
             link = pull_requests.create(real, branch, base, TITLE, text(proposals))
         except PullRequestError as e:
@@ -171,27 +176,50 @@ def left_alone(tasks: Collection[Task], proposals: Proposals, changes: Collectio
     return {(path, project) for task in answered for path, project in task.copies if path not in changes}
 
 
-def _let_return(
-    home: Home, url: str, left: Collection[tuple[str, str]], returning: Callable[[list[tuple[str, str]]], None]
+def kept_as_they_are(
+    tasks: Collection[Task], proposals: Proposals, changes: Collection[str], files: Files
+) -> dict[str, str]:
+    """The notes Claude was asked about because one side deleted them and the other changed them, and left as they are,
+    each with the digest of the text it was shown."""
+    answered = [task for task in tasks if task.project not in proposals.failed]
+    return {path: digest(files[path]) for task in answered for path in task.kept if path not in changes}
+
+
+def _settle(
+    home: Home,
+    url: str,
+    left: Collection[tuple[str, str]],
+    kept: Mapping[str, str],
+    returning: Callable[[list[tuple[str, str]]], None],
+    keeping: Callable[[list[str]], None],
 ) -> None:
-    """Forget that the copies of these notes were deleted, so that the next sync brings them back. Otherwise they would
-    stay conflicts, and every consolidation would ask about them again."""
-    if not left:
+    """Take the flags off what Claude left as it is. Otherwise it would stay a conflict, and every consolidation would
+    ask about it again.
+
+    left is from left_alone(): forget those copies, so that the next sync brings them back. kept is from
+    kept_as_they_are(): those notes stay. A note with another text than Claude was shown keeps its flag."""
+    if not left and not kept:
         return
+    returned: set[tuple[str, str]] = set()
+    stay: set[str] = set()
     with lock.hold(home.lock):
         last = manifest.load(home.manifest, url)  # a sync may have saved it since
-        settled = {
-            (pair, name): (path, _project(pair))
-            for pair, name, path in _flags(last)
-            if last.entries(pair)[name].copy_deleted and (path, _project(pair)) in left
-        }
-        folders = {
-            pair: {name: entry for name, entry in entries.items() if (pair, name) not in settled}
-            for pair, entries in last.folders.items()
-        }
-        manifest.save(home.manifest, replace(last, folders=folders))
-    if settled:
-        returning(sorted(set(settled.values())))
+        folders = {pair: dict(entries) for pair, entries in last.folders.items()}
+        for pair, name, path in _flags(last):
+            entry, copy = folders[pair][name], (path, _project(pair))
+            if entry.copy_deleted:
+                if copy in left:
+                    del folders[pair][name]
+                    returned.add(copy)
+            elif kept.get(path) == entry.digest:
+                folders[pair][name] = replace(entry, kept=False)
+                stay.add(path)
+        if returned or stay:
+            manifest.save(home.manifest, replace(last, folders=folders))
+    if returned:
+        returning(sorted(returned))
+    if stay:
+        keeping(sorted(stay))
 
 
 def name_of(project: str) -> str:

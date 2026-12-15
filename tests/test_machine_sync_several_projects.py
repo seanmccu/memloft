@@ -1,8 +1,10 @@
 """Whole syncs, with real git, of notes that list several projects."""
 
+import os
 import random
 import subprocess
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -14,11 +16,12 @@ from memloft.git import GitError
 from memloft.github import PullRequestError
 from memloft.home import Home
 from memloft.machine_sync import Change, File, Kind, Report, Scope
-from memloft.notes import gather, repo_folder
+from memloft.notes import gather, project_folder, repo_folder
 from memloft.proposals import CLAUDE_MD, AskError
 from memloft.sharing import copy_name, tag
 from memloft.sync import Side
 from memloft.versions import conflict_name
+from memloft.working_copy import WorkingCopy
 
 APP, SITE, DOCS = "github.com/you/app", "github.com/you/site", "github.com/you/docs"
 COPY = copy_name("build.md", tag(APP))
@@ -153,7 +156,12 @@ class Host:
         return "link"
 
 
-def consolidated(machine: Machine, host: Host, answers: dict[str, str | None] | None) -> tuple[list[str], list[str]]:
+def consolidated(
+    machine: Machine,
+    host: Host,
+    answers: dict[str, str | None] | None,
+    keeping: Callable[[list[str]], None] = lambda _: None,
+) -> tuple[list[str], list[str]]:
     """The questions Claude Code was asked, and the projects that were said to get a copy back. Without answers, it
     gives none that can be used."""
     asked: list[str] = []
@@ -180,6 +188,7 @@ def consolidated(machine: Machine, host: Host, answers: dict[str, str | None] | 
             pull_requests=host,
             starting=lambda _: None,
             returning=returned,
+            keeping=keeping,
             now=datetime(2026, 12, 14, tzinfo=UTC),
         )
     except consolidate.ConsolidateError:
@@ -225,6 +234,51 @@ def test_a_deleted_copy_stays_a_conflict_if_claude_gave_no_answer(remote: Path, 
     assert len(asked) == 1 and returning == []
     assert second.sync().conflicts == (ITS_COPY,)
     assert second.notes(SITE) == {}
+
+
+def delete_in_repo(path: str, folder: Path) -> None:
+    """Delete a file in the memory repo, as another machine's sync would."""
+    copy = WorkingCopy(folder)
+    copy.clone(URL)
+    copy.commit({path: None}, "Delete", "other")
+    copy.push(private)
+
+
+@pytest.mark.parametrize("error", [None, "no gh"], ids=["with gh", "without gh"])
+@pytest.mark.parametrize("what", ["note", "copy", "CLAUDE.md", "CLAUDE.local.md"])
+def test_what_one_side_deleted_stays_for_good_once_consolidation_keeps_it(
+    remote: Path, first: Machine, second: Machine, tmp_path: Path, what: str, error: str | None
+) -> None:
+    checkout = tmp_path / "work"
+    without_git_dir = {name: value for name, value in os.environ.items() if name not in ("GIT_DIR", "GIT_INDEX_FILE")}
+    subprocess.run(["git", "init", "--quiet", str(checkout)], check=True, env=without_git_dir)
+    second.scope = replace(second.scope, checkouts={SITE: [str(checkout)]})
+    second.put(SITE, "lint.md", "Run ruff.")
+    path, here, file = {
+        "note": (f"{repo_folder(SITE)}/lint.md", second.memory(SITE) / "lint.md", File(SITE, "memory/lint.md")),
+        "copy": (NOTE_PATH, second.memory(SITE) / COPY, ITS_COPY),
+        "CLAUDE.md": (CLAUDE_MD, second.home.claude / "CLAUDE.md", File(None, "CLAUDE.md")),
+        "CLAUDE.local.md": (
+            f"{project_folder(SITE)}/CLAUDE.local.md",
+            checkout / "CLAUDE.local.md",
+            File(SITE, "CLAUDE.local.md"),
+        ),
+    }[what]
+    # Not the text of app's note, or it would be asked about as a duplicate of that
+    before, after = (V1, V2) if what == "copy" else ("Use tabs.", "Use spaces.")
+    here.write_bytes(before.encode())
+    second.sync()
+    delete_in_repo(path, tmp_path / "other")
+    here.write_bytes(after.encode())
+    assert second.sync().conflicts == second.state_conflicts() == (file,)
+
+    kept: list[str] = []
+    also: dict[str, str | None] = {f"{repo_folder(SITE)}/new.md": "New."} if error else {}
+    asked, _ = consolidated(second, Host(remote, error), also, kept.extend)
+    assert len(asked) == 1 and kept == [path]
+    assert second.state_conflicts() == second.sync().conflicts == ()
+    assert here.read_bytes() == after.encode()
+    assert consolidated(second, Host(remote), {}) == ([], [])
 
 
 def test_a_copy_changed_on_both_sides_waits_for_both(first: Machine, second: Machine) -> None:
