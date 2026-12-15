@@ -9,7 +9,15 @@ from memloft import files
 from memloft.projects import Checkout, Location, Reason
 
 # Set inside a git hook, where they would point git at the hook's repo instead of the folder asked about
-REPO_VARIABLES = {"GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR"}
+HOOK_VARIABLES = {
+    "GIT_DIR",
+    "GIT_WORK_TREE",
+    "GIT_COMMON_DIR",
+    "GIT_INDEX_FILE",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_NAMESPACE",
+    "GIT_PREFIX",
+}
 
 
 class GitError(Exception):
@@ -77,7 +85,7 @@ def hide(checkout: Path, name: str, pattern: str | None = None) -> None:
 
 def _git(folder: Path, *arguments: str) -> str | None:
     """What a git command prints, or None if it fails, as it does outside a checkout."""
-    environ = {name: value for name, value in os.environ.items() if name not in REPO_VARIABLES}
+    environ = {name: value for name, value in os.environ.items() if name not in HOOK_VARIABLES}
     try:
         done = subprocess.run(["git", "-C", str(folder), *arguments], capture_output=True, env=environ)
     except FileNotFoundError as e:
