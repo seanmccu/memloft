@@ -128,7 +128,8 @@ def sync_files(
 def _started_over(claude: Path, manifest: Manifest) -> bool:
     """Whether every note that was ever synced is gone from ~/.claude. Then somebody deleted the folder, and Claude Code
     made it again: nobody chose to delete CLAUDE.md."""
-    synced = [pair.machine for pair, entries in manifest.folders.items() if entries and pair != HOME]
+    # The other folders in the manifest are checkouts, which say nothing about ~/.claude
+    synced = [p.machine for p, entries in manifest.folders.items() if entries and p.machine.startswith("projects/")]
     return bool(synced) and all(read(claude / place, place).new for place in synced)
 
 
@@ -234,17 +235,4 @@ def _writes_a_file(step: Step) -> bool:
 
 def _carry_out(write: Write, folder: Path) -> bool:
     """False if the file isn't what it was when the plan was made."""
-    path = folder / write.name
-    try:
-        now = path.read_bytes()
-    except FileNotFoundError:
-        now = None
-    if now == write.after:
-        return True
-    if now != write.before:
-        return False
-    if write.after is None:
-        path.unlink()
-    else:
-        files.replace(path, write.after)
-    return True
+    return files.replace_unchanged(folder / write.name, write.before, write.after)

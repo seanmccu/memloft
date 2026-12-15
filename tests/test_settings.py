@@ -9,7 +9,13 @@ from memloft.home import Home
 from memloft.settings import Settings, SettingsError, Source, env_name, load, resolve, with_repo_url
 
 USER = Path.cwd().anchor + "home"  # a full path on every system
-DEFAULTS = {"repo": {"url": ""}, "machine": {"name": ""}, "sync": {"claude_md": True}, "checkouts": {"folders": []}}
+DEFAULTS = {
+    "repo": {"url": ""},
+    "machine": {"name": ""},
+    "sync": {"claude_md": True},
+    "checkouts": {"folders": []},
+    "settings": {"never_sync": []},
+}
 FILE = Path("config.toml")
 
 
@@ -51,6 +57,7 @@ def test_the_file_wins_over_the_defaults_one_key_at_a_time() -> None:
         "machine.name": Source.DEFAULT,
         "sync.claude_md": Source.DEFAULT,
         "checkouts.folders": Source.DEFAULT,
+        "settings.never_sync": Source.DEFAULT,
     }
 
 
@@ -64,6 +71,14 @@ def test_an_empty_variable_counts_as_not_set() -> None:
     settings = settled({"repo": {"url": "file"}}, {"MEMLOFT_REPO_URL": ""})
     assert settings.repo_url == "file"
     assert sources(settings)["repo.url"] is Source.FILE
+
+
+def test_keys_that_never_sync() -> None:
+    assert settled().never_sync == ()
+    assert settled({"settings": {"never_sync": ["model", "permissions.defaultMode"]}}).never_sync == (
+        "model",
+        "permissions.defaultMode",
+    )
 
 
 def test_claude_md_is_synced_unless_a_setting_says_no() -> None:
@@ -95,7 +110,7 @@ def test_folders_can_start_with_a_tilde_and_are_shown_as_written() -> None:
     elsewhere = str(Path(USER, "elsewhere"))
     settings = settled({"checkouts": {"folders": ["~", "~/git", elsewhere]}})
     assert settings.checkout_folders == (Path(USER), Path(USER, "git"), Path(elsewhere))
-    assert settings.all[-1].value == ["~", "~/git", elsewhere]
+    assert {s.key: s.value for s in settings.all}["checkouts.folders"] == ["~", "~/git", elsewhere]
 
 
 @pytest.mark.parametrize("folder", ["git", "./git", "~someone/git", ""])
@@ -164,6 +179,7 @@ def test_load_without_a_config_gives_the_packages_defaults_and_creates_nothing(t
         "machine.name": socket.gethostname(),
         "sync.claude_md": True,
         "checkouts.folders": [],
+        "settings.never_sync": [],
     }
     assert list(tmp_path.iterdir()) == []
 

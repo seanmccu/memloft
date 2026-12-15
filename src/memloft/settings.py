@@ -58,6 +58,7 @@ class Settings:
     repo_url: str | None
     machine_name: str
     checkout_folders: tuple[Path, ...]
+    never_sync: tuple[str, ...]
     sync_claude_md: bool
 
 
@@ -149,6 +150,7 @@ def resolve(
         for name in sorted(environ)
         if name.startswith(PREFIX) and name not in names
     ]
+    never = found["settings.never_sync"].value
     return Settings(
         file=file,
         all=tuple(found.values()),
@@ -156,6 +158,7 @@ def resolve(
         repo_url=url.value if isinstance(url.value, str) else None,
         machine_name=name if isinstance(name, str) else host,
         checkout_folders=tuple(checkout_folders),
+        never_sync=tuple(never) if isinstance(never, list) else (),
         sync_claude_md=found["sync.claude_md"].value is True,
     )
 

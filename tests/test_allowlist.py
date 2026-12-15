@@ -5,7 +5,12 @@ from memloft.allowlist import allowed
 
 @pytest.mark.parametrize(
     "path",
-    ["projects/C--Users-you-git-app/memory/build-steps.md", "CLAUDE.md", "CLAUDE.conflict-1f0c5a7e9b21.md"],
+    [
+        "projects/C--Users-you-git-app/memory/build-steps.md",
+        "settings.json",
+        "CLAUDE.md",
+        "CLAUDE.conflict-1f0c5a7e9b21.md",
+    ],
 )
 def test_what_is_synced_is_allowed(path: str) -> None:
     assert allowed(path)
@@ -15,11 +20,12 @@ def test_what_is_synced_is_allowed(path: str) -> None:
     "path",
     [
         ".credentials.json",
+        "settings.local.json",
+        "projects/app/settings.json",
         "CLAUDE.local.md",
         "CLAUDE.conflict-notes.md",
         "deeper/CLAUDE.md",
         "projects/CLAUDE.md",
-        "settings.json",
         "history.jsonl",
         "projects/app/0a1b2c.jsonl",
         "projects/app/notes.md",

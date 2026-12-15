@@ -36,6 +36,7 @@ For now `join` only gives the machine its copy of the repo: the notes don't reac
 | `machine.name` | `MEMLOFT_MACHINE_NAME` | the computer's host name | what this machine is called in the memory repo's history |
 | `sync.claude_md` | `MEMLOFT_SYNC_CLAUDE_MD` | `true` | whether `~/.claude/CLAUDE.md` is synced; `false` if a dotfiles tool already manages it |
 | `checkouts.folders` | `MEMLOFT_CHECKOUTS_FOLDERS` | none | folders to search for checkouts Claude Code hasn't opened on this machine yet |
+| `settings.never_sync` | `MEMLOFT_SETTINGS_NEVER_SYNC` | none | keys in Claude Code's `settings.json` and `settings.local.json` that stay on this machine, such as `permissions.defaultMode`; a key covers everything under it. Takes effect once syncing is built |
 
 Set them in `~/.memloft/config.toml`, which memloft works without:
 
