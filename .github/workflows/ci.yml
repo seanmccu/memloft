@@ -23,7 +23,7 @@ env:
   GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
 
 jobs:
-  # Where each job runs: on the owner's machines (runshed, a fresh sandbox per job) while their heartbeat is fresh,
+  # Where each job runs: on the maintainer's machines (runshed, a fresh sandbox per job) while their heartbeat is fresh,
   # else on GitHub's runners named here. github.com/seanmccu/runshed, pinned at the v0.3.1 release.
   pick:
     uses: seanmccu/runshed/.github/workflows/pick.yml@9da3783d77b4f7ddfd979ed972186bf7c029d666 # v0.3.1
