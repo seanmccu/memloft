@@ -63,7 +63,7 @@ the tools pinned in `uv.lock`.
 ```
 uv sync                   # install
 uv run memloft --help     # run
-uv run pytest             # tests
+uv run pytest             # tests, in parallel (-n 0 runs them one at a time)
 uv run ruff check         # lint
 uv run ruff format        # format
 uv run mypy               # types
