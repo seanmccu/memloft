@@ -148,6 +148,13 @@ def test_claude_codes_bookkeeping_is_not_a_change(machine: Machine) -> None:
     assert result.writes == () and result.conflicts == ()
 
 
+def test_the_index_lists_the_notes_after_a_sync(machine: Machine) -> None:
+    after(machine, b"last", b"ours", b"theirs")
+    index = (machine.memory() / "MEMORY.md").read_text(encoding="utf-8")
+    assert "(build.md)" in index and f"({conflict_name('build.md', b'ours')})" in index
+    assert not (machine.stored / "MEMORY.md").exists()
+
+
 def test_only_notes_are_read(machine: Machine) -> None:
     for name in ("secrets.json", "MEMORY.md", "half-written.md.tmp"):
         put(machine.memory(), name, b"private")
@@ -263,7 +270,7 @@ VERSIONS = (None, b"last", b"ours", b"theirs")
 
 
 @pytest.mark.parametrize(("last", "ours", "theirs"), list(itertools.product(VERSIONS, repeat=3)))
-@pytest.mark.parametrize("crash_at", [1, 2, 3])
+@pytest.mark.parametrize("crash_at", [1, 2, 3, 4])
 def test_a_sync_cut_short_is_finished_by_the_next(
     machine: Machine,
     monkeypatch: pytest.MonkeyPatch,

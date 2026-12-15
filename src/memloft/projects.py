@@ -5,10 +5,12 @@ Claude Code names a folder after the path a session started in. The name can't b
 path can be turned into the name. So a path is only taken for a folder's checkout if it gives that folder's name."""
 
 import re
+import string
 import unicodedata
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from enum import StrEnum
+from itertools import batched
 from urllib.parse import urlsplit
 
 # Claude Code cuts a longer name to this and adds a hash
@@ -80,6 +82,35 @@ def find_projects(
     return projects
 
 
+def add_checkouts(projects: Projects, checkouts: Iterable[Checkout], *, ignore_case: bool) -> Projects:
+    """The projects, and the folders of checkouts found on this machine's disk: one nothing in the folder led to, or
+    one Claude Code hasn't opened yet, whose folder doesn't exist."""
+    existing = [folder for folders in projects.found.values() for folder in folders] + list(projects.skipped)
+    keys: dict[str, set[str | None]] = {}
+    for checkout in checkouts:
+        folder = _folder_for(checkout.path, existing, ignore_case=ignore_case)
+        keys.setdefault(folder, set()).add(project_key(checkout.remote) if checkout.remote else None)
+
+    found = {key: list(folders) for key, folders in projects.found.items()}
+    skipped = dict(projects.skipped)
+    for folder, its_keys in keys.items():
+        if folder in existing and skipped.get(folder) is not Reason.CHECKOUT_UNKNOWN:
+            continue  # its own transcripts say whose it is
+        # Two paths can give one name (my-app and my_app). Then nothing says which project the folder is for.
+        key = its_keys.pop() if len(its_keys) == 1 else None
+        if key:
+            skipped.pop(folder, None)
+            found.setdefault(key, []).append(folder)
+    return Projects({key: sorted(folders) for key, folders in sorted(found.items())}, skipped)
+
+
+def _folder_for(path: str, existing: Iterable[str], *, ignore_case: bool) -> str:
+    """The folder Claude Code uses for path: one that exists if it can be, rather than the name memloft works out."""
+    name = full_folder_name(path)
+    matches = [folder for folder in existing if is_folder_of(folder, path, ignore_case=ignore_case)]
+    return name if name in matches or not matches else matches[0]
+
+
 def _result(location: Location) -> str | Reason:
     """The project's key, or why there is none."""
     if not location.exists:
@@ -97,13 +128,31 @@ def folder_name(path: str) -> str:
     return re.sub(r"[^A-Za-z0-9]", lambda match: "--" if match[0] > "￿" else "-", composed)
 
 
+def full_folder_name(path: str) -> str:
+    """Claude Code's folder name for a path, with a long one cut. The hash after the cut isn't documented; it is
+    Java's String.hashCode in base 36 (docs/design.md says where that was checked)."""
+    name = folder_name(path)
+    if len(name) <= LONGEST_NAME:
+        return name
+    units = unicodedata.normalize("NFC", path).encode("utf-16-le")
+    number = 0
+    for low, high in batched(units, 2):
+        number = (number * 31 + low + (high << 8)) & 0xFFFFFFFF
+    number = min(number, 2**32 - number)  # the size of the signed number those 32 bits are
+    digits = ""
+    while number or not digits:
+        number, digit = divmod(number, 36)
+        digits = string.digits[digit] + digits if digit < 10 else string.ascii_lowercase[digit - 10] + digits
+    return f"{name[:LONGEST_NAME]}-{digits}"
+
+
 def is_folder_of(folder: str, path: str, *, ignore_case: bool) -> bool:
     """Whether Claude Code would give path this folder."""
     name = folder_name(path)
     if ignore_case:
         folder, name = folder.lower(), name.lower()
     if len(name) > LONGEST_NAME:
-        # The hash after the cut isn't documented, so it isn't compared
+        # The hash after the cut isn't documented, so a folder isn't turned down for having another one
         return folder.startswith(name[:LONGEST_NAME] + "-")
     return folder == name
 

@@ -13,6 +13,7 @@ from enum import StrEnum
 from pathlib import Path
 
 from memloft import files
+from memloft.index import rebuild
 from memloft.manifest import Entries, Entry, Manifest, Pair
 from memloft.notes import LOOK_ALIKE, Snapshot, look_alikes, memory_place, read, repo_folder
 from memloft.versions import conflict_name, digest, original_name
@@ -75,6 +76,7 @@ def sync_project(
         last = manifest.entries(pair)
         todo = plan(machine, stored, last)
         entries, done, skipped = apply(todo, places, last)
+        rebuild(places[Side.MACHINE])
         manifest = manifest.updated(pair, entries)
         conflicts = waiting_conflicts(entries)
         writes += done

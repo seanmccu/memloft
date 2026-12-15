@@ -8,10 +8,11 @@ import sys
 from pathlib import Path
 
 from memloft import __version__, setup, transcripts
-from memloft.git import GitError, look
+from memloft.checkouts import find_checkouts
+from memloft.git import GitError, look, remote_url
 from memloft.home import Home
 from memloft.notes import Notes, gather
-from memloft.projects import Projects, Reason, find_projects
+from memloft.projects import Checkout, Projects, Reason, add_checkouts, find_projects
 from memloft.remote import why_not_private
 from memloft.settings import Setting, Settings, SettingsError, Source, env_name, load
 
@@ -93,7 +94,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "join":
             return join(home, settings, args.url, args.config or home.config)
         if args.command == "status":
-            print(status_text(projects_here(home)))
+            print(status_text(projects_here(home, settings)))
             return 0
     except SettingsError as e:
         for problem in e.problems:
@@ -114,7 +115,7 @@ def init(home: Home, settings: Settings, url: str, config: Path) -> int:
         config,
         machine=settings.machine_name,
         why_not_private=why_not_private,
-        gather=lambda: gather(home.claude_projects, projects_here(home).found),
+        gather=lambda: gather(home.claude_projects, projects_here(home, settings).found),
     )
     print(init_text(notes, url))
     for note in notes.conflicts:
@@ -146,10 +147,16 @@ def init_text(notes: Notes, url: str) -> str:
     return "\n".join(lines)
 
 
-def projects_here(home: Home) -> Projects:
-    """The projects Claude Code has a folder for on this machine."""
-    folders = transcripts.folders(home.claude_projects)
-    return find_projects(folders, look, ignore_case=sys.platform in ("win32", "darwin"))
+def projects_here(home: Home, settings: Settings) -> Projects:
+    """Every project on this machine and its folders, including those a sync would create."""
+    for folder in settings.checkout_folders:
+        if not folder.is_dir():
+            print(f"memloft: warning: checkouts.folders has {folder}, which isn't a folder", file=sys.stderr)
+    ignore_case = sys.platform in ("win32", "darwin")
+    projects = find_projects(transcripts.folders(home.claude_projects), look, ignore_case=ignore_case)
+    paths = (path for folder in settings.checkout_folders for path in find_checkouts(folder))
+    checkouts = [Checkout(str(path), remote_url(path)) for path in paths]
+    return add_checkouts(projects, checkouts, ignore_case=ignore_case)
 
 
 def status_text(projects: Projects) -> str:

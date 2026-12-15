@@ -69,7 +69,13 @@ be wrong: a session that was moved from another folder starts with the old path.
 or subfolders has no transcripts in its own folder, so memloft finds it from theirs.
 
 Claude Code deletes old transcripts (after 30 days by default). A folder whose transcripts are all gone can't be
-placed this way, and `memloft status` lists it as unknown.
+placed this way, and `memloft status` lists it as unknown, unless its checkout turns up in the search below.
+
+**Checkouts Claude Code hasn't opened yet.** memloft searches the folders in the `checkouts.folders` setting for
+checkouts, up to four levels down, so a project's notes are there the first time Claude Code opens it. It doesn't look
+inside a checkout, in hidden folders or through links. A checkout's memory goes in the folder that exists for it, or
+else in one with the name Claude Code will give it. If two projects' checkouts would get the same name (`my-app` and
+`my_app`), memloft leaves that folder alone until a transcript says whose it is.
 
 **The project key** is the remote's host, owner and name: `github.com/<owner>/<name>`. It is the same for HTTPS and
 SSH, without user name, password, port or `.git`, and in lowercase, since hosts like GitHub take any case. The remote
@@ -115,6 +121,15 @@ Some rules are there only so that nothing is lost:
 
 `MEMORY.md` is derived from the notes: one line per note. memloft rebuilds it from the merged notes on every sync
 instead of merging the copies from each machine, so it can't conflict or drift from the notes it lists.
+
+A line is `- [name](file.md) — description`, from the note's frontmatter, and the lines are in order of file name, so
+every machine writes the same list. A title Claude wrote in the index itself is replaced by the note's name.
+
+- **Other text in the file stays,** above the list. It isn't in any note, so dropping it would lose it. It stays on
+  that machine.
+- **The file is written only if it changes,** and never half of it, since a session can read it at any moment.
+- **A folder with no notes and no `MEMORY.md` doesn't get one.** A folder whose notes were all deleted keeps an empty
+  one, which is how a sync tells the two apart.
 
 ## One private repo per user
 
@@ -299,13 +314,17 @@ Every character of the checkout's absolute path that isn't an ASCII letter or di
 The rule is the same on Windows, macOS and Linux, including for non-ASCII names and long paths.
 
 - **Long paths:** a name over 200 characters is cut to 200 and followed by `-` and a short hash, such as
-  `…bbbbbbbb-86bhao` (207 characters). The hash isn't documented. On macOS it matched, for two long paths (one of them
-  non-ASCII), Java's `String.hashCode` over the path's UTF-16 code units, made positive and written in base 36. memloft
-  can compute names with that, but since it isn't documented, it should also find folders by the 200-character prefix.
+  `…bbbbbbbb-86bhao` (207 characters). The hash isn't documented. For the four long paths it was checked on (two on
+  macOS, two on Windows with 2.1.325, three of them non-ASCII), it matched Java's `String.hashCode` over the path's
+  UTF-16 code units, made positive and written in base 36. memloft can compute names with that, but since it isn't
+  documented, it also finds folders by the 200-character prefix.
 - **Path resolution on macOS:** the path is resolved before it's turned into a name. Symlinks are followed, so
   `/tmp/app` gives `-private-tmp-app`; letter case is the case on disk, so `cd ~/Git/app` into a folder named `git`
   uses `-Users-you-git-app`; and Unicode is normalized to NFC, so the composed and decomposed spellings of `résumé`
   both give `r-sum-`.
+- **Path resolution on Windows** (2.1.325): junctions are followed, but letter case stays as it was typed. A session
+  started in `real\APP` got `…-real-APP` though the folder on disk is `Real\app`, so memloft compares names there
+  without regard to case.
 - **Letter case:** on Linux, `plain` and `Plain` are different folders, and they get different memory folders. On
   macOS's default case-insensitive disk, they're the same folder and get one memory folder.
 - **One checkout seen from Windows and WSL** gets two folders: `C:\Users\you\git\app` is `C--Users-you-git-app`
