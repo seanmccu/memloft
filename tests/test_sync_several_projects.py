@@ -445,3 +445,35 @@ def test_a_copy_that_dropped_its_machine_and_this_project_reaches_the_note_befor
     machine.sync()
     assert machine.notes(SITE) == {} and notes(machine.stored(APP)) == {"build.md": stored}
     assert settled(machine)
+
+
+@pytest.mark.parametrize("crash_at", range(1, 9))
+def test_a_wiped_folder_gets_its_copies_back_however_often_a_sync_is_cut_short(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, crash_at: int
+) -> None:
+    machine = Machine(tmp_path / "home", tmp_path / "repo", SITE, APP)
+    for name in ("a.md", "b.md"):
+        put(machine.memory(APP), name, note(name, SITE))
+        put(machine.memory(SITE), name, b"site's own")
+    machine.sync()
+    before = {project: machine.notes(project) for project in (APP, SITE)}
+    assert len(before[SITE]) == 4
+    for path in machine.memory(SITE).iterdir():
+        path.unlink()
+    real, calls = files.replace, itertools.count(1)
+
+    def failing(path: Path, content: bytes) -> None:
+        if next(calls) == crash_at:
+            raise OSError("the disk is full")
+        real(path, content)
+
+    with monkeypatch.context() as m:
+        m.setattr(files, "replace", failing)
+        try:
+            machine.sync(save=False)
+        except OSError:
+            pass
+    # A copy still missing was never deleted by anyone, so it isn't flagged
+    assert all(result.conflicts == () for result in machine.sync().values())
+    assert {project: machine.notes(project) for project in (APP, SITE)} == before
+    assert settled(machine)

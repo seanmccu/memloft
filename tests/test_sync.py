@@ -268,6 +268,117 @@ def test_a_memory_folder_that_is_gone_or_made_again_gets_its_notes_back(machine:
     assert machine.notes() == notes(machine.stored) == {"build.md": b"last"}
 
 
+def wipe(folder: Path) -> None:
+    for path in folder.iterdir():
+        path.unlink()
+
+
+def crash_on_write(monkeypatch: pytest.MonkeyPatch, number: int) -> None:
+    real, calls = files.replace, itertools.count(1)
+
+    def failing(path: Path, content: bytes) -> None:
+        if next(calls) == number:
+            raise OSError("the disk is full")
+        real(path, content)
+
+    monkeypatch.setattr(files, "replace", failing)
+
+
+# The marker, a.md, b.md, c.md and MEMORY.md
+@pytest.mark.parametrize("crash_at", [1, 2, 3, 4, 5])
+@pytest.mark.parametrize("claude_wrote", [False, True])
+def test_a_restore_cut_short_is_finished_by_the_next_sync(
+    machine: Machine, monkeypatch: pytest.MonkeyPatch, crash_at: int, claude_wrote: bool
+) -> None:
+    expected = {"a.md": b"a", "b.md": b"b", "c.md": b"c"}
+    for name, note in expected.items():
+        put(machine.memory(), name, note)
+    machine.sync()
+    wipe(machine.memory())
+    with monkeypatch.context() as m:
+        crash_on_write(m, crash_at)
+        with pytest.raises(OSError, match="the disk is full"):
+            machine.sync(save=False)
+    # Before the marker is there, nothing tells a folder Claude then writes to from one whose notes were deleted
+    if claude_wrote and crash_at > 1:
+        put(machine.memory(), "new.md", b"new")
+        put(machine.memory(), "MEMORY.md", b"index")
+        expected["new.md"] = b"new"
+    machine.sync()
+    assert machine.notes() == notes(machine.stored) == expected  # and no marker
+
+    put(machine.memory(), "b.md", None)
+    machine.sync()
+    del expected["b.md"]
+    assert machine.notes() == notes(machine.stored) == expected
+
+
+@pytest.mark.parametrize("crash_again_at", [None, 1, 2, 3, 4])
+def test_a_new_note_never_replaces_one_of_the_same_name_that_isnt_back_yet(
+    machine: Machine, monkeypatch: pytest.MonkeyPatch, crash_again_at: int | None
+) -> None:
+    for name in ("a.md", "b.md"):
+        put(machine.memory(), name, b"last")
+    machine.sync()
+    wipe(machine.memory())
+    with monkeypatch.context() as m:
+        crash_on_write(m, 3)  # a.md is back
+        with pytest.raises(OSError, match="the disk is full"):
+            machine.sync(save=False)
+    put(machine.memory(), "b.md", b"new")
+    if crash_again_at:
+        with monkeypatch.context() as m:
+            crash_on_write(m, crash_again_at)
+            with pytest.raises(OSError, match="the disk is full"):
+                machine.sync(save=False)
+    assert machine.sync().conflicts == ("b.md",)
+    expected = {"a.md": b"last", "b.md": b"last", conflict_name("b.md", b"new"): b"new"}
+    assert machine.notes() == notes(machine.stored) == expected
+
+
+def test_a_note_claude_writes_during_a_restore_doesnt_replace_the_one_coming_back(
+    machine: Machine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for name in ("a.md", "b.md"):
+        put(machine.memory(), name, b"last")
+    machine.sync()
+    wipe(machine.memory())
+    real = files.replace
+
+    def claude_writes_too(path: Path, content: bytes) -> None:
+        real(path, content)
+        if path.name == "a.md":
+            put(machine.memory(), "b.md", b"new")
+
+    with monkeypatch.context() as m:
+        m.setattr(files, "replace", claude_writes_too)
+        assert machine.sync().busy == ("b.md",)
+    assert machine.sync().conflicts == ("b.md",)
+    expected = {"a.md": b"last", "b.md": b"last", conflict_name("b.md", b"new"): b"new"}
+    assert machine.notes() == notes(machine.stored) == expected
+
+
+def test_a_deletion_after_a_finished_restore_counts_though_the_manifest_wasnt_saved(machine: Machine) -> None:
+    for name in ("a.md", "b.md"):
+        put(machine.memory(), name, b"last")
+    machine.sync()
+    wipe(machine.memory())
+    machine.sync(save=False)
+    put(machine.memory(), "b.md", None)
+    machine.sync()
+    assert machine.notes() == notes(machine.stored) == {"a.md": b"last"}
+
+
+def test_a_folder_with_nothing_to_bring_back_is_not_made(machine: Machine) -> None:
+    put(machine.memory(), "build.md", b"last")
+    machine.sync()
+    wipe(machine.memory())
+    machine.memory().rmdir()
+    put(machine.stored, "build.md", None)
+    machine.sync()
+    assert not machine.memory().exists()
+
+
 def test_a_note_renamed_only_in_case(machine: Machine) -> None:
     after(machine, b"last", b"last", None)
     put(machine.memory(), "Build.md", b"last")
@@ -340,15 +451,8 @@ def test_a_sync_cut_short_is_finished_by_the_next(
     machine.sync()
     put(machine.memory(), "build.md", ours)
     put(machine.stored, "build.md", theirs)
-    real, calls = files.replace, itertools.count(1)
-
-    def failing(path: Path, content: bytes) -> None:
-        if next(calls) == crash_at:
-            raise OSError("the disk is full")
-        real(path, content)
-
     with monkeypatch.context() as m:
-        m.setattr(files, "replace", failing)
+        crash_on_write(m, crash_at)
         try:
             machine.sync(save=False)
         except OSError:

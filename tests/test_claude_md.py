@@ -1,9 +1,11 @@
 """Syncing ~/.claude/CLAUDE.md. The cases themselves are sync.plan's, which test_sync.py covers for notes."""
 
+import itertools
 from pathlib import Path
 
 import pytest
 
+from memloft import files
 from memloft.manifest import Entry, Manifest, Pair
 from memloft.sync import Result, sync_claude_md, sync_files, sync_projects
 from memloft.versions import conflict_name, original_name
@@ -135,6 +137,62 @@ def test_it_comes_back_when_the_folder_is_gone_though_no_notes_were_synced(one: 
     one.claude.rename(one.claude.with_name("old"))
     one.sync()
     assert one.files() == {"CLAUDE.md": b"rules"}
+
+
+def crash_on_write(monkeypatch: pytest.MonkeyPatch, number: int) -> None:
+    real, calls = files.replace, itertools.count(1)
+
+    def failing(path: Path, content: bytes) -> None:
+        if next(calls) == number:
+            raise OSError("the disk is full")
+        real(path, content)
+
+    monkeypatch.setattr(files, "replace", failing)
+
+
+@pytest.mark.parametrize("crash_at", [1, 2, 3])  # the marker, the second version and CLAUDE.md
+@pytest.mark.parametrize("with_notes", [True, False])
+def test_both_versions_come_back_though_the_first_try_was_cut_short(
+    one: Machine, repo: Path, monkeypatch: pytest.MonkeyPatch, crash_at: int, with_notes: bool
+) -> None:
+    both = {"CLAUDE.md": b"rules", conflict_name("CLAUDE.md", b"others"): b"others"}
+    for name, text in both.items():
+        (one.claude / name).write_bytes(text)
+    if with_notes:
+        one.memory.mkdir(parents=True)
+        (one.memory / "build.md").write_bytes(b"build")
+    one.sync()
+    one.claude.rename(one.claude.with_name("old"))
+    with monkeypatch.context() as m:
+        crash_on_write(m, crash_at)
+        with pytest.raises(OSError, match="the disk is full"):
+            one.sync()
+    if crash_at > 1:  # a session starts in between, and Claude takes a note
+        one.memory.mkdir(parents=True, exist_ok=True)
+        (one.memory / "new.md").write_bytes(b"new")
+    one.sync()
+    assert one.files() == contents(repo / "claude-code" / "home") == both
+
+    one.file.unlink()
+    one.sync()
+    assert "CLAUDE.md" not in one.files() | contents(repo / "claude-code" / "home")
+
+
+def test_it_comes_back_when_only_some_notes_are_back_yet(one: Machine, monkeypatch: pytest.MonkeyPatch) -> None:
+    one.memory.mkdir(parents=True)
+    for name in ("a.md", "b.md"):
+        (one.memory / name).write_bytes(b"note")
+    one.file.write_bytes(b"rules")
+    one.sync()
+    one.claude.rename(one.claude.with_name("old"))
+    with monkeypatch.context() as m:
+        crash_on_write(m, 3)
+        with pytest.raises(OSError, match="the disk is full"):
+            sync_projects(one.claude / "projects", one.repo, {PROJECT: ["app"]}, one.manifest)
+    assert (one.memory / "a.md").exists() and not (one.memory / "b.md").exists()
+    one.sync()
+    assert one.files() == {"CLAUDE.md": b"rules"}
+    assert (one.memory / "b.md").exists()
 
 
 def test_nothing_else_in_either_folder_is_touched(one: Machine, two: Machine, repo: Path) -> None:

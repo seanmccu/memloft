@@ -21,6 +21,9 @@ REPO_HOME = "claude-code/home"
 LOOK_ALIKE = "another note's name differs only in upper and lower case or in how accents are stored"
 COPY = "a copy of another project's note, which belongs in that project's folder"
 
+# In a folder while a sync brings its files back. Left there, it says that the sync was cut short.
+RESTORING = ".memloft-restoring"
+
 
 @dataclass(frozen=True)
 class Notes:
@@ -52,6 +55,7 @@ class Snapshot:
     notes: Mapping[str, bytes]
     left_out: Mapping[str, str] = field(default_factory=dict)  # names memloft won't sync, and why
     new: bool = False  # no notes and no index: nobody has used this folder yet
+    restoring: bool = False  # a sync that was bringing its notes back was cut short
 
 
 def project_folder(project: str) -> str:
@@ -141,7 +145,9 @@ def read(folder: Path, place: str, permits: Callable[[str], bool] = allowed) -> 
         for entry in entries
         if permits(posixpath.join(place, entry.name))
     }
-    return sort_out(texts, place, permits, new=not texts and all(entry.name != INDEX for entry in entries))
+    names = {entry.name for entry in entries}
+    snapshot = sort_out(texts, place, permits, new=not texts and INDEX not in names)
+    return replace(snapshot, restoring=RESTORING in names)
 
 
 def sort_out(

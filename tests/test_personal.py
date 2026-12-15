@@ -1,6 +1,7 @@
 """Syncing a checkout's CLAUDE.local.md and .claude/settings.local.json, with real git checkouts. How each file merges
 is covered in test_sync.py and test_claude_settings.py."""
 
+import itertools
 import json
 import subprocess
 from pathlib import Path
@@ -8,6 +9,7 @@ from typing import Any
 
 import pytest
 
+from memloft import files
 from memloft.manifest import Manifest, Pair
 from memloft.personal import COMMITTED, LOCAL, SETTINGS, Result, sync_checkouts
 from memloft.versions import conflict_name
@@ -260,3 +262,32 @@ def test_one_checkout_named_two_ways_is_one(one: Machine) -> None:
     one.checkouts.append(one.app / ".." / "app")
     one.sync()
     assert list(one.manifest.folders) == [Pair(str(one.app.resolve()), f"claude-code/repos/{PROJECT}")]
+
+
+# git's list of ignored files three times, then the marker, the second version and CLAUDE.local.md
+@pytest.mark.parametrize("crash_at", range(1, 7))
+def test_both_versions_come_back_to_a_new_clone_though_the_first_try_was_cut_short(
+    one: Machine, monkeypatch: pytest.MonkeyPatch, crash_at: int
+) -> None:
+    both = {LOCAL: "mine", conflict_name(LOCAL, b"other"): "other"}
+    for name, text in both.items():
+        put(one.app, name, text)
+    one.sync()
+    one.app.rename(one.app.with_name("old"))
+    make_checkout(one.app)
+    real, calls = files.replace, itertools.count(1)
+
+    def failing(path: Path, content: bytes) -> None:
+        if next(calls) == crash_at:
+            raise OSError("the disk is full")
+        real(path, content)
+
+    with monkeypatch.context() as m:
+        m.setattr(files, "replace", failing)
+        with pytest.raises(OSError, match="the disk is full"):
+            one.sync()
+    assert git(one.app, "status", "--porcelain", "--untracked-files=all") == ""
+    one.sync()
+    assert personal(one.app) == both
+    assert sorted(path.name for path in one.stored.iterdir()) == sorted(both)
+    assert not list(one.app.glob(".memloft-*"))

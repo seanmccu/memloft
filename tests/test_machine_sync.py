@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 from conftest import URL
 
-from memloft import machine_sync, setup
+from memloft import files, machine_sync, setup
 from memloft.git import GitError
 from memloft.home import Home
 from memloft.machine_sync import Change, File, Kind, NotReady, Outlook, Report, Scope, State
@@ -255,6 +255,36 @@ def test_after_a_push_that_failed_the_next_sync_finishes(remote: Path, first: Ma
     assert first.sync().changes == waiting
     second.sync()
     assert second.notes() == {"new.md": "new"}
+
+
+def test_a_restore_that_was_cut_short_loses_no_note(
+    first: Machine, second: Machine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for name in ("a.md", "b.md"):
+        first.put(name, name)
+    first.sync()
+    shutil.rmtree(first.memory())
+    real = files.replace
+
+    def failing(path: Path, content: bytes) -> None:
+        if path.name == "b.md":
+            raise OSError("the disk is full")
+        real(path, content)
+
+    with monkeypatch.context() as m:
+        m.setattr(files, "replace", failing)
+        with pytest.raises(OSError, match="the disk is full"):
+            first.sync()
+    assert first.notes().keys() == {"a.md", ".memloft-restoring"}
+
+    assert first.state().waiting == (Change(note("b.md"), Kind.ADDED, Side.REPO),)
+    assert {(edit.file, edit.kind, edit.folder) for edit in first.look_ahead().edits} == {
+        (note("b.md"), Kind.ADDED, "app"),
+        (note("MEMORY.md"), Kind.ADDED, "app"),
+    }
+    first.sync()
+    second.sync()
+    assert first.notes() == second.notes() == {"a.md": "a.md", "b.md": "b.md"}
 
 
 def test_without_the_memory_repo_nothing_changes(remote: Path, first: Machine) -> None:
