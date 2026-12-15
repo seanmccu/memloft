@@ -130,6 +130,12 @@ Some rules are there only so that nothing is lost:
 
 - **The manifest is saved last,** after the push. If it were saved before a push that then fails, the next sync would
   take this machine's new notes for notes deleted in the repo. A sync that stops at any point is finished by the next.
+- **Each sync starts from what the memory repo holds.** It first makes the working copy match, which drops a commit
+  whose push failed. That loses nothing: what was in it came from this machine's files, and is taken from there again.
+- **If another machine pushed first,** the push is refused, and the sync starts again from the new state, up to five
+  times.
+- **One sync at a time on a machine.** The others wait for a lock the system releases when the process ends, so a crash
+  can't leave it locked.
 - **A note that changes while a sync runs** is left as it is, and the next sync takes it.
 - **A memory folder with no notes and no `MEMORY.md`** was deleted or made again, not emptied note by note. Its notes
   come back from the repo; they aren't deleted there.
@@ -198,7 +204,8 @@ notes:
   and memloft can't tell which. The copy stays deleted in that folder, and the machine flags it in its manifest, for
   consolidation, until somebody changes or deletes the note. If it changed and still lists the project, the copy comes
   back. Deleting the note in its own project deletes its copies.
-- **A note that no longer lists a project leaves its folders.** The edit can be made in the note or in any copy.
+- **A note that no longer lists a project leaves its folders.** The edit can be made in the note or in any copy. A copy
+  with that edit in it stays until the next sync: if the push fails, nothing else has the edit.
 
 A copy whose project is neither in the memory repo nor on the machine is left out and reported, since nothing says
 where a change to it would go. `init` leaves every copy out: the notes they come from are uploaded from their own
@@ -309,7 +316,8 @@ memloft keeps its own files on each machine in `~/.memloft`. None of them are sy
 | `config.toml` | the user's settings |
 | `repo/` | memloft's working copy of the memory repo |
 | `repo.new/` | the working copy while `init` or `join` sets it up; it becomes `repo/` as the last step, so a machine with `repo/` is set up |
-| `manifest.json` | what every synced file looked like at the last sync, as a hash for a note and as the synced values for a settings file, the machines each note named, which project each copied note came from, and which memory repo that was with |
+| `manifest.json` | what every synced file looked like at the last sync, as a hash for a note and as the synced values for a settings file, the machines each note named, which project each copied note came from, when that was, and with which memory repo |
+| `lock` | held while memloft syncs; always empty |
 
 Settings are read in three layers, and a later one wins: the defaults that ship in the package, `config.toml`, then
 environment variables (`MEMLOFT_<TABLE>_<KEY>`).

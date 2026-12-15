@@ -14,7 +14,7 @@ ENTRIES = {
 
 def test_it_reads_back_what_it_saved(tmp_path: Path) -> None:
     path = tmp_path / ".memloft" / "manifest.json"
-    manifest = Manifest(URL).updated(PAIR, ENTRIES)
+    manifest = Manifest(URL, last_sync="2026-12-14T18:30:00Z").updated(PAIR, ENTRIES)
     save(path, manifest)
     assert load(path, URL) == manifest
     assert [p.name for p in path.parent.iterdir()] == ["manifest.json"]

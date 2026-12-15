@@ -206,8 +206,27 @@ def test_a_note_that_stops_listing_a_project_leaves_its_folder(machine: Machine,
     put(machine.memory(edited), "build.md" if edited == APP else COPY, note("v2", APP))
     results = machine.sync()
     assert machine.notes(APP) == notes(machine.stored(APP)) == {"build.md": note("v2", APP)}
+    assert results[SITE].conflicts == ()
+    if edited == SITE:
+        # If the push fails now, nothing else has the edit
+        assert machine.notes(SITE) == {COPY: note("v2", APP)}
+        assert machine.sync()[SITE].conflicts == ()
     assert machine.notes(SITE) == {}
-    assert results[SITE].conflicts == () and settled(machine)
+    assert settled(machine)
+
+
+def test_an_edit_that_drops_this_project_survives_a_push_that_fails(tmp_path: Path) -> None:
+    machine = Machine(tmp_path / "home", tmp_path / "repo", SITE)
+    put(machine.stored(APP), "build.md", note("v1", SITE))
+    machine.sync()
+    put(machine.memory(SITE), COPY, note("v2", APP))
+    for _ in range(2):
+        machine.sync(save=False)
+        put(machine.stored(APP), "build.md", note("v1", SITE))  # the working copy is reset to what the remote has
+    machine.sync()
+    assert notes(machine.stored(APP)) == {"build.md": note("v2", APP)}
+    machine.sync()
+    assert machine.notes(SITE) == {}
 
 
 def test_both_changed_keeps_both_versions_in_the_notes_own_project(machine: Machine) -> None:
@@ -233,6 +252,7 @@ def test_both_changed_and_not_both_list_the_project(
     put(machine.stored(APP), "build.md", theirs)
     put(machine.memory(SITE), COPY, ours)
     assert all(write.before != write.after for write in machine.sync()[SITE].writes)
+    machine.sync()  # a copy with an edit in it leaves once the edit was pushed
     both = {"build.md": theirs, conflict_name("build.md", ours): ours}
     assert machine.notes(APP) == notes(machine.stored(APP)) == both
     assert machine.notes(SITE) == {copy_name(n, tag(APP)): t for n, t in both.items() if SITE.encode() in t}
@@ -305,10 +325,12 @@ def test_a_note_left_out_of_the_repo_is_reported_only_where_it_matters(machine: 
     assert len(machine.notes(SITE)) == 1
 
 
-def test_the_writes_of_a_copy_have_its_name_in_the_project(machine: Machine) -> None:
+def test_an_edit_to_a_copy_is_reported_as_a_change_to_the_note(machine: Machine) -> None:
     shared(machine)
     put(machine.memory(SITE), COPY, note("v2", SITE))
-    assert [(w.side, w.name) for w in machine.sync()[SITE].writes] == [(Side.REPO, COPY)]
+    results = machine.sync()
+    assert results[SITE].writes == ()
+    assert [(w.side, w.name) for w in results[APP].writes] == [(Side.REPO, "build.md"), (Side.MACHINE, "build.md")]
 
 
 VERSIONS = (None, note("last", SITE), note("ours", SITE), note("theirs", SITE), note("not site", APP))
@@ -341,6 +363,7 @@ def test_a_sync_cut_short_is_finished_by_the_next(
     stored = notes(machine.stored(APP))
     assert machine.notes(APP) == stored and len(stored) <= 2
     assert {ours, theirs} - {None, last} <= set(stored.values())
+    machine.sync()  # a copy with an edit in it leaves once the edit was pushed
     assert settled(machine)
 
 
@@ -418,5 +441,7 @@ def test_a_copy_that_dropped_its_machine_and_this_project_reaches_the_note_befor
     machine.sync()
     (stored,) = notes(machine.stored(APP)).values()
     assert b'machine: "pc"' in stored and b"v2" in stored
-    assert machine.notes(APP) == {"build.md": stored} and machine.notes(SITE) == {}
+    assert machine.notes(APP) == {"build.md": stored}
+    machine.sync()
+    assert machine.notes(SITE) == {} and notes(machine.stored(APP)) == {"build.md": stored}
     assert settled(machine)

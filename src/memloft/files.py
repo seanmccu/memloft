@@ -1,8 +1,20 @@
-"""Writing files so that a crash leaves the old version or the new one, never half of one."""
+"""Writing files so that a crash leaves the old version or the new one, never half of one, and at any path length."""
 
 import os
+import sys
 import tempfile
 from pathlib import Path
+
+
+def any_length(path: Path) -> Path:
+    """The same path, in a form that Windows takes at any length. Without it, a path over 260 characters looks like one
+    that doesn't exist, unless the user turned that limit off. Claude Code's files can have longer ones.
+
+    git and some other programs don't know this form, so it is only for opening files."""
+    if sys.platform != "win32" or str(path).startswith("\\\\?\\"):
+        return path
+    full = os.path.abspath(path)
+    return Path(f"\\\\?\\UNC\\{full[2:]}" if full.startswith("\\\\") else f"\\\\?\\{full}")
 
 
 def replace(path: Path, content: bytes) -> None:

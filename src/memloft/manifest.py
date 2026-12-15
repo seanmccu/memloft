@@ -51,6 +51,7 @@ class Manifest:
     folders: Mapping[Pair, Entries] = field(default_factory=dict)
     # The values in each settings file, without those that stay on this machine. Kept whole, since they merge by key.
     settings: Mapping[Pair, Mapping[str, Any]] = field(default_factory=dict)
+    last_sync: str | None = None  # when the last sync that finished did, in UTC: 2026-12-14T18:30:00Z
 
     def entries(self, pair: Pair) -> Entries:
         """Empty if these two folders never synced with each other. A checkout whose git remote changed syncs with
@@ -97,6 +98,7 @@ def _to_json(manifest: Manifest) -> dict[str, Any]:
     return {
         "version": VERSION,
         "repo": manifest.repo_url,
+        "last_sync": manifest.last_sync,
         "folders": [
             {
                 "machine": pair.machine,
@@ -139,6 +141,7 @@ def _from_json(data: Any) -> Manifest:
             Pair(_typed(file["machine"], str), _typed(file["repo"], str)): _typed(file["values"], dict)
             for file in data.get("settings", [])  # a manifest from before settings synced has none
         },
+        last_sync=None if data["last_sync"] is None else _typed(data["last_sync"], str),
     )
 
 

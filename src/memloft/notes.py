@@ -67,12 +67,18 @@ def repo_path(project: str, note: str) -> str:
     return f"{repo_folder(project)}/{note}"
 
 
+def project_of(folder: str) -> str | None:
+    """The project whose notes a folder in the memory repo holds. None if it isn't such a folder."""
+    match = re.fullmatch(f"{REPOS}/(.+)/memory", folder)
+    return match[1] if match else None
+
+
 def stored_projects(repo: Path) -> Iterator[str]:
     """The key of every project with notes in the working copy of the memory repo."""
     for folder, _, files in os.walk(repo / REPOS):
-        path = Path(folder)
-        if path.name == "memory" and any(name.endswith(".md") for name in files):
-            yield path.parent.relative_to(repo / REPOS).as_posix()
+        project = project_of(Path(folder).relative_to(repo).as_posix())
+        if project and any(name.endswith(".md") for name in files):
+            yield project
 
 
 def memory_place(folder: str) -> str:
@@ -130,18 +136,29 @@ def read(folder: Path, place: str, permits: Callable[[str], bool] = allowed) -> 
             entries = sorted(found, key=lambda entry: entry.name)
     except FileNotFoundError:
         return Snapshot({}, new=True)
+    texts = {
+        entry.name: Path(entry.path).read_bytes() if entry.is_file(follow_symlinks=False) else None
+        for entry in entries
+        if permits(posixpath.join(place, entry.name))
+    }
+    return sort_out(texts, place, permits, new=not texts and all(entry.name != INDEX for entry in entries))
+
+
+def sort_out(
+    texts: Mapping[str, bytes | None], place: str, permits: Callable[[str], bool] = allowed, *, new: bool = False
+) -> Snapshot:
+    """Which of the files in a folder memloft syncs. None stands for something that isn't a regular file."""
     notes: dict[str, bytes] = {}
     left_out: dict[str, str] = {}
-    for entry in entries:
-        if not permits(posixpath.join(place, entry.name)):
+    for name, text in texts.items():
+        if not permits(posixpath.join(place, name)):
             continue
-        if not entry.is_file(follow_symlinks=False):
-            left_out[entry.name] = "not a regular file"  # a link could lead to a file that isn't on the allowlist
-        elif not _portable(entry.name):
-            left_out[entry.name] = "Windows doesn't allow this name"
+        if text is None:
+            left_out[name] = "not a regular file"  # a link could lead to a file that isn't on the allowlist
+        elif not _portable(name):
+            left_out[name] = "Windows doesn't allow this name"
         else:
-            notes[entry.name] = Path(entry.path).read_bytes()
-    new = not notes and not left_out and all(entry.name != INDEX for entry in entries)
+            notes[name] = text
     return Snapshot(notes, left_out, new)
 
 

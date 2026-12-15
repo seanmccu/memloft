@@ -3,6 +3,8 @@
 from dataclasses import dataclass
 from pathlib import Path
 
+from memloft.files import any_length
+
 
 @dataclass(frozen=True)
 class Home:
@@ -35,9 +37,14 @@ class Home:
         return self.root / "manifest.json"
 
     @property
+    def lock(self) -> Path:
+        """Held while memloft syncs, so that two never do at once."""
+        return self.root / "lock"
+
+    @property
     def claude(self) -> Path:
         """Claude Code's own folder."""
-        return self.user / ".claude"
+        return any_length(self.user / ".claude")
 
     @property
     def claude_projects(self) -> Path:

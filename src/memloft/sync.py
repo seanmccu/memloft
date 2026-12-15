@@ -12,7 +12,7 @@ folder.
 Stopping at any point loses nothing. Until the manifest is saved, the next sync compares with the same last sync
 again and finishes the work."""
 
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence, Set
 from dataclasses import dataclass, replace
 from enum import StrEnum
 from pathlib import Path
@@ -72,8 +72,36 @@ class Plan:
 
 
 @dataclass(frozen=True)
+class Edits:
+    """The files in one folder before and after a sync."""
+
+    before: Mapping[str, bytes]
+    after: Mapping[str, bytes]
+
+    def differences(self) -> Iterator[tuple[str, bytes | None, bytes | None]]:
+        """Each file that changes, with its text before and after. None stands for no file."""
+        for name in sorted(self.before.keys() | self.after.keys()):
+            before, after = self.before.get(name), self.after.get(name)
+            if before != after:
+                yield name, before, after
+
+
+@dataclass(frozen=True)
+class Preview:
+    """What a sync would do, without doing it."""
+
+    repo: Edits
+    machine: Mapping[str, Edits]  # for each of a project's folders in ~/.claude/projects, or one under ""
+    conflicts: tuple[str, ...]  # those it would leave, from earlier syncs too
+    left_out: Mapping[str, str]
+    held: frozenset[str]  # the files in repo that this machine has, be it as a copy in another project's folder
+    offered: Mapping[str, bytes]  # what the repo has for the folders now, copies of other projects' notes included
+
+
+@dataclass(frozen=True)
 class Result:
-    """What a sync did for one project. Names are those in the project's folders on this machine."""
+    """What a sync did for one project. Names are those in the project's folders. A copy of another project's note is
+    in this project's result for what happened to the copy, and in that one's for what happened to the note."""
 
     writes: tuple[Write, ...]
     conflicts: tuple[str, ...]  # notes that wait for consolidation, from earlier syncs too
@@ -82,43 +110,42 @@ class Result:
 
 
 class Stored:
-    """The notes in the working copy of the memory repo, as each project sees them: its own, and other projects' under
-    the names their copies have."""
+    """The memory repo's notes as each project sees them: its own, and other projects' under the names their copies
+    have."""
 
-    def __init__(self, repo: Path, projects: Iterable[str]) -> None:
-        self._repo = repo
-        self._tags = {tag(project): project for project in projects}
-        self._read: dict[str, Snapshot] = {}
+    def __init__(self, notes: Mapping[str, Snapshot]) -> None:
+        """notes holds every project in the repo, and every other one this machine knows."""
+        self.notes = dict(notes)
+        self._tags = {tag(project): project for project in notes}
 
     def seen_by(self, project: str) -> Snapshot:
         """Every note in the repo, also those that aren't about the project: is_about() tells."""
         notes: dict[str, bytes] = {}
         left_out: dict[str, str] = {}
         for its_tag, origin in self._tags.items():
-            if origin not in self._read:
-                # The allowlist is written for ~/.claude, and the repo holds the same files
-                self._read[origin] = read(self._repo / repo_folder(origin), memory_place(its_tag))
-            found = self._read[origin]
+            found = self.notes[origin]
             notes |= {copy_name(name, its_tag): note for name, note in found.notes.items()}
             left_out |= {copy_name(name, its_tag): reason for name, reason in found.left_out.items()}
-            if origin == project:
-                notes |= {name: note for name, note in found.notes.items() if not copy_of(name)}
-                left_out |= found.left_out
-        return Snapshot(notes, left_out)
+        own = self.notes[project]
+        notes |= {name: note for name, note in own.notes.items() if not copy_of(name)}
+        return Snapshot(notes, {**left_out, **own.left_out})
 
     def origin(self, name: str) -> str | None:
         """The project a copy's note belongs to. None if the name isn't a copy's, or no project here has its tag."""
         copy = copy_of(name)
         return self._tags.get(copy.tag) if copy else None
 
-    def path(self, project: str, name: str) -> Path:
-        """Where the repo has the note that the project's folders have under this name."""
-        copy = copy_of(name)
-        return self._repo / (repo_path(self._tags[copy.tag], copy.note) if copy else repo_path(project, name))
+    def place(self, project: str, name: str) -> tuple[str, str]:
+        """The project and the name under which the repo has the note that project's folders have under this name."""
+        copy, origin = copy_of(name), self.origin(name)
+        return (origin, copy.note) if copy and origin else (project, name)
 
-    def changed(self, project: str, name: str) -> None:
-        """Read the notes of the project this one belongs to again."""
-        self._read.pop(self.origin(name) or project, None)
+    def update(self, project: str, name: str, note: bytes | None) -> None:
+        """Take over a write to the repo. project and name are as in place()."""
+        notes = {n: text for n, text in self.notes[project].notes.items() if n != name}
+        if note is not None:
+            notes[name] = note
+        self.notes[project] = replace(self.notes[project], notes=notes)
 
 
 def sync_projects(
@@ -128,42 +155,153 @@ def sync_projects(
     of the memory repo, and projects holds each project's key and its folders in claude_projects: one per checkout on
     this machine.
 
-    Returns the manifest to save once the push went through, and each project's result."""
-    origins = {e.origin for entries in manifest.folders.values() for e in entries.values() if e.origin}
-    stored = Stored(repo, sorted({*stored_projects(repo), *projects, *origins}))
+    Returns the manifest to save once the push went through, and each project's result. That can include a project that
+    isn't on this machine, if a copy of its note was changed here."""
+    stored = Stored(
+        {
+            project: read(repo / repo_folder(project), memory_place(tag(project)))
+            for project in _known_projects(stored_projects(repo), projects, manifest)
+        }
+    )
+    planner = _Planner(stored)
     writes: dict[str, list[Write]] = {project: [] for project in projects}
     left_out: dict[str, dict[str, str]] = {project: {} for project in projects}
     busy: dict[str, set[str]] = {project: set() for project in projects}
-    folders = [(project, folder) for project, its_folders in projects.items() for folder in its_folders]
-    # What a later folder adds to the repo has to reach the earlier ones too
-    for project, folder in [*folders, *folders[:-1]]:
-        pair = Pair(memory_place(folder), repo_folder(project))
+    for project, folder in _passes(projects):
+        pair = _pair(project, folder)
         memory = claude_projects / folder / "memory"
         last = manifest.entries(pair)
-        todo = plan(_without_unknown_copies(read(memory, pair.machine), stored), stored.seen_by(project), last, project)
+        todo = planner.plan(project, folder, read(memory, pair.machine), last)
         paths = {
-            Side.MACHINE: lambda name, memory=memory: memory / name,
-            Side.REPO: lambda name, project=project: stored.path(project, name),
+            Side.MACHINE: memory.joinpath,
+            Side.REPO: lambda name, project=project: repo / repo_path(*stored.place(project, name)),
         }
         entries, done, skipped = apply(todo, paths, last)
         rebuild(memory)
         for write in done:
+            owner = project
             if write.side is Side.REPO:
-                stored.changed(project, write.name)
-        entries = {name: replace(entry, origin=stored.origin(name)) for name, entry in entries.items()}
-        manifest = manifest.updated(pair, entries)
-        writes[project] += done
+                owner, name = stored.place(project, write.name)
+                stored.update(owner, name, write.after)
+                write = replace(write, name=name)
+            writes.setdefault(owner, []).append(write)
+        manifest = manifest.updated(pair, _with_origins(entries, stored))
         left_out[project] |= todo.left_out
         busy[project] |= skipped
-    conflicts: dict[str, set[str]] = {project: set() for project in projects}
-    for project, folder in folders:
-        conflicts[project] |= waiting_conflicts(manifest.entries(Pair(memory_place(folder), repo_folder(project))))
     return manifest, {
         project: Result(
-            tuple(writes[project]), tuple(sorted(conflicts[project])), left_out[project], tuple(sorted(busy[project]))
+            tuple(done),
+            tuple(sorted(project_conflicts(project, projects.get(project, ()), manifest))),
+            left_out.get(project, {}),
+            tuple(sorted(busy.get(project, ()))),
         )
-        for project in projects
+        for project, done in writes.items()
     }
+
+
+def preview_projects(
+    claude_projects: Path, notes: Mapping[str, Snapshot], projects: Mapping[str, Sequence[str]], manifest: Manifest
+) -> dict[str, Preview]:
+    """What sync_projects would do. notes is what the memory repo holds for every project in it."""
+    known = _known_projects(notes, projects, manifest)
+    stored = Stored({project: notes.get(project, Snapshot({})) for project in known})
+    planner = _Planner(stored)
+    before = {
+        (project, folder): read(claude_projects / folder / "memory", memory_place(folder))
+        for project, folder in _folders(projects)
+    }
+    machine = dict(before)
+    left_out: dict[str, dict[str, str]] = {project: {} for project in projects}
+    for project, folder in _passes(projects):
+        pair, here = _pair(project, folder), (project, folder)
+        last = manifest.entries(pair)
+        todo = planner.plan(project, folder, machine[here], last)
+        machine[here] = _once_done(todo, Side.MACHINE, machine[here])
+        for step in todo.steps.values():
+            for write in step.writes:
+                if write.side is Side.REPO:
+                    stored.update(*stored.place(project, write.name), write.after)
+        manifest = manifest.updated(pair, _with_origins(_entries_once_done(todo, last), stored))
+        left_out[project] |= todo.left_out
+
+    held = {stored.place(project, name) for (project, _), found in before.items() for name in found.notes}
+    previews = {}
+    for project in [*projects, *(project for project in known if project not in projects)]:
+        repo = Edits(planner.at_start.notes[project].notes, stored.notes[project].notes)
+        if project not in projects and repo.before == repo.after:
+            continue
+        seen = planner.at_start.seen_by(project).notes
+        previews[project] = Preview(
+            repo,
+            {
+                folder: Edits(before[project, folder].notes, machine[project, folder].notes)
+                for folder in projects.get(project, ())
+            },
+            tuple(sorted(project_conflicts(project, projects.get(project, ()), manifest))),
+            left_out.get(project, {}),
+            held=frozenset(name for owner, name in held if owner == project),
+            offered={name: note for name, note in seen.items() if is_about(project, name, note)},
+        )
+    return previews
+
+
+class _Planner:
+    """Plans each folder in turn, and remembers what the memory repo held at the start: whatever was added to it since
+    is lost if the push fails."""
+
+    def __init__(self, stored: Stored) -> None:
+        self._stored = stored
+        self.at_start = Stored(stored.notes)
+        self._unsent: dict[str, frozenset[str]] = {}  # for each folder
+
+    def plan(self, project: str, folder: str, machine: Snapshot, last: Entries) -> Plan:
+        machine = _without_unknown_copies(machine, self._stored)
+        if folder not in self._unsent:
+            self._unsent[folder] = _unsent_copies(machine, self.at_start.seen_by(project), last)
+        return plan(machine, self._stored.seen_by(project), last, project, self._unsent[folder])
+
+
+def _unsent_copies(machine: Snapshot, repo: Snapshot, last: Entries) -> frozenset[str]:
+    """The copies with a text that the memory repo never had, as far as this machine knows."""
+    unsent = set()
+    for name in filter(copy_of, machine.notes):
+        stored, entry = repo.notes.get(name), last.get(name)
+        note = _with_its_machines(machine.notes[name], stored, entry)
+        sent = {entry.digest if entry else None, digest(stored) if stored is not None else None}
+        if note is not None and digest(note) not in sent:
+            unsent.add(name)
+    return frozenset(unsent)
+
+
+def _known_projects(stored: Iterable[str], here: Iterable[str], manifest: Manifest) -> list[str]:
+    """Every project in the memory repo or on this machine, and those the copies here came from."""
+    origins = {entry.origin for entries in manifest.folders.values() for entry in entries.values() if entry.origin}
+    return sorted({*stored, *here, *origins})
+
+
+def _with_origins(entries: Entries, stored: Stored) -> Entries:
+    return {name: replace(entry, origin=stored.origin(name)) for name, entry in entries.items()}
+
+
+def project_conflicts(project: str, folders: Iterable[str], manifest: Manifest) -> set[str]:
+    """The notes of a project that wait for consolidation. A note that was kept though one side deleted it is flagged
+    only for the checkout where that came up, so every one is asked."""
+    return {name for folder in folders for name in waiting_conflicts(manifest.entries(_pair(project, folder)))}
+
+
+def _pair(project: str, folder: str) -> Pair:
+    return Pair(memory_place(folder), repo_folder(project))
+
+
+def _folders(projects: Mapping[str, Sequence[str]]) -> list[tuple[str, str]]:
+    return [(project, folder) for project, folders in projects.items() for folder in folders]
+
+
+def _passes(projects: Mapping[str, Sequence[str]]) -> list[tuple[str, str]]:
+    """The order to sync every project's folders in: what a later one adds to the repo has to reach the earlier ones
+    too."""
+    folders = _folders(projects)
+    return [*folders, *folders[:-1]]
 
 
 def sync_claude_md(claude: Path, repo: Path, manifest: Manifest) -> tuple[Manifest, Result]:
@@ -173,6 +311,20 @@ def sync_claude_md(claude: Path, repo: Path, manifest: Manifest) -> tuple[Manife
 
     Returns the manifest to save once the push went through."""
     return sync_files(claude, repo, HOME, manifest, permits=is_claude_md, started_over=_started_over(claude, manifest))
+
+
+def preview_claude_md(claude: Path, stored: Snapshot, manifest: Manifest) -> Preview:
+    """What sync_claude_md would do. stored is what the memory repo holds of it."""
+    machine, last = _read_files(claude, is_claude_md, _started_over(claude, manifest)), manifest.entries(HOME)
+    todo = plan(machine, stored, last)
+    return Preview(
+        Edits(stored.notes, _once_done(todo, Side.REPO, stored).notes),
+        {"": Edits(machine.notes, _once_done(todo, Side.MACHINE, machine).notes)},
+        tuple(sorted(waiting_conflicts(_entries_once_done(todo, last)))),
+        todo.left_out,
+        held=frozenset(machine.notes),
+        offered=stored.notes,
+    )
 
 
 def sync_files(
@@ -192,13 +344,17 @@ def sync_files(
 
     Returns the manifest to save once the push went through."""
     places = {Side.MACHINE: folder, Side.REPO: repo / pair.repo}
-    machine, stored = (read(places[side], "", permits) for side in (Side.MACHINE, Side.REPO))
-    missing = not machine.notes and not machine.left_out
     last = manifest.entries(pair)
-    todo = plan(replace(machine, new=missing and (started_over or not folder.exists())), stored, last)
+    todo = plan(_read_files(folder, permits, started_over), read(places[Side.REPO], "", permits), last)
     entries, done, busy = apply(todo, {side: place.joinpath for side, place in places.items()}, last)
     conflicts = tuple(sorted(waiting_conflicts(entries)))
     return manifest.updated(pair, entries), Result(done, conflicts, todo.left_out, tuple(sorted(busy)))
+
+
+def _read_files(folder: Path, permits: Callable[[str], bool], started_over: bool) -> Snapshot:
+    found = read(folder, "", permits)
+    missing = not found.notes and not found.left_out
+    return replace(found, new=missing and (started_over or not folder.exists()))
 
 
 def _started_over(claude: Path, manifest: Manifest) -> bool:
@@ -216,9 +372,12 @@ def is_about(project: str | None, name: str, note: bytes) -> bool:
     return copy is None or (project in listed_projects(note) and copy.tag != tag(project))
 
 
-def plan(machine: Snapshot, repo: Snapshot, last: Entries, project: str | None = None) -> Plan:
+def plan(
+    machine: Snapshot, repo: Snapshot, last: Entries, project: str | None = None, unsent: Set[str] = frozenset()
+) -> Plan:
     """What a sync has to do in one folder, given both sides now and what the manifest says about the last sync. project
-    is the one the folder is for, if it holds notes."""
+    is the one the folder is for, if it holds notes, and unsent names the copies in it with a text the memory repo never
+    had."""
     if machine.new:
         # The folder was deleted, or Claude Code made it again. Nobody deleted the notes one by one: bring them back.
         last = {}
@@ -229,7 +388,7 @@ def plan(machine: Snapshot, repo: Snapshot, last: Entries, project: str | None =
     left_out = {**there, **machine.left_out}
     names = sorted((here | {n for n, note in repo.notes.items() if is_about(project, n, note)}) - left_out.keys())
     steps = {
-        name: _copy_step(name, machine, repo, last, left_out, project)
+        name: _copy_step(name, machine, repo, last, left_out, project, unsent)
         if copy_of(name)
         else _step(name, machine, repo, last, left_out)
         for name in names
@@ -247,7 +406,7 @@ def apply(
 
     Returns the new manifest entries, the writes made, and the notes it left for the next sync because they changed
     after they were read."""
-    entries = {name: entry for name, entry in last.items() if name in plan.left_out}
+    entries = _left_out_entries(plan, last)
     done: list[Write] = []
     busy: set[str] = set()
     # Deletions first: where upper and lower case are the same, deleting Build.md after writing build.md would delete
@@ -263,6 +422,30 @@ def apply(
         elif name in last:
             entries[name] = last[name]
     return entries, tuple(done), busy
+
+
+def _entries_once_done(plan: Plan, last: Entries) -> Entries:
+    """The manifest entries once all of a plan is done."""
+    entries = _left_out_entries(plan, last)
+    for step in plan.steps.values():
+        entries |= step.entries
+    return entries
+
+
+def _left_out_entries(plan: Plan, last: Entries) -> dict[str, Entry]:
+    return {name: entry for name, entry in last.items() if name in plan.left_out}
+
+
+def _once_done(plan: Plan, side: Side, snapshot: Snapshot) -> Snapshot:
+    """What a folder holds once all of a plan is done."""
+    notes = dict(snapshot.notes)
+    for step in plan.steps.values():
+        for write in step.writes:
+            if write.side is side and write.after is not None:
+                notes[write.name] = write.after
+            elif write.side is side:
+                notes.pop(write.name, None)
+    return Snapshot(notes, snapshot.left_out)
 
 
 def waiting_conflicts(entries: Entries) -> set[str]:
@@ -317,7 +500,13 @@ def _with_its_machines(note: bytes | None, stored: bytes | None, entry: Entry | 
 
 
 def _copy_step(
-    name: str, machine: Snapshot, repo: Snapshot, last: Entries, left_out: Mapping[str, str], project: str | None
+    name: str,
+    machine: Snapshot,
+    repo: Snapshot,
+    last: Entries,
+    left_out: Mapping[str, str],
+    project: str | None,
+    unsent: Set[str],
 ) -> Step:
     """_step() for a copy of another project's note."""
     mine, stored, entry = machine.notes.get(name), repo.notes.get(name), last.get(name)
@@ -328,6 +517,11 @@ def _copy_step(
     if mine is None and entry and entry.kept:
         last = {}  # flagged already, and the note has changed since: that settles it
     step = _step(name, machine, repo, last, left_out)
+    if mine is not None and name in unsent and not is_about(project, name, mine):
+        # It has to leave, but until the push goes through, this is the only place that has it for sure. The next sync
+        # finds it unchanged and takes it away.
+        whole = _with_its_machines(mine, stored, entry) or mine
+        return Step(tuple(write for write in step.writes if write.side is Side.REPO), {name: _entry(whole)})
 
     # What the note says once that's done decides whether a copy stays here
     entries = dict(step.entries)
