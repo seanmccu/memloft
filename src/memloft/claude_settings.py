@@ -82,11 +82,11 @@ def sync_settings(
 def plan(machine: bytes | None, repo: bytes | None, last: Mapping[str, Any], never_sync: Collection[str] = ()) -> Plan:
     """What a sync has to do, given both files now and the values both had after the last sync."""
     try:
-        mine = _parse(machine)
+        mine = parse(machine)
     except ValueError:
         return Plan(machine, repo, last, left_out="it isn't valid JSON with an object in it")
     try:
-        theirs = _parse(repo)
+        theirs = parse(repo)
     except ValueError:
         return Plan(machine, repo, last, left_out="the memory repo's copy isn't valid JSON with an object in it")
     if machine is None or repo is None:
@@ -156,10 +156,11 @@ def _shared(value: Any, local: Collection[Key], never: Collection[str], key: Key
 
 
 def _is_own_hook(key: Key, group: Any) -> bool:
-    return len(key) == 2 and key[0] == "hooks" and bool(_own_handlers(group))
+    return len(key) == 2 and key[0] == "hooks" and bool(own_handlers(group))
 
 
-def _own_handlers(group: Any) -> list[Any]:
+def own_handlers(group: Any) -> list[Any]:
+    """The hooks in a group that run memloft hooks run."""
     handlers = group.get("hooks") if isinstance(group, dict) else None
     if not isinstance(handlers, list):
         return []
@@ -178,7 +179,7 @@ def _separate_own_hooks(doc: Mapping[str, Any]) -> dict[str, Any]:
             continue
         separated[event] = []
         for group in groups:
-            own = _own_handlers(group)
+            own = own_handlers(group)
             others = [handler for handler in group["hooks"] if handler not in own] if own else []
             separated[event] += [{**group, "hooks": some} for some in (others, own) if some] if own else [group]
     return {**doc, "hooks": separated}
@@ -271,7 +272,7 @@ def _updated(old: bytes | None, doc: dict[str, Any], shared: Any, merged: Any) -
     """The file with what is shared in it replaced by the merged values. The same bytes if that changes nothing."""
     if _same(shared, merged):
         return old
-    return _format(_object(_put_back(_separate_own_hooks(doc), shared, merged)), old or b"")
+    return layout(_object(_put_back(_separate_own_hooks(doc), shared, merged)), old or b"")
 
 
 def _put_back(original: Any, shared: Any, merged: Any) -> Any:
@@ -302,7 +303,8 @@ def _read(path: Path) -> bytes | None:
         return None
 
 
-def _parse(data: bytes | None) -> dict[str, Any]:
+def parse(data: bytes | None) -> dict[str, Any]:
+    """The file's contents. Raises ValueError if it isn't JSON with an object in it."""
     if data is None:
         return {}
 
@@ -316,7 +318,7 @@ def _parse(data: bytes | None) -> dict[str, Any]:
     return doc
 
 
-def _format(doc: dict[str, Any], old: bytes) -> bytes:
+def layout(doc: dict[str, Any], old: bytes) -> bytes:
     """The file's text, laid out like the old one."""
     indent = re.search(rb'^([ \t]+)"', old, re.MULTILINE)
     text = json.dumps(doc, indent=indent[1].decode() if indent else 2, ensure_ascii=False) + "\n"

@@ -47,6 +47,21 @@ class Home:
         return any_length(self.user / ".claude")
 
     @property
+    def hook_state(self) -> Path:
+        """What the hooks remember from one event to the next."""
+        return self.root / "hooks.json"
+
+    @property
+    def hook_lock(self) -> Path:
+        """Held for the moment it takes to change hook_state."""
+        return self.root / "hooks.lock"
+
+    @property
+    def claude_settings(self) -> Path:
+        """Claude Code's own settings file, where its hooks are. The commands print it, so it is the normal path."""
+        return self.user / ".claude" / "settings.json"
+
+    @property
     def claude_projects(self) -> Path:
         """Where Claude Code keeps a folder for each path a session started in."""
         return self.claude / "projects"
