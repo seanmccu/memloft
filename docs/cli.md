@@ -99,7 +99,8 @@ Sets up the first machine. The repo has to exist already and be private; it can 
 1. clones it into `~/.memloft`;
 2. adds memloft's layout, this machine's memories and the user's `~/.claude/CLAUDE.md` to the repo, and pushes;
 3. writes `repo.url` to `~/.memloft/config.toml`, or to the file `--config` names, which can be a new one;
-4. installs the hooks, as [`hooks install`](#hooks-install) does, unless given `--no-hooks`.
+4. runs a first [`sync`](#sync), which records what later syncs compare with;
+5. installs the hooks, as [`hooks install`](#hooks-install) does, unless given `--no-hooks`.
 
 This uploads memories. To see first which projects memloft finds on this machine, run `memloft status`, which works
 before `init`.
@@ -108,12 +109,13 @@ before `init`.
 URL with a password or token in it, since the URL is saved in the settings and shown by `memloft config`. That includes
 an HTTPS URL with only a user name, which can be a token.
 
-When two checkouts of one project hold different versions of a note, the note is a conflict: it stays on this machine,
-out of the repo, until it is settled. A file memloft [doesn't sync](design.md#how-a-sync-compares), such as a link, stays
-on this machine too, with a warning.
+When two checkouts of one project hold different versions of a note, the note is a conflict, and the first sync keeps
+both versions. A file memloft [doesn't sync](design.md#how-a-sync-compares), such as a link, stays on this machine, with
+a warning.
 
 It stops, changing nothing, if this machine is already set up, if the settings name another memory repo, or if the repo
-already holds memloft's layout (use `join`). If `init` fails partway, such as when the network drops, running it again finishes the job.
+already holds memloft's layout (use `join`). If `init` fails partway, such as when the network drops, running it
+again finishes the job. If only the first sync fails, the machine is set up, and `memloft sync` finishes it.
 
 ### join
 
@@ -122,9 +124,9 @@ memloft join <repo-url> [--no-hooks]
 ```
 
 Adds another machine. It takes the same steps as `init`, but the repo has to hold memloft's layout already (if not, use
-`init`), and the second step is a [`sync`](#sync): the repo's memories come to this machine and this machine's go to
-the repo. A note that exists on both sides with different text is a conflict, since there is no earlier sync to say
-which is newer.
+`init`), so it skips the second step. The first [`sync`](#sync) brings the repo's memories to this machine and sends this
+machine's to the repo. A note that exists on both sides with different text is a conflict, since there is no earlier
+sync to say which is newer.
 
 ### sync
 
@@ -158,8 +160,12 @@ in a checkout is added to its `.git/info/exclude`, so that git doesn't offer to 
 isn't a conflict: each machine keeps its own value, and `status` lists the key. To take the memory repo's value instead,
 delete the key and sync. Values held back as secrets aren't merged: `status` lists their keys too.
 
+It prints each file it moved and in which direction, and names every conflict that waits. Each project's `MEMORY.md` is
+[rebuilt from its notes](design.md#memorymd-is-rebuilt-never-merged).
+
 If the memory repo can't be reached, it exits with 1 and the changes wait for the next sync. If another memloft is
-syncing on this machine, it waits for that one to finish first.
+syncing on this machine, it waits for that one to finish first. If another machine pushes at the same moment, it merges
+with that too and tries again.
 
 ### status
 
@@ -203,8 +209,8 @@ It works before `init` or `join` too. It then lists the projects it finds, and `
 | `machine` | this machine's name, from `machine.name` |
 | `projects` | each project on this machine: its `key` (the git remote's host, owner and name, in lowercase) and its `folders` under `~/.claude/projects`, including one that doesn't exist yet, for a checkout found through `checkouts.folders` |
 | `skipped` | each folder there that isn't synced, and the `reason`: `checkout-gone` (its checkout was deleted or moved), `checkout-unknown` (nothing in it says which checkout it belongs to, and the search of `checkouts.folders` didn't find it), `no-remote` (the checkout has no git remote, or only one that means nothing on another machine, such as a local path; it syncs once it has one), `subfolder` (it is inside a checkout, and uses that checkout's memory) or `worktree` (it uses the main checkout's memory) |
-| `waiting` | each file the next sync would move: the `change` (`added`, `changed` or `deleted`) and which side it comes `from` (`machine` or `repo`) |
-| `conflicts` | each file with two versions waiting for consolidation, or kept though one side deleted it |
+| `waiting` | each file the next sync would move: the `change` (`added`, `changed` or `deleted`) and which side it comes `from` (`machine` or `repo`). A file both sides changed is listed once for each |
+| `conflicts` | each file with two versions waiting for consolidation, or kept though one side deleted it, as of the last sync |
 | `own_values` | each settings `key` where this machine keeps its own value because both sides changed it; never the value, which could be private |
 | `held_back` | each settings `key` whose value stays on this machine because it is or could be a secret: `env` for the whole `env` block, the list's key for an item in a list, such as `permissions.allow`, or the whole setting a secret is in, such as `statusLine`; never the value |
 
@@ -219,8 +225,9 @@ memloft diff
 ```
 
 Fetches from the memory repo and shows, line by line, what a sync run now would change on this machine and in the repo,
-and which conflicts it would leave. It changes no memories on either side. Like `status`, it names settings keys but
-doesn't print their values.
+and which conflicts it would leave. That includes each `MEMORY.md` a sync would rebuild. It changes no memories on
+either side. If another memloft is syncing on this machine, it waits for that one to finish first. Like `status`, it
+names settings keys but doesn't print their values.
 
 ### consolidate
 

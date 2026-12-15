@@ -5,38 +5,34 @@ import io
 import json
 import os
 import sys
+from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 
-from memloft import __version__, claude_code, consolidate, github, setup, transcripts
+from memloft import __version__, claude_code, consolidate, github, machine_sync, report, setup, transcripts
 from memloft.checkouts import find_checkouts
+from memloft.consolidate import ConsolidateError
 from memloft.git import GitError, look, remote_url
 from memloft.home import Home
+from memloft.machine_sync import File, NotReady, Scope
 from memloft.manifest import ManifestError
 from memloft.notes import Notes, gather, with_claude_md
-from memloft.projects import Checkout, Projects, Reason, add_checkouts, find_projects
+from memloft.projects import Checkout, Projects, add_checkouts, find_projects
 from memloft.proposals import ANSWER, Ask, AskError, Task
 from memloft.remote import why_not_private
 from memloft.settings import Setting, Settings, SettingsError, Source, env_name, load
+from memloft.working_copy import WorkingCopy
 
 DESCRIPTION = (
     "Back up the memories Claude Code keeps, sync them across your machines through a private git repo of your own, "
-    "and consolidate what each machine learned. So far it only sets up your memory repo, finds "
-    "your projects and consolidates what is in the repo: syncing comes in a later release."
+    "and consolidate what each machine learned. It doesn't run by itself yet: run memloft "
+    "sync when you want to sync."
 )
-
-REASONS = {
-    Reason.CHECKOUT_GONE: "its checkout was deleted or moved",
-    Reason.CHECKOUT_UNKNOWN: "nothing in it says which checkout it belongs to",
-    Reason.NO_REMOTE: "its checkout has no git remote that another machine could match",
-    Reason.SUBFOLDER: "it is inside a checkout, and uses that checkout's memory",
-    Reason.WORKTREE: "it is a worktree, and uses the main checkout's memory",
-}
 
 
 def parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="memloft", description=DESCRIPTION)
-    _add_common_options(p, default=None)
+    _add_common_options(p)
     commands = p.add_subparsers(title="commands", dest="command", metavar="<command>")
 
     for name, about in (
@@ -45,14 +41,17 @@ def parser() -> argparse.ArgumentParser:
     ):
         p_setup = _add_command(commands, name, about)
         p_setup.add_argument("url", metavar="<repo-url>", help="an HTTPS or SSH URL of a private git repo of yours")
-    _add_command(commands, "status", "show each project Claude Code has a folder for on this machine. Changes nothing")
+    _add_command(commands, "sync", "pull, merge and push everything now")
+    status = _add_command(commands, "status", "show what is synced, waiting or in conflict. Changes nothing")
+    _add_command(commands, "diff", "show what a sync would change, line by line. Changes no memories")
     _add_command(
         commands,
         "consolidate",
         "have Claude Code settle conflicts and duplicate notes, and open a pull request in the memory repo",
     )
     config = _add_command(commands, "config", "show the settings and where each came from. Changes nothing")
-    config.add_argument("--json", action="store_true", help="print one JSON object, for scripts")
+    for p_json in (status, config):
+        p_json.add_argument("--json", action="store_true", help="print one JSON object, for scripts")
     return p
 
 
@@ -60,20 +59,26 @@ def _add_command(
     commands: "argparse._SubParsersAction[argparse.ArgumentParser]", name: str, about: str
 ) -> argparse.ArgumentParser:
     p = commands.add_parser(name, help=about, description=f"{about[0].upper()}{about[1:]}.")
-    # SUPPRESS: without the option here, keep what was given before the command
-    _add_common_options(p, default=argparse.SUPPRESS)
+    _add_common_options(p, suppress=True)
     return p
 
 
-def _add_common_options(p: argparse.ArgumentParser, default: str | None) -> None:
-    """The options that work both before and after the command."""
+def _add_common_options(p: argparse.ArgumentParser, *, suppress: bool = False) -> None:
+    """The options that work both before and after the command. suppress is for the ones after it: without the option
+    there, what was given before the command stays."""
     p.add_argument("--version", action="version", version=f"memloft {__version__}")
     p.add_argument(
         "--config",
         metavar="FILE",
         type=Path,
-        default=default,
+        default=argparse.SUPPRESS if suppress else None,
         help="read this settings file instead of ~/.memloft/config.toml",
+    )
+    p.add_argument(
+        "--quiet",
+        action="store_true",
+        default=argparse.SUPPRESS if suppress else False,
+        help="print only problems: errors, warnings and conflicts",
     )
 
 
@@ -97,31 +102,42 @@ def main(argv: list[str] | None = None) -> int:
     for warning in settings.warnings:
         print(f"memloft: warning: {warning}", file=sys.stderr)
     try:
-        if args.command == "init":
-            return init(home, settings, args.url, args.config or home.config)
-        if args.command == "join":
-            return join(home, settings, args.url, args.config or home.config)
-        if args.command == "consolidate":
-            return consolidate_memories(home, settings)
-        if args.command == "status":
-            print(status_text(projects_here(home, settings)))
-            return 0
+        return run(args, home, settings)
     except SettingsError as e:
         for problem in e.problems:
             print(f"memloft: error: {problem}", file=sys.stderr)
         return 1
-    except (AskError, consolidate.ConsolidateError, GitError, ManifestError, OSError, setup.SetupError) as e:
+    except (AskError, ConsolidateError, GitError, ManifestError, NotReady, OSError, setup.SetupError) as e:
         print(f"memloft: error: {e}", file=sys.stderr)
         return 1
-    print(config_json(settings) if args.json else config_text(settings, home))
+
+
+def run(args: argparse.Namespace, home: Home, settings: Settings) -> int:
+    if args.command == "init":
+        return init(home, settings, args.url, args.config or home.config, quiet=args.quiet)
+    if args.command == "join":
+        return join(home, settings, args.url, args.config or home.config, quiet=args.quiet)
+    if args.command == "sync":
+        return sync(home, settings, quiet=args.quiet)
+    if args.command == "status":
+        return status(home, settings, quiet=args.quiet, as_json=args.json)
+    if args.command == "diff":
+        return diff(home, settings, quiet=args.quiet)
+    if args.command == "consolidate":
+        return consolidate_memories(home, settings, quiet=args.quiet)
+    if args.json:
+        print(config_json(settings))
+    elif not args.quiet:
+        print(config_text(settings, home))
     return 0
 
 
-def init(home: Home, settings: Settings, url: str, config: Path) -> int:
+def init(home: Home, settings: Settings, url: str, config: Path, *, quiet: bool) -> int:
     check_settings(settings, url)
+    projects = projects_here(home, settings)
 
     def collect() -> Notes:
-        notes = gather(home.claude_projects, projects_here(home, settings).found)
+        notes = gather(home.claude_projects, projects.found)
         return with_claude_md(notes, home.claude) if settings.sync_claude_md else notes
 
     notes = setup.init(
@@ -132,33 +148,96 @@ def init(home: Home, settings: Settings, url: str, config: Path) -> int:
         why_not_private=why_not_private,
         gather=collect,
     )
-    print(init_text(notes, url))
-    for note in notes.conflicts:
-        print(f"memloft: conflict: {note} differs between two checkouts of the project", file=sys.stderr)
-    for note, reason in notes.left_out.items():
-        print(f"memloft: warning: {note} stays on this machine: {reason}", file=sys.stderr)
-    return 3 if notes.conflicts else 0
+    if not quiet:
+        claude_md = " and your CLAUDE.md" if notes.has_claude_md else ""
+        print(f"Set up the memory repo {url} with {notes.count} notes from {notes.projects} projects{claude_md}.")
+    return first_sync(home, settings, projects, quiet=quiet)
 
 
-def join(home: Home, settings: Settings, url: str, config: Path) -> int:
+def join(home: Home, settings: Settings, url: str, config: Path, *, quiet: bool) -> int:
     check_settings(settings, url)
+    projects = projects_here(home, settings)
     setup.join(home, url, config, why_not_private=why_not_private)
-    print(f"This machine now uses the memory repo {url}. Nothing else changed yet: this version can't sync notes.")
-    return 0
+    if not quiet:
+        print(f"This machine now uses the memory repo {url}.")
+    return first_sync(home, settings, projects, quiet=quiet)
 
 
-def consolidate_memories(home: Home, settings: Settings) -> int:
+def first_sync(home: Home, settings: Settings, projects: Projects, *, quiet: bool) -> int:
+    """The last step of init and join. It also records what both sides hold, which later syncs compare with."""
+    try:
+        return sync_projects(home, settings, WorkingCopy(home.repo), projects, quiet=quiet, say_nothing_to_do=False)
+    except (GitError, ManifestError, OSError) as e:
+        raise NotReady(f"this machine is set up, but its first sync failed: {e}. Run memloft sync to finish") from e
+
+
+def sync(home: Home, settings: Settings, *, quiet: bool) -> int:
+    copy = machine_sync.open_repo(home, settings.repo_url)
+    return sync_projects(home, settings, copy, projects_here(home, settings), quiet=quiet)
+
+
+def sync_projects(
+    home: Home,
+    settings: Settings,
+    copy: WorkingCopy,
+    projects: Projects,
+    *,
+    quiet: bool,
+    say_nothing_to_do: bool = True,
+) -> int:
+    done = machine_sync.sync(
+        home,
+        copy,
+        scope_of(settings, projects),
+        machine=settings.machine_name,
+        why_not_private=why_not_private,
+        waiting=lambda: _say_waiting(quiet),
+    )
+    if not quiet and (done.changes or say_nothing_to_do):
+        print(report.sync_text(done, copy.url()))
+    for file in done.busy:
+        print(f"memloft: warning: {file} changed during the sync: the next one takes it", file=sys.stderr)
+    _warn_left_out(done.left_out)
+    return _say_conflicts(done.conflicts)
+
+
+def status(home: Home, settings: Settings, *, quiet: bool, as_json: bool) -> int:
+    # It works before init and join too
+    copy = machine_sync.open_repo(home, settings.repo_url) if home.repo.exists() else None
+    projects = projects_here(home, settings)
+    state = machine_sync.state(home, copy, scope_of(settings, projects)) if copy else None
+    if as_json:
+        print(report.status_json(projects, settings.machine_name, state))
+    elif not quiet:
+        print(report.status_text(projects, settings.machine_name, state))
+    elif state:
+        _say_conflicts(state.conflicts)
+    return 3 if state and state.conflicts else 0
+
+
+def diff(home: Home, settings: Settings, *, quiet: bool) -> int:
+    copy = machine_sync.open_repo(home, settings.repo_url)
+    projects = projects_here(home, settings)
+    outlook = machine_sync.look_ahead(home, copy, scope_of(settings, projects), waiting=lambda: _say_waiting(quiet))
+    if not quiet:
+        print(report.diff_text(outlook, projects))
+    _warn_left_out(outlook.left_out)
+    return _say_conflicts(outlook.conflicts)
+
+
+def consolidate_memories(home: Home, settings: Settings, *, quiet: bool) -> int:
     def ask() -> Ask:
         command = claude_code.find()
         return lambda prompt: claude_code.ask(command, prompt, ANSWER)
 
     def say_starting(tasks: list[Task]) -> None:
-        names = ", ".join(consolidate.name_of(task.project) for task in tasks)
-        print(f"Asking Claude Code about {names}. This can take several minutes.", flush=True)
+        if not quiet:
+            names = ", ".join(consolidate.name_of(task.project) for task in tasks)
+            print(f"Asking Claude Code about {names}. This can take several minutes.", flush=True)
 
     done = consolidate.run(
         home,
-        settings.repo_url,
+        machine_sync.open_repo(home, settings.repo_url).url(),
         machine=settings.machine_name,
         claude_md=settings.sync_claude_md,
         why_not_private=why_not_private,
@@ -169,13 +248,36 @@ def consolidate_memories(home: Home, settings: Settings) -> int:
     )
     for failure in consolidate.failures(done.proposals.failed):
         print(f"memloft: warning: {failure}", file=sys.stderr)
+    if quiet:
+        return 0
     if done.link:
-        print(f"Opened {done.link}\nReview it and merge it: until then, nothing changes on any machine.")
+        print(f"Opened {done.link}\nReview it and merge it, then run memloft sync. Until then, no machine changes.")
     elif done.tasks:
         print("Claude Code had no changes to propose.")
     else:
         print("Nothing to consolidate: the memory repo has no conflicts, and no notes that look like duplicates.")
     return 0
+
+
+def scope_of(settings: Settings, projects: Projects) -> Scope:
+    return Scope(projects.found, claude_md=settings.sync_claude_md)
+
+
+def _say_waiting(quiet: bool) -> None:
+    if not quiet:
+        print("memloft: waiting for another memloft on this machine to finish", file=sys.stderr)
+
+
+def _warn_left_out(left_out: Mapping[File, str]) -> None:
+    for file, reason in left_out.items():
+        print(f"memloft: warning: {file} isn't synced: {reason}", file=sys.stderr)
+
+
+def _say_conflicts(conflicts: Sequence[File]) -> int:
+    """Name every conflict. Returns the exit code."""
+    for file in conflicts:
+        print(f"memloft: conflict: {file} waits for consolidation", file=sys.stderr)
+    return 3 if conflicts else 0
 
 
 def check_settings(settings: Settings, url: str) -> None:
@@ -184,14 +286,6 @@ def check_settings(settings: Settings, url: str) -> None:
         raise setup.SetupError(
             f"the settings name another memory repo, {settings.repo_url}: memloft config shows where that is set"
         )
-
-
-def init_text(notes: Notes, url: str) -> str:
-    claude_md = " and your CLAUDE.md" if notes.has_claude_md else ""
-    lines = [f"Set up the memory repo {url} with {notes.count} notes from {notes.projects} projects{claude_md}."]
-    if notes.conflicts:
-        lines.append(f"{len(notes.conflicts)} more are conflicts. They stay on this machine only, as they are.")
-    return "\n".join(lines)
 
 
 def projects_here(home: Home, settings: Settings) -> Projects:
@@ -204,21 +298,6 @@ def projects_here(home: Home, settings: Settings) -> Projects:
     paths = (path for folder in settings.checkout_folders for path in find_checkouts(folder))
     checkouts = [Checkout(str(path), remote_url(path)) for path in paths]
     return add_checkouts(projects, checkouts, ignore_case=ignore_case)
-
-
-def status_text(projects: Projects) -> str:
-    found = [(key, folder) for key, folders in projects.found.items() for folder in folders]
-    skipped = [(folder, REASONS[reason]) for folder, reason in projects.skipped.items()]
-    return "\n\n".join(
-        [_table("Projects on this machine", found)] + ([_table("Not synced", skipped)] if skipped else [])
-    )
-
-
-def _table(title: str, rows: list[tuple[str, str]]) -> str:
-    if not rows:
-        return f"{title}: none"
-    width = max(len(first) for first, _ in rows)
-    return "\n".join([f"{title}:", *(f"  {first:<{width}}  {second}" for first, second in rows)])
 
 
 def config_json(settings: Settings) -> str:

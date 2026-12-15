@@ -191,17 +191,6 @@ def test_a_push_that_fails_leaves_no_copy(remote: Path, home: Home, monkeypatch:
         consolidate(home)
 
 
-def test_the_machine_has_to_be_set_up_with_this_repo(remote: Path, tmp_path: Path) -> None:
-    with pytest.raises(ConsolidateError, match="memloft init"):
-        consolidate(Home(tmp_path))
-    home = set_up(tmp_path, FILES)
-    subprocess.run(
-        ["git", "config", "-f", str(home.repo / ".git" / "config"), "remote.origin.url", "other"], check=True
-    )
-    with pytest.raises(ConsolidateError, match="another memory repo"):
-        consolidate(home)
-
-
 def test_the_text_says_what_was_not_done_and_fits_in_a_pull_request() -> None:
     changes = tuple(Change(f"{MEMORY}/{n}.md", None, b"x", "why " * 50) for n in range(1000))
     short = text(Proposals({"": changes[:1]}, {"github.com/you/app": "too long"}))

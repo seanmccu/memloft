@@ -45,7 +45,7 @@ class Done:
 
 def run(
     home: Home,
-    repo_url: str | None,
+    url: str,
     *,
     machine: str,
     claude_md: bool,
@@ -57,9 +57,8 @@ def run(
 ) -> Done:
     """Consolidate what is in the memory repo now.
 
-    repo_url is the one in the settings; claude_md says whether the user's CLAUDE.md is synced; ask gives what asks
-    Claude Code, once there is something to ask; starting is told what it is about to be asked."""
-    url = _url(home, repo_url)
+    url is the one this machine is set up with; claude_md says whether the user's CLAUDE.md is synced; ask gives what
+    asks Claude Code, once there is something to ask; starting is told what it is about to be asked."""
     real = real_url(url)
     problem = why_not_private(real)
     if problem:
@@ -72,7 +71,7 @@ def run(
             raise ConsolidateError("the memory repo isn't set up yet: run memloft init")
         base = copy.branch()
         _refuse_a_second(copy, real, pull_requests)
-        files = read_files(copy.path, claude_md=claude_md)
+        files = read_files(copy.files, claude_md=claude_md)
         tasks = find_tasks(files, kept_notes(home.manifest, url))
         if not tasks:
             return Done(None, 0, Proposals())
@@ -99,16 +98,6 @@ def run(
         return Done(link, len(tasks), proposals)
     finally:
         copy.delete()
-
-
-def _url(home: Home, repo_url: str | None) -> str:
-    """The URL of the memory repo this machine is set up with."""
-    if not home.repo.exists():
-        raise ConsolidateError("this machine isn't set up yet: run memloft init or memloft join")
-    url = WorkingCopy(home.repo).url()
-    if repo_url not in (None, url):
-        raise ConsolidateError(f"the settings name another memory repo, {repo_url}, than this machine uses, {url}")
-    return url
 
 
 def _refuse_a_second(copy: WorkingCopy, url: str, pull_requests: PullRequests) -> None:
