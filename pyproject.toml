@@ -1,0 +1,37 @@
+[project]
+name = "app"
+version = "0.1.0"
+description = "Describe the project here"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = []
+
+[project.scripts]
+app = "app.cli:main"
+
+[dependency-groups]
+dev = ["pytest>=9", "ruff>=0.17", "mypy>=2"]
+
+[build-system]
+requires = ["uv_build==0.13.10"]
+build-backend = "uv_build"
+
+[tool.uv]
+# Only versions at least 14 days old. uv.lock pins the exact ones; uv lock --upgrade moves them.
+exclude-newer = "14 days"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+src = ["src"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP"]
+
+[tool.mypy]
+strict = true
+files = ["src", "tests"]

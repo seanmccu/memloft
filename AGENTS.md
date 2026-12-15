@@ -1,0 +1,44 @@
+# Working on this repo
+
+Rules for any coding agent changing this repo. `README.md` says what the project is and how it's laid out.
+
+## Build, test and lint
+
+```
+uv sync --locked
+uv run --locked ruff check
+uv run --locked ruff format --check
+uv run --locked mypy
+uv run --locked pytest
+```
+
+A change isn't done until all of these pass. CI runs them on every pull request; run them before you push.
+
+## Code
+
+- Python 3.12 or newer, fully typed: mypy runs in strict mode on `src/` and `tests/`.
+- Every change in behavior comes with a test that fails without it.
+- Keep functions small and side effects at the edges: the command line in `cli.py`, logic elsewhere, so tests
+  need no terminal, network or files.
+- Standard library first. A new dependency goes through `uv add` (or `uv add --dev`), which pins it in `uv.lock`;
+  say why it's needed in the pull request.
+
+## Keep it reproducible
+
+- Pin everything: dependencies through `uv.lock` (`exclude-newer` keeps them at least 14 days old), GitHub Actions
+  by commit. `.python-version` names the Python version without the patch: patch releases are only fixes, and
+  the checks depend on the tools in `uv.lock`, not on them.
+- Don't edit `.github/workflows/`: the agents' GitHub Apps can't push workflow changes. If CI needs a change,
+  say what and why in the pull request and the owner makes it.
+
+## Never
+
+- Commit secrets, keys, tokens or private data. CI runs a secret scan over the whole history, and a secret stays in
+  the history even after a later commit removes it. Keep local secrets in `.env` (git-ignored).
+- Push to `main` or merge your own pull request.
+
+## Commits and pull requests
+
+- One logical change per commit. The subject says what changed; the body says why and how it was checked.
+- Update `README.md` in the same change when commands, layout or behavior it describes change.
+- Write docs and messages in plain, direct language.

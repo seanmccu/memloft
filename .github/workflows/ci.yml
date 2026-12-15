@@ -1,0 +1,71 @@
+# CI: runs on every pull request, whatever branch it goes into (the agents' task PRs go into agent/issue-*
+# branches), and on every push to main. Actions are pinned by commit, tools by exact version.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # gitleaks: to update, change both lines (the checksum is in the release's gitleaks_<version>_checksums.txt)
+  GITLEAKS_VERSION: 8.30.1
+  GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+
+jobs:
+  # Where each job runs: on the owner's machines (runshed, a fresh sandbox per job) while their heartbeat is fresh,
+  # else on GitHub's ubuntu-24.04. github.com/seanmccu/runshed, pinned at the v0.3.1 release.
+  pick:
+    uses: seanmccu/runshed/.github/workflows/pick.yml@9da3783d77b4f7ddfd979ed972186bf7c029d666 # v0.3.1
+    # Only for the comment on a PR whose jobs ran on GitHub's runners instead
+    permissions:
+      pull-requests: write
+    with:
+      vars: ${{ toJSON(vars) }}
+      linux-hosted: ubuntu-24.04
+
+  python:
+    name: Lint, types and tests
+    needs: pick
+    runs-on: ${{ fromJSON(needs.pick.outputs.linux) }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: 0.13.10
+          enable-cache: false
+      # uv installs the Python in .python-version and the tools in uv.lock; --locked fails if uv.lock is out of date
+      - run: uv sync --locked
+      - run: uv run --locked ruff check
+      - run: uv run --locked ruff format --check
+      - run: uv run --locked mypy
+      - run: uv run --locked pytest
+
+  secrets:
+    name: Secret scan
+    needs: pick
+    runs-on: ${{ fromJSON(needs.pick.outputs.linux) }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: gitleaks (whole history)
+        run: |
+          tarball="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          curl -fsSL -o "$RUNNER_TEMP/$tarball" "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/${tarball}"
+          echo "${GITLEAKS_SHA256}  $RUNNER_TEMP/${tarball}" | sha256sum --check
+          tar -xzf "$RUNNER_TEMP/$tarball" -C "$RUNNER_TEMP" gitleaks
+          "$RUNNER_TEMP/gitleaks" git --redact --no-banner --verbose .

@@ -1,0 +1,15 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "description": "Dependency update PRs: daily, only versions at least 14 days old, GitHub Actions pinned by commit.",
+  "extends": ["config:recommended", "schedule:daily", "helpers:pinGitHubActionDigests"],
+  "timezone": "America/Chicago",
+  "minimumReleaseAge": "14 days",
+  "labels": ["dependencies"],
+  "osvVulnerabilityAlerts": true,
+  "vulnerabilityAlerts": {
+    "labels": ["dependencies", "security"]
+  },
+  "lockFileMaintenance": {
+    "enabled": true
+  }
+}
