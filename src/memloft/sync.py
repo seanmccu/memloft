@@ -85,7 +85,7 @@ class Preview:
     """What a sync would do, without doing it."""
 
     repo: Edits
-    machine: Mapping[str, Edits]  # for each of a project's folders in ~/.claude/projects, or one under ""
+    machine: Mapping[str, Edits]  # for each folder on this machine: "" is ~/.claude itself
     conflicts: tuple[str, ...]  # those it would leave, from earlier syncs too
     left_out: Mapping[str, str]
 
@@ -109,7 +109,7 @@ def sync_project(
     writes: list[Write] = []
     left_out: dict[str, str] = {}
     busy: set[str] = set()
-    for folder in _passes(folders):
+    for folder in passes(folders):
         pair = _pair(project, folder)
         places = {Side.MACHINE: claude_projects / folder / "memory", Side.REPO: repo / pair.repo}
         machine, stored = (read(places[side], pair.machine) for side in (Side.MACHINE, Side.REPO))
@@ -129,21 +129,28 @@ def preview_project(
     claude_projects: Path, stored: Snapshot, project: str, folders: Sequence[str], manifest: Manifest
 ) -> Preview:
     """What sync_project would do. stored is what the memory repo holds for the project."""
-    before = {folder: read(claude_projects / folder / "memory", memory_place(folder)) for folder in folders}
-    machine, repo = dict(before), stored
+    machine = {folder: read(claude_projects / folder / "memory", memory_place(folder)) for folder in folders}
+    return _preview(machine, {folder: _pair(project, folder) for folder in folders}, stored, manifest)
+
+
+def _preview(
+    folders: Mapping[str, Snapshot], pairs: Mapping[str, Pair], stored: Snapshot, manifest: Manifest
+) -> Preview:
+    """What a sync would do to folders on this machine that share one in the memory repo."""
+    machine, repo = dict(folders), stored
     left_out: dict[str, str] = {}
-    for folder in _passes(folders):
-        pair = _pair(project, folder)
-        last = manifest.entries(pair)
+    for folder in passes(list(folders)):
+        last = manifest.entries(pairs[folder])
         todo = plan(machine[folder], repo, last)
         machine[folder] = _once_done(todo, Side.MACHINE, machine[folder])
         repo = _once_done(todo, Side.REPO, repo)
-        manifest = manifest.updated(pair, _entries_once_done(todo, last))
+        manifest = manifest.updated(pairs[folder], _entries_once_done(todo, last))
         left_out |= todo.left_out
+    conflicts = {name for pair in pairs.values() for name in waiting_conflicts(manifest.entries(pair))}
     return Preview(
         Edits(stored.notes, repo.notes),
-        {folder: Edits(before[folder].notes, machine[folder].notes) for folder in machine},
-        tuple(sorted(project_conflicts(project, folders, manifest))),
+        {folder: Edits(folders[folder].notes, machine[folder].notes) for folder in machine},
+        tuple(sorted(conflicts)),
         left_out,
     )
 
@@ -158,7 +165,7 @@ def _pair(project: str, folder: str) -> Pair:
     return Pair(memory_place(folder), repo_folder(project))
 
 
-def _passes(folders: Sequence[str]) -> list[str]:
+def passes[T](folders: Sequence[T]) -> list[T]:
     """The order to sync a project's folders in: what a later one adds to the repo has to reach the earlier ones too."""
     return [*folders, *folders[:-1]]
 
@@ -175,14 +182,8 @@ def sync_claude_md(claude: Path, repo: Path, manifest: Manifest) -> tuple[Manife
 
 def preview_claude_md(claude: Path, stored: Snapshot, manifest: Manifest) -> Preview:
     """What sync_claude_md would do. stored is what the memory repo holds of it."""
-    machine, last = _read_files(claude, is_claude_md, _started_over(claude, manifest)), manifest.entries(HOME)
-    todo = plan(machine, stored, last)
-    return Preview(
-        Edits(stored.notes, _once_done(todo, Side.REPO, stored).notes),
-        {"": Edits(machine.notes, _once_done(todo, Side.MACHINE, machine).notes)},
-        tuple(sorted(waiting_conflicts(_entries_once_done(todo, last)))),
-        todo.left_out,
-    )
+    started_over = _started_over(claude, manifest)
+    return preview_files({HOME.machine: claude}, HOME.repo, stored, manifest, is_claude_md, started_over)
 
 
 def sync_files(
@@ -207,6 +208,20 @@ def sync_files(
     entries, done, busy = apply(todo, places, last)
     conflicts = tuple(sorted(waiting_conflicts(entries)))
     return manifest.updated(pair, entries), Result(done, conflicts, todo.left_out, tuple(sorted(busy)))
+
+
+def preview_files(
+    folders: Mapping[str, Path],
+    repo: str,
+    stored: Snapshot,
+    manifest: Manifest,
+    permits: Callable[[str], bool],
+    started_over: bool,
+) -> Preview:
+    """What sync_files would do to each of these folders, which share one in the memory repo. They are named as in the
+    manifest, and so is repo. stored is what that one holds."""
+    machine = {name: _read_files(folder, permits, started_over) for name, folder in folders.items()}
+    return _preview(machine, {name: Pair(name, repo) for name in folders}, stored, manifest)
 
 
 def _read_files(folder: Path, permits: Callable[[str], bool], started_over: bool) -> Snapshot:

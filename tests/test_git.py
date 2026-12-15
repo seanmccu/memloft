@@ -109,6 +109,13 @@ def test_a_file_git_has_is_tracked_whatever_its_case(app: Path) -> None:
     assert tracked(app, [LOCAL, SETTINGS]) == {SETTINGS}
 
 
+def test_tracked_asks_the_checkout_even_inside_a_git_hook(app: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    (app / LOCAL).write_text("the project's")
+    git(app, "add", "--force", LOCAL)
+    monkeypatch.setenv("GIT_INDEX_FILE", str(app.parent / "index"))  # git commit -a sets this for its hooks
+    assert tracked(app, [LOCAL]) == {LOCAL}
+
+
 def test_a_bare_repo_or_a_folder_outside_git_has_no_files_to_track(app: Path) -> None:
     bare = app.parent / "bare.git"
     git(app, "clone", "--bare", str(app), str(bare))

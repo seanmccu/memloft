@@ -153,28 +153,34 @@ def _news(event: Event, home: Home, work: Work, now: float) -> str | None:
 
 
 def describe(arrivals: Iterable[Arrival]) -> str | None:
-    """The line for Claude, with each note once, as it is now."""
+    """The line for Claude, with each note once, as it is now. Settings files aren't for it to read: they can hold
+    secrets, and Claude Code applies them itself."""
     kinds: dict[File, Kind] = {}
     for arrival in arrivals:
+        if not arrival.file.path.endswith(".md"):
+            continue
         was_added = kinds.get(arrival.file) is Kind.ADDED
         kinds[arrival.file] = Kind.ADDED if was_added and arrival.kind is Kind.CHANGED else arrival.kind
     if not kinds:
         return None
     parts = []
     for kind, word in ((Kind.ADDED, "new"), (Kind.CHANGED, "changed"), (Kind.DELETED, "deleted")):
-        names = sorted(
-            file.path.removeprefix("memory/") if file.project else str(file)
-            for file, its_kind in kinds.items()
-            if its_kind is kind
-        )
+        names = sorted(_name(file) for file, its_kind in kinds.items() if its_kind is kind)
         if names:
             more = f" and {len(names) - MOST_NAMES} more" if len(names) > MOST_NAMES else ""
             parts.append(f"{word}: {', '.join(_most(names))}{more}")
     return (
         "memloft synced the user's memories, so the MEMORY.md or CLAUDE.md loaded in this conversation may be out of "
-        f"date. What differs: {'; '.join(parts)}. A name without a folder is a note in this project's memory folder. "
+        f"date. What differs: {'; '.join(parts)}. A name alone is a note in this project's memory folder. "
         "Read the files that matter to the task."
     )
+
+
+def _name(file: File) -> str:
+    if file.project is None:
+        return str(file)
+    note = file.path.removeprefix("memory/")
+    return note if note != file.path else f"{file.path} (in the project's checkout)"
 
 
 def _most[T](items: Iterable[T]) -> list[T]:

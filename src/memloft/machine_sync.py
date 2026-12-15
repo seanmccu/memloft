@@ -1,19 +1,22 @@
 """Sync this whole machine, or work out what a sync would do: memloft sync, status and diff.
 
-sync.py compares one project's notes, or CLAUDE.md. This adds everything around it: the lock, git, every project, and
-the record of the last sync."""
+sync.py compares one project's notes, or CLAUDE.md, claude_settings.py a settings file, and personal.py the user's own
+files in a project's checkouts. This adds everything around them: the lock, git, every project, and the record of the
+last sync."""
 
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from enum import StrEnum
 
-from memloft import index, lock, manifest
+from memloft import claude_settings, index, lock, manifest, personal
 from memloft.allowlist import INDEX
+from memloft.claude_settings import LINK, SETTINGS, stored_text, sync_settings
 from memloft.git import GitError
 from memloft.home import Home
 from memloft.manifest import Manifest
-from memloft.notes import REPO_HOME, is_claude_md, memory_place, repo_folder, sort_out
+from memloft.notes import REPO_HOME, is_claude_md, memory_place, project_folder, repo_folder, sort_out
+from memloft.personal import checkout_conflicts, preview_checkouts, sync_checkouts
 from memloft.sync import (
     HOME,
     Preview,
@@ -30,6 +33,9 @@ from memloft.sync import (
 from memloft.versions import original_name
 from memloft.working_copy import WorkingCopy
 
+# Where a project's notes are, as docs/cli.md writes it
+NOTES = "memory/"
+
 # How often to start again because another machine pushed in the meantime
 ATTEMPTS = 5
 
@@ -40,6 +46,8 @@ class Scope:
 
     projects: Mapping[str, Sequence[str]]  # each project's key, and its folders in ~/.claude/projects
     claude_md: bool = True  # whether ~/.claude/CLAUDE.md is synced
+    checkouts: Mapping[str, Sequence[str]] = field(default_factory=dict)  # the paths of each project's checkouts
+    never_sync: Sequence[str] = ()  # the keys in settings files that stay on this machine
 
 
 class NotReady(Exception):
@@ -71,6 +79,14 @@ class Change:
 
 
 @dataclass(frozen=True)
+class Setting:
+    """One setting in a settings file. Never with its value, which could be private."""
+
+    file: File
+    key: str  # joined with dots
+
+
+@dataclass(frozen=True)
 class Report:
     """What a sync did."""
 
@@ -88,6 +104,8 @@ class State:
     last_sync: str | None
     waiting: tuple[Change, ...]
     conflicts: tuple[File, ...]
+    own_values: tuple[Setting, ...] = ()  # both sides changed it, and this machine keeps its value
+    held_back: tuple[Setting, ...] = ()  # it is or could be a secret, so it stays on this machine
 
 
 @dataclass(frozen=True)
@@ -95,7 +113,8 @@ class Edit:
     """One file a sync would change. None stands for no file."""
 
     file: File
-    folder: str | None  # the one in ~/.claude/projects ("" for ~/.claude itself), or None for the memory repo
+    # The one in ~/.claude/projects, "" for ~/.claude itself, a checkout's path, or None for the memory repo
+    folder: str | None
     before: bytes | None
     after: bytes | None
 
@@ -105,10 +124,31 @@ class Edit:
 
 
 @dataclass(frozen=True)
+class SettingsEdit:
+    """One settings file a sync would change: which keys, and never their values."""
+
+    file: File
+    folder: str | None  # as in Edit
+    edit: claude_settings.Edit
+
+    @property
+    def kind(self) -> Kind:
+        return _settings_kind(self.edit)
+
+
+@dataclass(frozen=True)
+class _Previews:
+    files: list[tuple[str | None, str, Preview]]  # the project, and what goes before the names to make File.path
+    settings: list[tuple[File, claude_settings.Preview]]
+    left_out: dict[File, str]
+
+
+@dataclass(frozen=True)
 class Outlook:
     """What a sync run now would change."""
 
     edits: tuple[Edit, ...]
+    settings: tuple[SettingsEdit, ...]
     conflicts: tuple[File, ...]
     left_out: Mapping[File, str]
 
@@ -167,12 +207,20 @@ def sync(
 def state(home: Home, copy: WorkingCopy, scope: Scope) -> State:
     """What waits to sync and what is in conflict. Uses no network and changes nothing."""
     last = manifest.load(home.manifest, copy.url())
-    waiting = {
-        change
-        for project, preview in _previews(home, copy, scope, last).items()
-        for change in _waiting(project, preview)
-    }
-    return State(last.repo_url, last.last_sync, _in_order(waiting), _conflicts(scope, last))
+    previews = _previews(home, copy, scope, last)
+    waiting = {change for preview in previews.files for change in _waiting(*preview)}
+    for file, preview in previews.settings:
+        waiting |= {Change(file, _settings_kind(edit), Side.REPO) for edit in preview.arriving}
+        if preview.repo:
+            waiting.add(Change(file, _settings_kind(preview.repo), Side.MACHINE))
+    return State(
+        last.repo_url,
+        last.last_sync,
+        _in_order(waiting),
+        _conflicts(scope, last),
+        tuple(Setting(file, key) for file, preview in previews.settings for key in preview.own_values),
+        tuple(Setting(file, key) for file, preview in previews.settings for key in preview.held_back),
+    )
 
 
 def look_ahead(home: Home, copy: WorkingCopy, scope: Scope, waiting: Callable[[], None] = lambda: None) -> Outlook:
@@ -181,28 +229,43 @@ def look_ahead(home: Home, copy: WorkingCopy, scope: Scope, waiting: Callable[[]
         last = manifest.load(home.manifest, copy.url())
         copy.pull()
         previews = _previews(home, copy, scope, last)
-        edits = [edit for project, preview in previews.items() for edit in _edits(home, project, preview)]
+        edits = [edit for preview in previews.files for edit in _edits(home, *preview)]
     return Outlook(
         tuple(edits),
-        tuple(_file(project, name) for project, p in previews.items() for name in p.conflicts),
-        {_file(project, name): why for project, p in previews.items() for name, why in p.left_out.items()},
+        tuple(edit for file, preview in previews.settings for edit in _settings_edits(file, preview)),
+        tuple(File(project, prefix + name) for project, prefix, p in previews.files for name in p.conflicts),
+        previews.left_out,
     )
 
 
 def _merge(home: Home, copy: WorkingCopy, scope: Scope, last: Manifest) -> tuple[Manifest, Report]:
     """Sync every file with the working copy."""
-    results: dict[str | None, Result] = {}
+    results: list[tuple[str | None, str, Result | personal.Result]] = []
     # First, since the notes a sync brings back would hide that ~/.claude was started over
     if scope.claude_md:
-        last, results[None] = sync_claude_md(home.claude, copy.files, last)
+        last, result = sync_claude_md(home.claude, copy.files, last)
+        results.append((None, "", result))
+    last, result = _sync_settings(home, copy, scope, last)
+    results.append((None, "", result))
     for project, folders in scope.projects.items():
-        last, results[project] = sync_project(home.claude_projects, copy.files, project, folders, last)
+        last, result = sync_project(home.claude_projects, copy.files, project, folders, last)
+        results.append((project, NOTES, result))
+    for project, checkouts in scope.checkouts.items():
+        last, done = sync_checkouts(copy.files, project, checkouts, last, scope.never_sync)
+        results.append((project, "", done))
     return last, Report(
-        tuple(_change(project, write) for project, result in results.items() for write in result.writes),
+        tuple(_change(project, prefix, write) for project, prefix, result in results for write in result.writes),
         (),
-        {_file(project, name): why for project, result in results.items() for name, why in result.left_out.items()},
-        tuple(_file(project, name) for project, result in results.items() for name in result.busy),
+        {File(project, prefix + name): why for project, prefix, r in results for name, why in r.left_out.items()},
+        tuple(File(project, prefix + name) for project, prefix, result in results for name in sorted(result.busy)),
     )
+
+
+def _sync_settings(home: Home, copy: WorkingCopy, scope: Scope, last: Manifest) -> tuple[Manifest, Result]:
+    name = SETTINGS.machine
+    last, done = sync_settings(home.claude / name, copy.files / SETTINGS.repo, SETTINGS, last, scope.never_sync)
+    left_out = {name: done.plan.left_out} if done.plan.left_out else {}
+    return last, Result(done.writes, (), left_out, (name,) if done.busy else ())
 
 
 def _keep_flags(earlier: Manifest, new: Manifest) -> Manifest:
@@ -218,81 +281,113 @@ def _keep_flags(earlier: Manifest, new: Manifest) -> Manifest:
 
 
 def _message(report: Report) -> str:
-    changed = {change.file.project for change in report.changes if change.origin is Side.MACHINE}
-    projects = sorted(project for project in changed if project is not None)
-    parts = ["CLAUDE.md"] if None in changed else []
-    if projects:
-        parts.append(f"the notes of {projects[0] if len(projects) == 1 else f'{len(projects)} projects'}")
-    return f"Sync {' and '.join(parts)}"
+    sent = [change.file for change in report.changes if change.origin is Side.MACHINE]
+    parts = sorted({original_name(file.path) for file in sent if file.project is None})
+    for what, are_notes in (("the notes", True), ("the personal files", False)):
+        projects = sorted({f.project for f in sent if f.project and f.path.startswith(NOTES) is are_notes})
+        if projects:
+            parts.append(f"{what} of {projects[0] if len(projects) == 1 else f'{len(projects)} projects'}")
+    return f"Sync {' and '.join(filter(None, [', '.join(parts[:-1]), *parts[-1:]]))}"
 
 
-def _previews(home: Home, copy: WorkingCopy, scope: Scope, last: Manifest) -> dict[str | None, Preview]:
-    """What a sync would do to each project, and to CLAUDE.md under None."""
-    stored = copy.stored([REPO_HOME, *map(repo_folder, scope.projects)])
-    previews: dict[str | None, Preview] = {}
+def _previews(home: Home, copy: WorkingCopy, scope: Scope, last: Manifest) -> _Previews:
+    """What a sync would do."""
+    stored = copy.stored([REPO_HOME, *map(repo_folder, scope.projects), *map(project_folder, scope.checkouts)])
+    previews = _Previews([], [], {})
     if scope.claude_md:
-        previews[None] = preview_claude_md(home.claude, sort_out(stored[REPO_HOME], "", is_claude_md), last)
+        claude_md = preview_claude_md(home.claude, sort_out(stored[REPO_HOME], "", is_claude_md), last)
+        previews.files.append((None, "", claude_md))
+    settings = _preview_settings(home, stored[REPO_HOME], scope, last)
+    previews.settings.append((File(None, SETTINGS.machine), settings))
     for project, folders in scope.projects.items():
         # The allowlist is the same for each of the folders
         notes = sort_out(stored[repo_folder(project)], memory_place(folders[0]))
-        previews[project] = preview_project(home.claude_projects, notes, project, folders, last)
+        previews.files.append((project, NOTES, preview_project(home.claude_projects, notes, project, folders, last)))
+    for project, checkouts in scope.checkouts.items():
+        found = preview_checkouts(stored[project_folder(project)], project, checkouts, last, scope.never_sync)
+        previews.files.append((project, "", found.local))
+        previews.settings.append((File(project, personal.SETTINGS), found.settings))
+        previews.left_out.update({File(project, name): why for name, why in found.left_out.items()})
+    for owner, prefix, files in previews.files:
+        previews.left_out.update({File(owner, prefix + name): why for name, why in files.left_out.items()})
+    previews.left_out.update({file: preview.left_out for file, preview in previews.settings if preview.left_out})
     return previews
 
 
-def _waiting(project: str | None, preview: Preview) -> set[Change]:
+def _preview_settings(
+    home: Home, stored: Mapping[str, bytes | None], scope: Scope, last: Manifest
+) -> claude_settings.Preview:
+    path = home.claude / SETTINGS.machine
+    if path.is_symlink():
+        return claude_settings.Preview(left_out=LINK)
+    here = claude_settings.Copy(path.read_bytes() if path.exists() else None, last.settings_values(SETTINGS))
+    return claude_settings.preview({"": here}, stored_text(stored, SETTINGS.machine), scope.never_sync)
+
+
+def _waiting(project: str | None, prefix: str, preview: Preview) -> set[Change]:
     """What the next sync would move, as docs/cli.md lists it. A note changed on both sides is listed for both, and
     under its own name: the second version the sync will make of it doesn't exist yet."""
     here = {name for notes in preview.machine.values() for name in notes.before}
     stored = preview.repo.before
     found = set()
+
+    def add(name: str, kind: Kind, origin: Side) -> None:
+        found.add(Change(File(project, prefix + name), kind, origin))
+
     for name, before, after in preview.repo.differences():
         if name in here or after is None:
-            found.add(Change(_file(project, name), kind_of(before, after), Side.MACHINE))
+            add(name, kind_of(before, after), Side.MACHINE)
         else:
-            found.add(Change(_file(project, original_name(name)), Kind.CHANGED, Side.MACHINE))
+            add(original_name(name), Kind.CHANGED, Side.MACHINE)
     for notes in preview.machine.values():
         for name, before, after in notes.differences():
             # What comes from another checkout on this machine isn't the repo's
             if stored.get(name) == after:
-                found.add(Change(_file(project, name), kind_of(before, after), Side.REPO))
+                add(name, kind_of(before, after), Side.REPO)
     return found
 
 
-def _edits(home: Home, project: str | None, preview: Preview) -> list[Edit]:
-    edits = [Edit(_file(project, name), None, *texts) for name, *texts in preview.repo.differences()]
+def _edits(home: Home, project: str | None, prefix: str, preview: Preview) -> list[Edit]:
+    edits = [Edit(File(project, prefix + name), None, *texts) for name, *texts in preview.repo.differences()]
     for folder, notes in preview.machine.items():
-        edits += [Edit(_file(project, name), folder, *texts) for name, *texts in notes.differences()]
-        if project is not None:
+        edits += [Edit(File(project, prefix + name), folder, *texts) for name, *texts in notes.differences()]
+        if prefix == NOTES:
             old, new = index.preview(home.claude_projects / folder / "memory", notes.before, notes.after)
             if old != new:
-                edits.append(Edit(_file(project, INDEX), folder, old, new))
+                edits.append(Edit(File(project, NOTES + INDEX), folder, old, new))
     return edits
+
+
+def _settings_edits(file: File, preview: claude_settings.Preview) -> list[SettingsEdit]:
+    edits = [SettingsEdit(file, None, preview.repo)] if preview.repo else []
+    return edits + [SettingsEdit(file, folder, edit) for folder, edit in preview.machine.items()]
+
+
+def _settings_kind(edit: claude_settings.Edit) -> Kind:
+    """A settings file itself is never deleted: one that is gone comes back."""
+    return Kind.ADDED if edit.creates else Kind.CHANGED
 
 
 def _conflicts(scope: Scope, last: Manifest) -> tuple[File, ...]:
     """Every conflict the manifest knows of."""
-    home = waiting_conflicts(last.entries(HOME)) if scope.claude_md else set()
-    return tuple(_file(None, name) for name in sorted(home)) + tuple(
-        _file(project, name)
-        for project, folders in scope.projects.items()
-        for name in sorted(project_conflicts(project, folders, last))
-    )
+    found = [File(None, name) for name in waiting_conflicts(last.entries(HOME))] if scope.claude_md else []
+    for project, folders in scope.projects.items():
+        found += [File(project, NOTES + name) for name in project_conflicts(project, folders, last)]
+    for project, checkouts in scope.checkouts.items():
+        found += [File(project, name) for name in checkout_conflicts(project, checkouts, last)]
+    return tuple(sorted(found, key=lambda file: (file.project or "", file.path)))
 
 
 def _in_order(changes: Iterable[Change]) -> tuple[Change, ...]:
     return tuple(sorted(changes, key=lambda c: (c.file.project or "", c.file.path, c.origin, c.kind)))
 
 
-def _change(project: str | None, write: Write) -> Change:
+def _change(project: str | None, prefix: str, write: Write) -> Change:
     origin = Side.REPO if write.side is Side.MACHINE else Side.MACHINE
-    return Change(_file(project, write.name), kind_of(write.before, write.after), origin)
+    return Change(File(project, prefix + write.name), kind_of(write.before, write.after), origin)
 
 
 def kind_of(before: bytes | None, after: bytes | None) -> Kind:
     if before is None:
         return Kind.ADDED
     return Kind.DELETED if after is None else Kind.CHANGED
-
-
-def _file(project: str | None, name: str) -> File:
-    return File(project, name if project is None else f"memory/{name}")

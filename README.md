@@ -9,23 +9,24 @@ It's for people who use Claude Code on more than one computer, or in more than o
 The design is in [docs/design.md](docs/design.md), and the commands, options and settings it is built to are in
 [docs/cli.md](docs/cli.md).
 
-**Status:** being built, not released yet. So far memloft syncs each project's memory notes and your
-`~/.claude/CLAUDE.md`, by itself while you use Claude Code and when you run `memloft sync`, and has Claude Code
-consolidate them when you run `memloft consolidate`. Settings files and each checkout's personal files come next. The
-work is tracked in this repo's issues.
+**Status:** being built, not released yet. So far memloft syncs each project's memory notes, your `~/.claude/CLAUDE.md`
+and `settings.json`, and each checkout's `CLAUDE.local.md` and `.claude/settings.local.json`, by itself while you use
+Claude Code and when you run `memloft sync`. It has Claude Code consolidate the memories when you run
+`memloft consolidate`. The work is tracked in this repo's issues.
 
 ## Setting up a machine
 
 Create an empty private git repo for your memories, on GitHub or any host that serves git over HTTPS. Then:
 
 ```
-memloft init <repo-url>     # on the first machine: sends its notes and your CLAUDE.md to the repo
+memloft init <repo-url>     # on the first machine: sends what it has to the repo
 memloft join <repo-url>     # on every other machine
 ```
 
-`init` uploads the notes of every project `memloft status` lists, so look there first, and your `~/.claude/CLAUDE.md`
-unless `sync.claude_md` is `false`. Git has to be able to push to the repo already. memloft refuses a public repo, and
-one it can't tell is private.
+`init` uploads, for every project `memloft status` lists, the notes and your own `CLAUDE.local.md` and
+`.claude/settings.local.json`, so look there first. It also uploads `~/.claude/settings.json`, and `~/.claude/CLAUDE.md`
+unless `sync.claude_md` is `false`. Secrets in the settings files stay on the machine. Git has to be able to push to the
+repo already. memloft refuses a public repo, and one it can't tell is private.
 
 `join` brings what is in the repo to this machine and sends what is on this machine to the repo.
 
@@ -49,6 +50,9 @@ memloft sync       # pull, merge and push everything now
 machine's is kept next to it as `<note>.conflict-<hash>.md`. Put what you want to keep in the first, delete the second,
 and sync, or have Claude Code do it with [`memloft consolidate`](#consolidating). If one machine deleted a note that
 another changed, the changed note is kept.
+
+**Settings files merge setting by setting.** If two machines changed the same one, each keeps its own value. `status`
+lists those, and the settings that stay on this machine because they could be a secret. No command prints a value.
 
 All three commands exit with 0 when all is well, 1 on an error, and 3 while a conflict waits (`diff`: if a sync would
 leave one). `--quiet` prints only problems. [docs/cli.md](docs/cli.md) has the details.
@@ -105,7 +109,7 @@ or with a memory repo on another host, it pushes a branch and you open the pull 
 | `machine.name` | `MEMLOFT_MACHINE_NAME` | the computer's host name | what this machine is called in `memloft status` and in the memory repo's history |
 | `sync.claude_md` | `MEMLOFT_SYNC_CLAUDE_MD` | `true` | whether `~/.claude/CLAUDE.md` is synced; `false` if a dotfiles tool already manages it |
 | `checkouts.folders` | `MEMLOFT_CHECKOUTS_FOLDERS` | none | folders to search for checkouts Claude Code hasn't opened on this machine yet |
-| `settings.never_sync` | `MEMLOFT_SETTINGS_NEVER_SYNC` | none | keys in Claude Code's `settings.json` and `settings.local.json` that stay on this machine, such as `permissions.defaultMode`; a key covers everything under it. Takes effect once syncing is built |
+| `settings.never_sync` | `MEMLOFT_SETTINGS_NEVER_SYNC` | none | keys in Claude Code's `settings.json` and `settings.local.json` that stay on this machine, such as `permissions.defaultMode`; a key covers everything under it. |
 | `hooks.pull_minutes` | `MEMLOFT_HOOKS_PULL_MINUTES` | 15 | the shortest time, in minutes, between pulls while a session is in use |
 
 Set them in `~/.memloft/config.toml`, which memloft works without:

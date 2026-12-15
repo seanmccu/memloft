@@ -1,21 +1,26 @@
 """Whole syncs with real git: each machine is a home folder, and the memory repo a bare repo on this disk."""
 
 import json
+import os
 import random
+import re
 import shutil
 import subprocess
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 import pytest
 from conftest import URL
 
-from memloft import files, machine_sync, setup
+from memloft import files, machine_sync, report, setup
 from memloft.git import GitError
 from memloft.home import Home
-from memloft.machine_sync import Change, File, Kind, NotReady, Outlook, Report, Scope, State
+from memloft.machine_sync import Change, File, Kind, NotReady, Outlook, Report, Scope, Setting, State
 from memloft.notes import gather
+from memloft.projects import Projects
 from memloft.sync import Side
 from memloft.versions import conflict_name
 from memloft.working_copy import git
@@ -455,3 +460,250 @@ def test_a_layout_from_a_newer_memloft_stops_it(first: Machine, second: Machine)
         with pytest.raises(GitError, match="update memloft"):
             command()
     assert second.files() == {"build.md": "make"}
+
+
+HOME_SETTINGS = File(None, "settings.json")
+LOCAL = File(APP, "CLAUDE.local.md")
+LOCAL_SETTINGS = File(APP, ".claude/settings.local.json")
+SECRET = "sk-" + "a1B2c3D4" * 5  # put together here, so that no secret scan takes these tests for a leak
+
+
+def put_json(path: Path, values: dict[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(values, indent=2) + "\n", encoding="utf-8", newline="\n")
+
+
+def get_json(path: Path) -> Any:
+    return json.loads(path.read_bytes()) if path.exists() else None
+
+
+def add_checkouts(machine: Machine, *names: str) -> list[Path]:
+    """Real checkouts of the project on a machine."""
+    paths = [machine.home.user / name for name in names]
+    for path in paths:
+        subprocess.run(["git", "init", "--quiet", str(path)], check=True, env=without_git_dir())
+    machine.scope = replace(machine.scope, checkouts={APP: [str(path) for path in paths]})
+    return paths
+
+
+def without_git_dir() -> dict[str, str]:
+    return {name: value for name, value in os.environ.items() if name not in ("GIT_DIR", "GIT_INDEX_FILE")}
+
+
+def last_message(machine: Machine) -> str:
+    return git(machine.home.repo, "log", "-1", "--format=%s")
+
+
+def test_two_machines_different_settings_both_arrive(first: Machine, second: Machine) -> None:
+    put_json(first.home.claude / "settings.json", {"model": "opus", "permissions": {"allow": ["Read"]}})
+    assert first.sync().changes == (Change(HOME_SETTINGS, Kind.ADDED, Side.MACHINE),)
+    assert last_message(first) == "Sync settings.json"
+    assert second.sync().changes == (Change(HOME_SETTINGS, Kind.ADDED, Side.REPO),)
+
+    put_json(first.home.claude / "settings.json", {"model": "haiku", "permissions": {"allow": ["Read"]}})
+    put_json(second.home.claude / "settings.json", {"model": "opus", "permissions": {"allow": ["Read", "Edit"]}})
+    first.sync()
+    assert second.sync().changes == (
+        Change(HOME_SETTINGS, Kind.CHANGED, Side.MACHINE),
+        Change(HOME_SETTINGS, Kind.CHANGED, Side.REPO),
+    )
+    first.sync()
+    for machine in (first, second):
+        assert get_json(machine.home.claude / "settings.json") == {
+            "model": "haiku",
+            "permissions": {"allow": ["Read", "Edit"]},
+        }
+
+
+def test_a_setting_both_changed_keeps_each_value_and_is_no_conflict(
+    remote: Path, first: Machine, second: Machine
+) -> None:
+    put_json(first.home.claude / "settings.json", {"model": "opus"})
+    put_json(second.home.claude / "settings.json", {"model": "haiku"})
+    first.sync()
+    for _ in range(2):
+        assert second.sync().conflicts == ()
+        assert second.state().own_values == (Setting(HOME_SETTINGS, "model"),)
+        assert first.state().own_values == ()
+    assert not second.state().waiting and not second.state().conflicts
+    assert get_json(first.home.claude / "settings.json") == {"model": "opus"}
+    assert get_json(second.home.claude / "settings.json") == {"model": "haiku"}
+
+
+def test_settings_that_never_sync_stay(first: Machine, second: Machine) -> None:
+    first.scope = replace(first.scope, never_sync=("model",))
+    put_json(first.home.claude / "settings.json", {"model": "opus", "theme": "dark"})
+    assert "model" not in str(first.look_ahead().settings)
+    first.sync()
+    second.sync()
+    assert get_json(second.home.claude / "settings.json") == {"theme": "dark"}
+
+
+def test_settings_survive_another_machine_pushing_at_the_same_time(first: Machine, second: Machine) -> None:
+    put_json(first.home.claude / "settings.json", {"model": "opus"})
+    put_json(second.home.claude / "settings.json", {"theme": "dark"})
+    pushes: list[Report] = []
+
+    def push_first(_: str) -> None:
+        if not pushes:
+            pushes.append(first.sync())
+
+    assert second.sync(push_first).changes == (
+        Change(HOME_SETTINGS, Kind.CHANGED, Side.MACHINE),
+        Change(HOME_SETTINGS, Kind.CHANGED, Side.REPO),
+    )
+    first.sync()
+    both = {"model": "opus", "theme": "dark"}
+    assert get_json(first.home.claude / "settings.json") == get_json(second.home.claude / "settings.json") == both
+
+
+def test_a_projects_personal_files_reach_its_checkout_on_another_machine(first: Machine, second: Machine) -> None:
+    (here,), (there,) = add_checkouts(first, "work"), add_checkouts(second, "elsewhere")
+    (here / "CLAUDE.local.md").write_bytes(b"mine")
+    put_json(here / ".claude/settings.local.json", {"model": "opus", "env": {"KEY": SECRET}})
+    changes = [Change(LOCAL_SETTINGS, Kind.ADDED, Side.MACHINE), Change(LOCAL, Kind.ADDED, Side.MACHINE)]
+    assert first.state().waiting == tuple(changes)
+    assert first.state().held_back == (Setting(LOCAL_SETTINGS, "env"),)
+    assert first.sync().changes == tuple(changes)
+    assert last_message(first) == f"Sync the personal files of {APP}"
+    assert first.state().waiting == ()
+
+    assert [edit.folder for edit in second.look_ahead().edits] == [str(there.resolve())]
+    assert second.state().waiting == tuple(replace(change, origin=Side.REPO) for change in changes)
+    second.sync()
+    assert (there / "CLAUDE.local.md").read_bytes() == b"mine"
+    assert get_json(there / ".claude/settings.local.json") == {"model": "opus"}
+
+
+def test_a_conflict_in_a_checkouts_file_waits(first: Machine, second: Machine) -> None:
+    for machine, text in ((first, b"1"), (second, b"2")):
+        (path,) = add_checkouts(machine, "work")
+        (path / "CLAUDE.local.md").write_bytes(text)
+    first.sync()
+    assert second.look_ahead().conflicts == (LOCAL,)
+    assert second.sync().conflicts == second.state().conflicts == (LOCAL,)
+
+
+def test_what_isnt_synced_is_named_before_and_by_the_sync(first: Machine) -> None:
+    (path,) = add_checkouts(first, "work")
+    (path / "CLAUDE.local.md").write_bytes(b"the project's")
+    subprocess.run(["git", "-C", str(path), "add", "--force", "CLAUDE.local.md"], check=True, env=without_git_dir())
+    put_json(path / ".claude/settings.local.json", {})
+    (path / ".claude/settings.local.json").write_text("{")
+    (first.home.claude / "settings.json").parent.mkdir(exist_ok=True)
+    (first.home.claude / "settings.json").write_text("[]")
+    left_out = first.look_ahead().left_out
+    assert left_out.keys() == {HOME_SETTINGS, LOCAL, LOCAL_SETTINGS}
+    assert first.sync().left_out == left_out
+    assert first.state().waiting == ()
+
+
+def test_a_settings_file_that_is_a_link_is_left_out(first: Machine, tmp_path: Path) -> None:
+    put_json(tmp_path / "dotfiles.json", {"model": "opus"})
+    first.home.claude.mkdir(exist_ok=True)
+    try:
+        (first.home.claude / "settings.json").symlink_to(tmp_path / "dotfiles.json")
+    except OSError:
+        pytest.skip("this user can't make symbolic links")
+    assert first.look_ahead().left_out == first.sync().left_out != {}
+    assert first.state().waiting == ()
+
+
+def test_a_link_in_place_of_the_memory_repos_settings_is_left_out(first: Machine, tmp_path: Path) -> None:
+    put_json(tmp_path / "private.json", {"model": "private"})
+    copy = machine_sync.open_repo(first.home, URL)
+    name = "claude-code/home/settings.json"
+    copy.commit({name: str(tmp_path / "private.json").encode()}, "Settings", "pc")
+    blob = git(copy.path, "rev-parse", f"HEAD:{name}")
+    git(copy.path, "update-index", "--add", "--cacheinfo", f"120000,{blob},{name}")
+    identity = ("-c", "user.name=a", "-c", "user.email=a@b", "-c", "commit.gpgSign=false")
+    git(copy.path, *identity, "commit", "--quiet", "-m", "A link")
+    copy.push(private)
+    assert first.look_ahead().left_out.keys() == {HOME_SETTINGS}
+    assert first.sync().left_out.keys() == {HOME_SETTINGS}
+    assert not (first.home.claude / "settings.json").exists()
+
+
+def some_settings(pick: random.Random) -> dict[str, Any]:
+    values: dict[str, Any] = {
+        "model": pick.choice(["opus", "haiku"]),
+        "theme": pick.choice(["dark", "light"]),
+        "permissions": {"allow": pick.sample(["Read", "Edit", f"Bash(curl {SECRET})"], k=pick.randrange(4))},
+        "statusLine": {"type": "command", "command": pick.choice(["a", "b", SECRET])},
+        "env": {"KEY": SECRET},
+    }
+    return {key: value for key, value in values.items() if pick.random() < 0.7}
+
+
+def keys_that_differ(old: Any, new: Any, key: str = "") -> set[str]:
+    if isinstance(old, dict | None) and isinstance(new, dict):
+        names = {*(old or {}), *new}
+        return {k for n in names for k in keys_that_differ((old or {}).get(n), new.get(n), f"{key}.{n}")}
+    if isinstance(old, dict) and new is None:
+        return {k for name in old for k in keys_that_differ(old[name], None, f"{key}.{name}")}
+    return set() if old == new else {key[1:]}
+
+
+@pytest.mark.parametrize("seed", range(6))
+def test_looking_ahead_at_settings_and_personal_files_says_what_the_sync_then_does(
+    seed: int, first: Machine, second: Machine
+) -> None:
+    pick = random.Random(seed)
+    checkouts = {id(first): add_checkouts(first, "one"), id(second): add_checkouts(second, "one", "two", "three")}
+
+    def change_some(machine: Machine) -> None:
+        for path in (
+            machine.home.claude / "settings.json",
+            *(checkout / ".claude/settings.local.json" for checkout in checkouts[id(machine)]),
+        ):
+            if pick.random() < 0.6:
+                put_json(path, some_settings(pick))
+        for checkout in checkouts[id(machine)]:
+            if pick.random() < 0.5:
+                (checkout / "CLAUDE.local.md").write_bytes(pick.choice([b"1\n", b"2\n", b"3\n"]))
+            elif pick.random() < 0.3:
+                (checkout / "CLAUDE.local.md").unlink(missing_ok=True)
+
+    for machine in (first, second, first, second, first):
+        change_some(machine)
+        if machine is second:
+            machine.sync()
+        else:
+            first.sync()
+    change_some(second)
+
+    stored = second.home.repo / "claude-code"
+    places: dict[tuple[File, str | None], Path] = {
+        (HOME_SETTINGS, None): stored / "home/settings.json",
+        (HOME_SETTINGS, ""): second.home.claude / "settings.json",
+        (LOCAL_SETTINGS, None): stored / "repos" / APP / "settings.local.json",
+    }
+    texts = {None: stored / "repos" / APP}
+    for checkout in checkouts[id(second)]:
+        places[LOCAL_SETTINGS, str(checkout.resolve())] = checkout / ".claude/settings.local.json"
+        texts[str(checkout.resolve())] = checkout  # type: ignore[index]
+
+    def local_files() -> dict[tuple[str | None, str], bytes]:
+        return {(at, path.name): path.read_bytes() for at, folder in texts.items() for path in folder.glob("*.md")}
+
+    outlook = second.look_ahead()
+    before = {place: get_json(path) for place, path in places.items()}
+    expected = local_files()
+    state = second.state()
+    for edit in outlook.edits:
+        if edit.after is None:
+            del expected[edit.folder, edit.file.path]
+        else:
+            expected[edit.folder, edit.file.path] = edit.after
+    done = second.sync()
+
+    assert local_files() == expected
+    assert done.conflicts == outlook.conflicts
+    changed = {place: keys_that_differ(before[place], get_json(path)) for place, path in places.items()}
+    foretold = {(e.file, e.folder): {*e.edit.added, *e.edit.changed, *e.edit.deleted} for e in outlook.settings}
+    assert foretold == {place: keys for place, keys in changed.items() if keys}
+    sent = {change for change in state.waiting if change.origin is Side.MACHINE and change.file != LOCAL}
+    assert sent == {c for c in done.changes if c.origin is Side.MACHINE and "CLAUDE" not in c.file.path}
+    assert SECRET not in report.diff_text(outlook, Projects({}, {})) + str(state) + str(outlook)
+    log = git(second.home.repo, "log", "--patch", "--all")
+    assert re.search("opus|haiku|dark|light", log) and SECRET not in log

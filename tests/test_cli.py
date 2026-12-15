@@ -460,6 +460,74 @@ def test_sync_status_and_diff(home: Path, memory_repo: Path, capsys: pytest.Capt
     assert capsys.readouterr().out == "A sync would change nothing.\n"
 
 
+def test_settings_are_shown_by_key_and_secrets_never(
+    home: Path, memory_repo: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    secret = "sk-" + "a1B2c3D4" * 5  # put together here, so that no secret scan takes this for a leak
+    settings = home / ".claude" / "settings.json"
+    settings.parent.mkdir()
+    settings.write_text(json.dumps({"model": "opus", "env": {"KEY": secret}}))
+    assert main(["init", URL]) == 0
+
+    other = use_home(home / "other", monkeypatch)
+    add_checkout(other, "app", {})
+    (other / ".claude" / "settings.json").write_text(json.dumps({"model": "haiku", "apiKeyHelper": secret}))
+    (other / "app" / ".claude").mkdir()
+    (other / "app" / ".claude" / "settings.local.json").write_text(json.dumps({"theme": "dark", "env": {"A": secret}}))
+    assert main(["join", URL]) == 0
+    use_home(home, monkeypatch)
+    settings.write_text(json.dumps({"model": "opus", "theme": "light", "env": {"KEY": secret}}))
+    assert main(["sync"]) == 0
+    use_home(other, monkeypatch)
+    (other / "app" / ".claude" / "settings.local.json").write_text(json.dumps({"env": {"A": secret}}))
+    shown = capsys.readouterr().out
+
+    assert main(["diff"]) == 0
+    out = capsys.readouterr().out
+    assert out == (
+        "In the memory repo:\n"
+        "\n"
+        "changed: github.com/you/app  .claude/settings.local.json\n"
+        "  deleted: theme\n"
+        "\n"
+        "On this machine:\n"
+        "\n"
+        "changed: ~/.claude  settings.json\n"
+        "  added: theme\n"
+    )
+    assert main(["status"]) == 0
+    text = capsys.readouterr().out
+    assert text.endswith(
+        "Waiting to go to the memory repo:\n"
+        "  changed  github.com/you/app  .claude/settings.local.json\n"
+        "\n"
+        "Waiting to come to this machine:\n"
+        "  changed  ~/.claude  settings.json\n"
+        "\n"
+        "Conflicts waiting for consolidation: none\n"
+        "\n"
+        "Changed on both sides, so this machine keeps its own value:\n"
+        "  ~/.claude  settings.json  model\n"
+        "\n"
+        "Kept on this machine, since it could be a secret:\n"
+        "  ~/.claude           settings.json                apiKeyHelper\n"
+        "  github.com/you/app  .claude/settings.local.json  env\n"
+    )
+    assert main(["status", "--json"]) == 0
+    as_json = capsys.readouterr().out
+    found = json.loads(as_json)
+    assert found["own_values"] == [{"project": None, "file": "settings.json", "key": "model"}]
+    assert found["held_back"] == [
+        {"project": None, "file": "settings.json", "key": "apiKeyHelper"},
+        {"project": "github.com/you/app", "file": ".claude/settings.local.json", "key": "env"},
+    ]
+    assert main(["sync"]) == 0
+    synced = capsys.readouterr().out
+    assert secret not in shown + out + text + as_json + synced
+    log = subprocess.run(["git", "-C", str(memory_repo), "log", "--all", "--patch"], capture_output=True, text=True)
+    assert "light" in log.stdout and secret not in log.stdout
+
+
 def test_status_for_people(home: Path, memory_repo: Path, capsys: pytest.CaptureFixture[str]) -> None:
     add_checkout(home, "app", {"build.md": "one"})
     add_checkout(home, "app2", {"build.md": "two"})
