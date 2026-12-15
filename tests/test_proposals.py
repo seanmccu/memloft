@@ -71,37 +71,6 @@ def test_conflicts_and_kept_notes_are_found_by_project_and_claude_md_comes_first
     ]
 
 
-def test_a_note_whose_copy_was_deleted_is_settled_in_its_own_project() -> None:
-    shared = note("lint", "Ruff", "  repos: [github.com/you/app]\n")
-    files = {f"{SITE}/lint.md": shared}
-    copies = {(f"{SITE}/lint.md", "github.com/you/app"), (f"{SITE}/gone.md", "github.com/you/app")}
-    tasks = find_tasks(files, copies=copies)
-    assert tasks == [Task("github.com/you/site", copies=((f"{SITE}/lint.md", "github.com/you/app"),))]
-    assert f"- {SITE}/lint.md (deleted from github.com/you/app)\n" in prompt(tasks[0], files, [], claude_md=True)
-    unlisted = note("lint", "Ruff").decode()
-    answer = {"changes": [change(f"{SITE}/lint.md", unlisted)]}
-    done = consolidate(files, tasks, lambda _: answer, claude_md=True)
-    assert done.files() == {f"{SITE}/lint.md": unlisted.encode()}
-    assert tasks[0].left({}) is None
-    # The next sync settles these: nothing to ask
-    assert find_tasks({f"{SITE}/lint.md": LINT}, copies={(f"{SITE}/lint.md", "github.com/you/app")}) == []
-
-
-def test_claude_can_read_but_not_change_the_notes_where_a_copy_was_deleted() -> None:
-    files = {f"{SITE}/lint.md": note("lint", "Ruff", "  repos: [github.com/you/app]\n"), f"{APP}/build.md": BUILD}
-    tasks = find_tasks(files, copies={(f"{SITE}/lint.md", "github.com/you/app")})
-    asked: list[str] = []
-
-    def ask(question: str) -> Any:
-        asked.append(question)
-        return {"changes": [change(f"{APP}/build.md", "new")]}
-
-    done = consolidate(files, tasks, ask, claude_md=True)
-    before, _, after = asked[0].partition("you can't change or delete them")
-    assert f'"{SITE}/lint.md"' in before and f'"{APP}/build.md"' not in before and f'"{APP}/build.md"' in after
-    assert "wasn't given this file" in done.failed["github.com/you/site"]
-
-
 SAME = "Always run the whole test suite before pushing a branch"
 
 
@@ -109,23 +78,16 @@ SAME = "Always run the whole test suite before pushing a branch"
     ("one", "other", "folder", "found"),
     [
         (note("tests", SAME), note("run-tests", SAME + " anywhere"), APP, True),
-        (note("tests", SAME), note("run-tests", SAME), SITE, True),
+        # Two projects each have their own note, however alike they are
+        (note("tests", SAME), note("tests", SAME), SITE, False),
         (note("tests", SAME), LINT, APP, False),
-        # Described the same, but not saying the same: only likely in one project
+        # Described the same, but not saying the same
         (
             note("tests", SAME) + b"With pytest, in parallel",
             note("tests", SAME) + b"Using cargo nextest alone",
             APP,
             True,
         ),
-        (
-            note("tests", SAME) + b"With pytest, in parallel",
-            note("tests", SAME) + b"Using cargo nextest alone",
-            SITE,
-            False,
-        ),
-        (note("d", SAME, "  machine: a\n"), note("e", SAME, "  machine: b\n"), APP, False),
-        (note("d", SAME, "  machine: a\n"), note("e", SAME, "  machine: a\n"), APP, True),
         (b"", b"", APP, False),
     ],
 )
@@ -151,9 +113,9 @@ def test_a_note_moves_to_another_project_and_a_rule_to_claude_md() -> None:
 @pytest.mark.parametrize(
     ("proposed", "expected"),
     [
-        (change(f"{SITE}/lint.md", None), "only delete a file it was given"),
-        (change(f"{SITE}/lint.md", "new"), "wasn't given this file"),
-        (change(f"{APP}/gone.md", None), "only delete a file it was given"),
+        (change(f"{SITE}/lint.md", None), "only delete a file it was shown"),
+        (change(f"{SITE}/lint.md", "new"), "wasn't shown this file"),
+        (change(f"{APP}/gone.md", None), "only delete a file it was shown"),
         (change(CLAUDE_MD, None), "can't be deleted"),
         (change(f"{APP}/build.md", " \n"), "would be empty"),
         (change(CONFLICT, "kept"), "can only be deleted"),
@@ -192,11 +154,11 @@ def test_claude_md_is_left_alone_if_it_isnt_synced() -> None:
     assert CLAUDE_MD not in prompt(task, FILES, [], claude_md=False)
 
 
-def test_a_rewritten_note_keeps_its_machine_and_line_endings() -> None:
-    old = note("build", "Runs from D:", "  machine: desktop-2\n").replace(b"\n", b"\r\n")
+def test_a_rewritten_note_keeps_its_line_endings() -> None:
+    old = note("build", "Runs from D:").replace(b"\n", b"\r\n")
     done = settle({**FILES, f"{APP}/build.md": old}, change(f"{APP}/build.md", note("build", "Runs from E:").decode()))
     new = done.files()[f"{APP}/build.md"]
-    assert new is not None and b'  machine: "desktop-2"\r\n' in new and b"E:" in new
+    assert new is not None and b"E:" in new
     assert new.count(b"\n") == new.count(b"\r\n")
 
 

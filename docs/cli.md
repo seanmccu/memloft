@@ -113,8 +113,7 @@ an HTTPS URL with only a user name, which can be a token.
 
 When two checkouts of one project hold different versions of a note, the note is a conflict, and the first sync keeps
 both versions. A file memloft [doesn't sync](design.md#how-a-sync-compares), such as a link, stays on this machine, with
-a warning. So does a [copy of another project's note](design.md#notes-about-several-projects) if that project is neither
-in the memory repo nor on this machine.
+a warning.
 
 It stops, changing nothing, if this machine is already set up, if the settings name another memory repo, or if the repo
 already holds memloft's layout (use `join`). If `init` fails partway, such as when the network drops, running it
@@ -147,13 +146,8 @@ was at the last sync:
 | both sides changed it differently | a conflict: both versions are kept, this machine's as `<name>.conflict-<hash>.md` |
 | one side deleted it, the other changed it | a conflict: the changed version is kept, until consolidation settles it or it is changed or deleted again |
 
-A note that lists other projects in its `repos:` field is copied into their folders, as
-`<note>.from-<project>-<hash>.md`, and an edit to a copy changes the note. Deleting a copy doesn't delete the note: it
-counts as a conflict, for consolidation to settle ([how that works](design.md#notes-about-several-projects)).
-
-A note with a `machine:` field in its frontmatter [is about that machine only](design.md#notes-that-are-true-on-one-machine).
-It syncs like any other, and its line in `MEMORY.md` says which machine it is about. If Claude dropped the field while
-rewriting the note, `sync` puts it back.
+A note that is [true on one machine only](design.md#notes-that-are-true-on-one-machine) syncs like any other, so its
+description has to say which machine it is about.
 
 `~/.claude/CLAUDE.md` syncs the same way, unless `sync.claude_md` is `false`. In a conflict, Claude Code follows the
 repo's version, since it only loads `CLAUDE.md`: move what is still needed from `CLAUDE.conflict-<hash>.md` into it,
@@ -217,7 +211,7 @@ It works before `init` or `join` too. It then lists the projects it finds, and `
 | `projects` | each project on this machine: its `key` (the git remote's host, owner and name, in lowercase) and its `folders` under `~/.claude/projects`, including one that doesn't exist yet, for a checkout found through `checkouts.folders` |
 | `skipped` | each folder there that isn't synced, and the `reason`: `checkout-gone` (its checkout was deleted or moved), `checkout-unknown` (nothing in it says which checkout it belongs to, and the search of `checkouts.folders` didn't find it), `no-remote` (the checkout has no git remote, or only one that means nothing on another machine, such as a local path; it syncs once it has one), `subfolder` (it is inside a checkout, and uses that checkout's memory) or `worktree` (it uses the main checkout's memory) |
 | `waiting` | each file the next sync would move: the `change` (`added`, `changed` or `deleted`) and which side it comes `from` (`machine` or `repo`). A file both sides changed is listed once for each |
-| `conflicts` | each file with two versions waiting for consolidation, or kept though one side deleted it, and each copy of another project's note that was deleted from this one, as of the last sync |
+| `conflicts` | each file with two versions waiting for consolidation, or kept though one side deleted it, as of the last sync |
 | `own_values` | each settings `key` where this machine keeps its own value because both sides changed it; never the value, which could be private |
 | `held_back` | each settings `key` whose value stays on this machine because it is or could be a secret: `env` for the whole `env` block, the list's key for an item in a list, such as `permissions.allow`, or the whole setting a secret is in, such as `statusLine`; never the value |
 
@@ -253,10 +247,9 @@ machine syncs.
 - It opens the pull request with GitHub's `gh` command, signed in. Without that, or if the memory repo is on another
   host, it pushes the branch `memloft/consolidate-<date>-<time>`, names it, and exits with 1.
 - It works from what is in the memory repo, so run `memloft sync` first.
-- It also asks about a note that this machine flagged because one side deleted it and the other changed it, or because
-  its copy was deleted from another project's folder. If Claude leaves such a note as it is, that isn't a conflict any
-  more, with or without a pull request, and `consolidate` says so: the first kind stays, and the next sync brings the
-  second kind's copy back. If Claude proposes a change to the note or gives no usable answer, the conflict stays.
+- It also asks about a note that this machine flagged because one side deleted it and the other changed it. If Claude
+  leaves such a note as it is, it stays and isn't a conflict any more, with or without a pull request, and `consolidate`
+  says so. If Claude proposes a change to the note or gives no usable answer, the conflict stays.
 - If Claude Code gives no usable answer for one project, that is a warning, and the pull request has the rest. If it
   gives none for any, it exits with 1.
 - If Claude Code has no changes to propose, it says so and exits with 0.

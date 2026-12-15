@@ -82,6 +82,12 @@ clone on the same machine, gets a different folder and starts from nothing.
 memloft matches folders by the checkout's git remote instead, so every checkout of a project shares one memory.
 Worktrees need nothing extra: Claude Code already gives them the main checkout's memory.
 
+**A note belongs to one project,** the one whose folder it is in. Claude Code files every note under the folder its
+session started in, so a note can end up in the wrong project: move its file to the other project's folder, or ask
+Claude to, and the next sync does the same on every machine. A note that is true in every project belongs in
+`~/.claude/CLAUDE.md`, and one that is about two projects can be in both, as two notes. memloft doesn't keep those the
+same. It could copy a note to every project it lists, but that took many rules for a rare case.
+
 **Finding a folder's checkout.** A folder's name can't be turned back into a path, so memloft reads the working
 directories its session transcripts record, and takes the one that gives the folder's name. The first one recorded can
 be wrong: a session that was moved from another folder starts with the old path. A checkout used only through worktrees
@@ -177,46 +183,6 @@ doesn't change keeps its bytes.
 The manifest holds the values themselves for these files, not a hash, since it takes the old values to merge lists. It
 has only values that are in the repo too, so no secrets.
 
-## Notes about several projects
-
-Claude Code files every note under the folder its session started in, whatever projects the session worked on. A
-`repos:` field in a note's frontmatter lists the projects it is about, by their keys:
-
-```
-metadata:
-  repos: [github.com/you/app, github.com/you/site]
-```
-
-Without the field, a note is about the project it was written in. memloft never adds it or guesses it: that, and moving
-a note to another project, is for the user, Claude or consolidation. It is read loosely, as
-[Unknown frontmatter](#6-unknown-frontmatter) explains: one value or a list, at the top level or under `metadata:`, and
-a remote's URL works as a key.
-
-**The memory repo has the note once,** under its own project. On a sync, the folders of each other project it lists get
-a copy. It stays in its own project whether it lists that one or not.
-
-**A copy is called `<note>.from-<project>-<hash>.md`,** such as `build.from-app-1f0c5a7e9b21.md`. The hash is of the
-project's key. The name is always the same, so:
-
-- notes called `build.md` in several projects don't get in each other's way;
-- a copy is never taken for one of the project's own notes, even if the manifest is lost or a sync stopped halfway.
-
-**A copy is compared with the one note three ways,** like any other, and the manifest records the project it came from.
-So an edit to a copy changes the note, and one sync brings that to every folder on the machine that has it. If both
-changed, the second version goes next to the note, in the note's own project. Two things differ from a project's own
-notes:
-
-- **Deleting a copy doesn't delete the note.** It can mean that the note isn't about this project, or that it's wrong,
-  and memloft can't tell which. The copy stays deleted in that folder, and the machine flags it in its manifest, for
-  consolidation, until somebody changes or deletes the note or puts the copy back. If it changed and still lists the
-  project, the copy comes back. Deleting the note in its own project deletes its copies.
-- **A note that no longer lists a project leaves its folders.** The edit can be made in the note or in any copy. A copy
-  with that edit in it stays until the next sync: if the push fails, nothing else has the edit.
-
-A copy whose project is neither in the memory repo nor on the machine is left out and reported, since nothing says
-where a change to it would go. `init` leaves every copy out: the notes they come from are uploaded from their own
-projects.
-
 ## The semantic pass
 
 `memloft consolidate` asks Claude Code one question for each project that has something to settle:
@@ -226,13 +192,9 @@ projects.
   machine that found them knows. If Claude leaves the note as it is, it stays, and memloft takes the flag off in that
   manifest: it isn't a conflict any more, and the next consolidation doesn't ask about it. If the note changed since
   Claude was shown it, the flag stays;
-- **notes whose copy was deleted** from the folder of [another project they list](#notes-about-several-projects), which
-  only that machine's manifest knows too. Claude also sees that project's notes, which it can't change, to judge whether
-  the note belongs there. It can take the project out of the note's `repos:` field or delete the note. If it leaves the
-  note, the next sync brings the copy back;
 - **likely duplicates:** two notes of one project that share 60% of their words, in their name and description or in
-  all of their text. For notes of two projects it is 80% of all their text, since two projects can each have a note
-  about the same subject. Two notes about different machines are never duplicates.
+  all of their text. Notes of two projects are never duplicates, since merging them would take the note away from one
+  of the projects. Two notes about different machines can look alike; Claude is told to keep them apart.
 
 The duplicate check only decides whether a project is worth a question. It misses notes that say the same thing in other
 words, but Claude sees all of a project's notes once it is asked about any of them.
@@ -244,39 +206,35 @@ the machine. It runs in an empty folder, without the user's hooks and instructio
 transcript, so it leaves nothing in `~/.claude` and doesn't set off memloft's own hooks. Letting Claude edit the files
 itself was the alternative: it would need a shell to delete a note, and permissions to keep it inside the folder.
 
-**memloft makes the changes,** after checking each one. Claude can change or delete only files it was given for that, and add
-only notes to projects that are in the memory repo. It can't delete `CLAUDE.md`. If one change isn't allowed, none of that
-answer is used, since half of one could delete a note without writing the one it was merged into. A `machine:` field or
-Windows line endings that Claude lost are put back.
+**memloft makes the changes,** after checking each one. Claude can change or delete only files it was shown, and add only
+notes to projects that are in the memory repo. It can't delete `CLAUDE.md`. If one change isn't allowed, none of that
+answer is used, since half of one could delete a note without writing the one it was merged into. Windows
+line endings that Claude lost are put back.
 
 **Then it opens a pull request,** from a clone of its own, so a sync can run meanwhile. memloft never merges it. It
 doesn't start a second consolidation while one is open, since that would propose the same changes again.
 
 ## Notes that are true on one machine
 
-Some notes are true on one machine only: "the build runs from the D: drive". A `machine:` field in a note's
-frontmatter names the machine it is about, as `machine.name` has it:
+Some notes are true on one machine only: "the build runs from the D: drive". They still sync to every machine, so a note
+like that has to say which one it is about, at the start of its description:
 
 ```
 ---
 name: build-drive
-description: The build runs from the D: drive
+description: "Only on desktop-2: the build runs from the D: drive"
 metadata:
   type: project
-  machine: desktop-2
 ---
 ```
 
-The note still syncs to every machine, so the user sees it everywhere. Its line in `MEMORY.md` says which machine it is
-about, and that is what keeps Claude from taking it for true elsewhere.
+Claude writes this, if the user's `~/.claude/CLAUDE.md` asks for it; the README has a line for that. The description is
+in the note's line in `MEMORY.md`, which is loaded into every session, and that is what keeps Claude from taking the note
+for true elsewhere. memloft treats it like any other note, so a rewrite that drops those words is a change like any
+other. [The semantic pass](#the-semantic-pass) is told to keep them.
 
-- **The field is read loosely,** since [Claude and Claude Code reshape it](#6-unknown-frontmatter): at the top level or
-  under `metadata:`, with one machine or a list of them.
-- **memloft puts the field back if it was dropped.** The manifest records the machines each note named at the last
-  sync. If this machine's copy has no `machine:` field now, the sync adds it again, under `metadata:`, before it
-  compares the note. A field with another value is a change like any other.
-- **To make the note true everywhere, leave the field empty** (`machine:`). Removing it looks the same as Claude
-  dropping it, so it comes back. Removing it in the memory repo works too, since the user reviews what changes there.
+A `machine:` field that memloft read, showed in `MEMORY.md` and put back when it was dropped was the alternative. But
+nothing wrote that field unless the user did, and putting it back meant that a sync changed notes.
 
 ## `MEMORY.md` is rebuilt, never merged
 
@@ -284,9 +242,7 @@ about, and that is what keeps Claude from taking it for true elsewhere.
 instead of merging the copies from each machine, so it can't conflict or drift from the notes it lists.
 
 A line is `- [name](file.md) — description`, from the note's frontmatter, and the lines are in order of file name, so
-every machine writes the same list. A title Claude wrote in the index itself is replaced by the note's name. A note
-[about one machine](#notes-that-are-true-on-one-machine) has that first:
-`- [name](file.md) — only on desktop-2: description`.
+every machine writes the same list. A title Claude wrote in the index itself is replaced by the note's name.
 
 - **Other text in the file stays,** above the list. It isn't in any note, so dropping it would lose it. It stays on
   that machine.
@@ -320,8 +276,8 @@ claude-code/
 
 - **`memloft.json` marks the repo as memloft's** and holds the layout's version, `{"layout": 1}`. A memloft that
   doesn't know the version stops instead of guessing.
-- **Notes are kept byte for byte** as Claude Code wrote them, except that memloft puts back a `machine:` field Claude
-  dropped. memloft's own bookkeeping stays out of them, and `.gitattributes` keeps git from changing their line endings.
+- **Notes are kept byte for byte** as Claude Code wrote them. memloft's own bookkeeping stays out of them, and
+  `.gitattributes` keeps git from changing their line endings.
 - **`MEMORY.md` is not stored,** since each machine rebuilds it from the notes.
 - **The settings files are stored without the values held back** as secrets.
 - The folder per agent leaves room for other agents without moving anything.
@@ -358,7 +314,7 @@ memloft keeps its own files on each machine in `~/.memloft`. None of them are sy
 | `repo/` | memloft's working copy of the memory repo |
 | `consolidation/` | a clone of the memory repo, there only while `memloft consolidate` runs |
 | `repo.new/` | the working copy while `init` or `join` sets it up; it becomes `repo/` as the last step, so a machine with `repo/` is set up |
-| `manifest.json` | what every synced file looked like at the last sync, as a hash for a note and as the synced values for a settings file, the machines each note named, which project each copied note came from, when that was, and with which memory repo |
+| `manifest.json` | what every synced file looked like at the last sync, as a hash for a note and as the synced values for a settings file, when that was, and with which memory repo |
 | `hooks.json` | what the hooks remember between events: when the last pull was, and which notes each open session still has to be told about |
 | `lock`, `hooks.lock` | empty files, held while memloft syncs and while it changes `hooks.json` |
 
@@ -558,8 +514,7 @@ The same Edit on a note outside a memory folder left its frontmatter exactly as 
 above don't say whether their notes were in a memory folder, so whether Claude Code does this there too wasn't
 checked.
 
-So memloft's fields survive Claude's rewrites, but not always in the shape memloft wrote them. memloft has to read
-them loosely (a value or a list, at the top level or under `metadata:`), should write its own fields under
-`metadata:`, and must not depend on them for anything a lost field would break. It also leaves `originSessionId` and
-`modified` out when it compares two copies of a note, or every write would look like a conflict. The model's part is
-behavior from four samples, not a guarantee.
+So a field of memloft's own would survive Claude's rewrites, but not always in the same shape, and it could be lost. That
+is why memloft keeps nothing of its own in a note, and reads only `name` and `description`, which Claude Code needs
+too. It leaves `originSessionId` and `modified` out when it compares two copies of a note, or every write would look
+like a conflict. The model's part is behavior from four samples, not a guarantee.
