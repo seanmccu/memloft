@@ -148,61 +148,11 @@ def test_claude_codes_bookkeeping_is_not_a_change(machine: Machine) -> None:
     assert result.writes == () and result.conflicts == ()
 
 
-ONLY_HERE = b'---\nname: build\nmetadata:\n  machine: "desktop-2"\n---\nThe build runs from D:\n'
-REWRITTEN = b"---\nname: build\n---\nThe build runs from E:\n"
-RESTORED = ONLY_HERE.replace(b"D:", b"E:")
-CHANGED_THERE = ONLY_HERE.replace(b"D:", b"F:")
-
-
-def test_a_note_about_one_machine_reaches_the_others_marked_so(tmp_path: Path) -> None:
-    desktop, laptop = (Machine(tmp_path / name, tmp_path / "repo") for name in ("desktop-2", "laptop-7"))
-    put(desktop.memory(), "build.md", ONLY_HERE)
-    desktop.sync()
-    laptop.sync()
-    assert laptop.notes() == {"build.md": ONLY_HERE}
-    assert "only on desktop-2" in (laptop.memory() / "MEMORY.md").read_text(encoding="utf-8")
-
-
-@pytest.mark.parametrize(
-    ("theirs", "expected"),
-    [
-        pytest.param(ONLY_HERE, {"build.md": RESTORED}, id="changed here"),
-        pytest.param(RESTORED, {"build.md": RESTORED}, id="changed the same on both"),
-        pytest.param(None, {"build.md": RESTORED}, id="deleted there"),
-        pytest.param(
-            CHANGED_THERE,
-            {"build.md": CHANGED_THERE, conflict_name("build.md", RESTORED): RESTORED},
-            id="changed differently on both",
-        ),
-    ],
-)
-def test_a_machine_claude_dropped_is_put_back(machine: Machine, theirs: bytes | None, expected: Notes) -> None:
-    after(machine, ONLY_HERE, REWRITTEN, theirs)
-    assert machine.notes() == notes(machine.stored) == expected
-    assert machine.sync().writes == ()
-
-
-def test_a_dropped_machine_alone_is_not_a_change(machine: Machine) -> None:
-    dropped = ONLY_HERE.replace(b'  machine: "desktop-2"\n', b"")
-    assert after(machine, ONLY_HERE, dropped, CHANGED_THERE).conflicts == ()
-    assert machine.notes() == notes(machine.stored) == {"build.md": CHANGED_THERE}
-
-
-@pytest.mark.parametrize("machine_field", [b"", b" laptop-7"])
-def test_a_machine_changed_on_purpose_stays_changed(machine: Machine, machine_field: bytes) -> None:
-    changed = ONLY_HERE.replace(b' "desktop-2"', machine_field)
-    after(machine, ONLY_HERE, changed, ONLY_HERE)
-    assert machine.notes() == notes(machine.stored) == {"build.md": changed}
-
-
-def test_a_machine_taken_out_in_the_repo_stays_out(machine: Machine) -> None:
-    put(machine.memory(), "build.md", ONLY_HERE)
-    machine.sync()
-    put(machine.stored, "build.md", REWRITTEN)
-    machine.sync(save=False)  # cut short: the next sync compares with the note that had the field
-    machine.sync()
-    assert machine.notes() == notes(machine.stored) == {"build.md": REWRITTEN}
-    assert machine.sync().writes == ()
+def test_a_field_dropped_from_a_note_isnt_put_back(machine: Machine) -> None:
+    before = b"---\nname: build\nmetadata:\n  machine: pc\n---\nText\n"
+    dropped = before.replace(b"  machine: pc\n", b"")
+    after(machine, before, dropped, before)
+    assert machine.notes() == notes(machine.stored) == {"build.md": dropped}
 
 
 def test_the_index_lists_the_notes_after_a_sync(machine: Machine) -> None:

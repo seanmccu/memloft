@@ -52,6 +52,13 @@ and sync, or have Claude Code do it with [`memloft consolidate`](#consolidating)
 another changed, the changed note is kept, and waits as a conflict until `memloft consolidate` settles it or you change
 or delete it again.
 
+**A note can be true on one machine only,** such as which drive the build runs from, and it still syncs to all of them.
+To have Claude say which machine it means, add this line to your `~/.claude/CLAUDE.md`, which syncs too:
+
+```
+When a memory is true on one machine only, start its description with "Only on <hostname>:".
+```
+
 **Settings files merge setting by setting.** If two machines changed the same one, each keeps its own value. `status`
 lists those, and the settings that stay on this machine because they could be a secret. No command prints a value.
 
