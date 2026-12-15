@@ -112,7 +112,8 @@ def test_an_edit_to_either_copy_updates_the_one_note(machine: Machine, edited: s
 
 
 def test_it_works_between_machines_that_each_have_one_of_the_projects(tmp_path: Path) -> None:
-    one, two = (Machine(tmp_path / p[-4:], tmp_path / "repo", p) for p in (APP, SITE))
+    one = Machine(tmp_path / "one", tmp_path / "repo", APP)
+    two = Machine(tmp_path / "two", tmp_path / "repo", SITE)
     put(one.memory(APP), "build.md", note("v1", SITE))
     one.sync()
     two.sync()
