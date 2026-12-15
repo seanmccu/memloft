@@ -22,7 +22,9 @@ from memloft.remote import has_credentials
 
 PREFIX = "MEMLOFT_"
 
-Value = str | list[str]
+Value = str | list[str] | bool
+
+TRUE_OR_FALSE = {"true": True, "false": False}
 
 
 class SettingsError(Exception):
@@ -56,6 +58,7 @@ class Settings:
     repo_url: str | None
     machine_name: str
     checkout_folders: tuple[Path, ...]
+    sync_claude_md: bool
     never_sync: tuple[str, ...]
 
 
@@ -109,12 +112,16 @@ def resolve(
             if _same_type(in_file[key], default):
                 value, source = in_file[key], Source.FILE
             else:
-                wanted = 'a list of text, like ["a", "b"]' if isinstance(default, list) else "text, in quotes"
-                problems.append(f"{file}: {key} must be {wanted}")
+                problems.append(f"{file}: {key} must be {_wanted(default)}")
         if key in in_environ:
             text = in_environ[key]
-            value = [part for part in text.split(separator) if part] if isinstance(default, list) else text
             source = Source.ENVIRONMENT
+            if isinstance(default, bool):
+                if text not in TRUE_OR_FALSE:
+                    problems.append(f"{env_name(key)} must be {_wanted(default)}")
+                value = TRUE_OR_FALSE.get(text, default)
+            else:
+                value = [part for part in text.split(separator) if part] if isinstance(default, list) else text
         found[key] = Setting(key, None if value == "" else value, source)
 
     if found["machine.name"].value is None:
@@ -124,9 +131,9 @@ def resolve(
         where = env_name(url.key) if url.source is Source.ENVIRONMENT else f"{file}: {url.key}"
         problems.append(f"{where} has a user name, password or token in it: take it out, and let git sign in itself")
 
-    folders = found["checkouts.folders"]
+    folders, never_sync = found["checkouts.folders"], found["settings.never_sync"].value
     checkout_folders: list[Path] = []
-    for text in folders.value or []:
+    for text in folders.value if isinstance(folders.value, list) else []:
         folder = _full_path(text, user)
         if folder is None:
             where = env_name(folders.key) if folders.source is Source.ENVIRONMENT else f"{file}: {folders.key}"
@@ -150,7 +157,8 @@ def resolve(
         repo_url=url.value if isinstance(url.value, str) else None,
         machine_name=name if isinstance(name, str) else host,
         checkout_folders=tuple(checkout_folders),
-        never_sync=tuple(found["settings.never_sync"].value or ()),
+        sync_claude_md=found["sync.claude_md"].value is True,
+        never_sync=tuple(never_sync) if isinstance(never_sync, list) else (),
     )
 
 
@@ -219,7 +227,15 @@ def _flatten(table: Mapping[str, Any], stop_at: Collection[str] = (), parent: st
     return flat
 
 
+def _wanted(default: Value) -> str:
+    if isinstance(default, bool):
+        return "true or false"
+    return 'a list of text, like ["a", "b"]' if isinstance(default, list) else "text, in quotes"
+
+
 def _same_type(value: object, default: Value) -> bool:
+    if isinstance(default, bool):
+        return isinstance(value, bool)
     if isinstance(default, list):
         return isinstance(value, list) and all(isinstance(item, str) for item in value)
     return isinstance(value, str)

@@ -3,16 +3,27 @@ import pytest
 from memloft.allowlist import allowed
 
 
-def test_notes_and_the_settings_file_are_allowed() -> None:
-    assert allowed("projects/C--Users-you-git-app/memory/build-steps.md")
-    assert allowed("settings.json")
+@pytest.mark.parametrize(
+    "path",
+    [
+        "projects/C--Users-you-git-app/memory/build-steps.md",
+        "settings.json",
+        "CLAUDE.md",
+        "CLAUDE.conflict-1f0c5a7e9b21.md",
+    ],
+)
+def test_what_is_synced_is_allowed(path: str) -> None:
+    assert allowed(path)
 
 
 @pytest.mark.parametrize(
     "path",
     [
         ".credentials.json",
-        "CLAUDE.md",
+        "CLAUDE.local.md",
+        "CLAUDE.conflict-notes.md",
+        "deeper/CLAUDE.md",
+        "projects/CLAUDE.md",
         "settings.local.json",
         "projects/app/settings.json",
         "history.jsonl",

@@ -11,7 +11,7 @@ from memloft import __version__, setup, transcripts
 from memloft.checkouts import find_checkouts
 from memloft.git import GitError, look, remote_url
 from memloft.home import Home
-from memloft.notes import Notes, gather
+from memloft.notes import Notes, gather, with_claude_md
 from memloft.projects import Checkout, Projects, Reason, add_checkouts, find_projects
 from memloft.remote import why_not_private
 from memloft.settings import Setting, Settings, SettingsError, Source, env_name, load
@@ -109,13 +109,18 @@ def main(argv: list[str] | None = None) -> int:
 
 def init(home: Home, settings: Settings, url: str, config: Path) -> int:
     check_settings(settings, url)
+
+    def collect() -> Notes:
+        notes = gather(home.claude_projects, projects_here(home, settings).found)
+        return with_claude_md(notes, home.claude) if settings.sync_claude_md else notes
+
     notes = setup.init(
         home,
         url,
         config,
         machine=settings.machine_name,
         why_not_private=why_not_private,
-        gather=lambda: gather(home.claude_projects, projects_here(home, settings).found),
+        gather=collect,
     )
     print(init_text(notes, url))
     for note in notes.conflicts:
@@ -141,7 +146,8 @@ def check_settings(settings: Settings, url: str) -> None:
 
 
 def init_text(notes: Notes, url: str) -> str:
-    lines = [f"Set up the memory repo {url} with {len(notes.files)} notes from {notes.projects} projects."]
+    claude_md = " and your CLAUDE.md" if notes.has_claude_md else ""
+    lines = [f"Set up the memory repo {url} with {notes.count} notes from {notes.projects} projects{claude_md}."]
     if notes.conflicts:
         lines.append(f"{len(notes.conflicts)} more are conflicts. They stay on this machine only, as they are.")
     return "\n".join(lines)
@@ -195,6 +201,8 @@ def config_text(settings: Settings, home: Home) -> str:
 
 
 def _shown(setting: Setting) -> str:
+    if isinstance(setting.value, bool):
+        return "true" if setting.value else "false"
     if not setting.value:
         return "(none)"
     return setting.value if isinstance(setting.value, str) else ", ".join(setting.value)
