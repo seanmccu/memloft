@@ -95,7 +95,7 @@ memloft init <repo-url> [--no-hooks]
 Sets up the first machine. The repo has to exist already and be private; it can be empty. memloft:
 
 1. clones it into `~/.memloft`;
-2. adds memloft's layout and this machine's memories to the repo, and pushes;
+2. adds memloft's layout, this machine's memories and the user's `~/.claude/CLAUDE.md` to the repo, and pushes;
 3. writes `repo.url` to `~/.memloft/config.toml`, or to the file `--config` names, which can be a new one;
 4. installs the hooks, as [`hooks install`](#hooks-install) does, unless given `--no-hooks`.
 
@@ -137,8 +137,12 @@ was at the last sync:
 |---|---|
 | one side changed, added or deleted it | the other side gets the same change |
 | both sides made the same change | nothing to do |
-| both sides changed it differently | a conflict: both versions are kept, this machine's as `<note>.conflict-<hash>.md` |
+| both sides changed it differently | a conflict: both versions are kept, this machine's as `<name>.conflict-<hash>.md` |
 | one side deleted it, the other changed it | a conflict: the changed version is kept |
+
+`~/.claude/CLAUDE.md` syncs the same way, unless `sync.claude_md` is `false`. In a conflict, Claude Code follows the
+repo's version, since it only loads `CLAUDE.md`: move what is still needed from `CLAUDE.conflict-<hash>.md` into it,
+then delete that file.
 
 `settings.json` and `settings.local.json` merge key by key. A key both sides changed isn't a conflict: each machine
 keeps its own value, and `status` lists the key. Values held back as secrets aren't merged: `status` lists their keys
