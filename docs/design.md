@@ -107,6 +107,19 @@ claude-code/
 - **The settings files are stored without the values held back** as secrets.
 - The folder per agent leaves room for other agents without moving anything.
 
+## memloft's own files
+
+memloft keeps its own files on each machine in `~/.memloft`. None of them are synced.
+
+| Path | What |
+|---|---|
+| `config.toml` | the user's settings |
+| `repo/` | memloft's working copy of the memory repo |
+| `manifest.json` | what every synced file looked like at the last sync |
+
+Settings are read in three layers, and a later one wins: the defaults that ship in the package, `config.toml`, then
+environment variables (`MEMLOFT_<TABLE>_<KEY>`).
+
 ## It syncs from Claude Code's hooks
 
 memloft runs from Claude Code's hooks. There is no daemon or background service to install or keep running.

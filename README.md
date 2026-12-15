@@ -9,8 +9,35 @@ It's for people who use Claude Code on more than one computer, or in more than o
 The design is in [docs/design.md](docs/design.md), and the commands, options and settings it is built to are in
 [docs/cli.md](docs/cli.md).
 
-**Status:** being built, nothing to use yet. The command installs and prints its help; the work is tracked in this
+**Status:** being built, nothing to use yet. So far the command only reads its settings; the work is tracked in this
 repo's issues.
+
+## Settings
+
+| Setting | Environment variable | Default | What it is |
+|---|---|---|---|
+| `repo.url` | `MEMLOFT_REPO_URL` | none | the URL of your memory repo, the private git repo memloft syncs through |
+| `checkouts.folders` | `MEMLOFT_CHECKOUTS_FOLDERS` | none | folders to search for checkouts Claude Code hasn't opened on this machine yet |
+
+Set them in `~/.memloft/config.toml`, which memloft works without:
+
+```toml
+[repo]
+url = "git@github.com:you/memories.git"
+
+[checkouts]
+folders = ["~/git", "~/work"]
+```
+
+memloft reads the defaults that ship with it first, then this file, then the environment variables; a later one wins.
+
+- A folder is a full path, or starts with `~/`.
+- In an environment variable, a list is separated the way `PATH` is: `;` on Windows, `:` elsewhere. An empty variable
+  counts as not set.
+- A setting memloft doesn't know is a warning. A value of the wrong type is an error.
+
+`memloft config` shows every setting, its value, and where the value came from; `--json` prints the same for scripts.
+`--config FILE` reads another settings file.
 
 ## Working on it
 
@@ -48,7 +75,7 @@ Both run in the `pypi` environment, which only runs from `main` and `v*` tags.
 
 | Path | What |
 |---|---|
-| `src/memloft/` | the package; `cli.py` is the `memloft` command |
+| `src/memloft/` | the package; `cli.py` is the `memloft` command, `defaults.toml` the settings and their defaults |
 | `tests/` | its tests (pytest) |
 | `docs/design.md` | the design |
 | `docs/cli.md` | the command-line interface: commands, options, output, exit codes, settings |
