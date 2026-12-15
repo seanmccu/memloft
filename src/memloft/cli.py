@@ -5,28 +5,44 @@ import io
 import json
 import os
 import sys
+import time
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
+from functools import cache
 from pathlib import Path
+from shutil import which
 
-from memloft import __version__, claude_code, consolidate, github, machine_sync, report, setup, transcripts
+from memloft import (
+    __version__,
+    claude_code,
+    claude_hooks,
+    consolidate,
+    github,
+    hook_events,
+    hook_state,
+    machine_sync,
+    report,
+    setup,
+    transcripts,
+)
 from memloft.checkouts import find_checkouts
+from memloft.claude_hooks import HooksError
 from memloft.consolidate import ConsolidateError
 from memloft.git import GitError, look, remote_url
 from memloft.home import Home
 from memloft.machine_sync import File, NotReady, Scope
 from memloft.manifest import ManifestError
 from memloft.notes import Notes, gather, with_claude_md
-from memloft.projects import Checkout, Projects, add_checkouts, find_projects
+from memloft.projects import Checkout, Projects, add_checkouts, find_projects, project_key
 from memloft.proposals import ANSWER, Ask, AskError, Task
 from memloft.remote import why_not_private
 from memloft.settings import Setting, Settings, SettingsError, Source, env_name, load
+from memloft.sync import Side
 from memloft.working_copy import WorkingCopy
 
 DESCRIPTION = (
     "Back up the memories Claude Code keeps, sync them across your machines through a private git repo of your own, "
-    "and consolidate what each machine learned. It doesn't run by itself yet: run memloft "
-    "sync when you want to sync."
+    "and consolidate what each machine learned. Claude Code's hooks run it while you work, and memloft sync syncs now."
 )
 
 
@@ -41,6 +57,7 @@ def parser() -> argparse.ArgumentParser:
     ):
         p_setup = _add_command(commands, name, about)
         p_setup.add_argument("url", metavar="<repo-url>", help="an HTTPS or SSH URL of a private git repo of yours")
+        p_setup.add_argument("--no-hooks", action="store_true", help="don't turn automatic sync on")
     _add_command(commands, "sync", "pull, merge and push everything now")
     status = _add_command(commands, "status", "show what is synced, waiting or in conflict. Changes nothing")
     _add_command(commands, "diff", "show what a sync would change, line by line. Changes no memories")
@@ -50,7 +67,14 @@ def parser() -> argparse.ArgumentParser:
         "have Claude Code settle conflicts and duplicate notes, and open a pull request in the memory repo",
     )
     config = _add_command(commands, "config", "show the settings and where each came from. Changes nothing")
-    for p_json in (status, config):
+    hooks = _add_command(commands, "hooks", "turn automatic sync on or off on this machine")
+    hook_commands = hooks.add_subparsers(title="commands", dest="hooks_command", metavar="<command>")
+    _add_command(hook_commands, "install", "turn automatic sync on: add memloft's hooks to Claude Code's settings")
+    _add_command(hook_commands, "remove", "turn automatic sync off: take memloft's hooks out again")
+    hooks_status = _add_command(hook_commands, "status", "say whether automatic sync is on. Changes nothing")
+    _add_command(hook_commands, "run", "what the installed hooks call; not for use by hand")
+    hooks.set_defaults(print_help=hooks.print_help)
+    for p_json in (status, config, hooks_status):
         p_json.add_argument("--json", action="store_true", help="print one JSON object, for scripts")
     return p
 
@@ -86,10 +110,16 @@ def main(argv: list[str] | None = None) -> int:
     # A path can hold characters a redirected Windows output can't encode: print those escaped instead of failing
     if isinstance(sys.stdout, io.TextIOWrapper):
         sys.stdout.reconfigure(errors="backslashreplace")
+    argv = sys.argv[1:] if argv is None else argv
+    if _is_hook_run(argv):
+        return run_hook(argv)
     p = parser()
     args = p.parse_args(argv)
     if args.command is None:
         p.print_help(sys.stdout)
+        return 0
+    if args.command == "hooks" and args.hooks_command is None:
+        args.print_help(sys.stdout)
         return 0
     home = Home(Path.home())
     try:
@@ -107,16 +137,25 @@ def main(argv: list[str] | None = None) -> int:
         for problem in e.problems:
             print(f"memloft: error: {problem}", file=sys.stderr)
         return 1
-    except (AskError, ConsolidateError, GitError, ManifestError, NotReady, OSError, setup.SetupError) as e:
+    except (
+        AskError,
+        ConsolidateError,
+        GitError,
+        HooksError,
+        ManifestError,
+        NotReady,
+        OSError,
+        setup.SetupError,
+    ) as e:
         print(f"memloft: error: {e}", file=sys.stderr)
         return 1
 
 
 def run(args: argparse.Namespace, home: Home, settings: Settings) -> int:
     if args.command == "init":
-        return init(home, settings, args.url, args.config or home.config, quiet=args.quiet)
+        return init(home, settings, args.url, args.config, hooks=not args.no_hooks, quiet=args.quiet)
     if args.command == "join":
-        return join(home, settings, args.url, args.config or home.config, quiet=args.quiet)
+        return join(home, settings, args.url, args.config, hooks=not args.no_hooks, quiet=args.quiet)
     if args.command == "sync":
         return sync(home, settings, quiet=args.quiet)
     if args.command == "status":
@@ -125,6 +164,14 @@ def run(args: argparse.Namespace, home: Home, settings: Settings) -> int:
         return diff(home, settings, quiet=args.quiet)
     if args.command == "consolidate":
         return consolidate_memories(home, settings, quiet=args.quiet)
+    if args.command == "hooks":
+        if args.hooks_command == "install":
+            install_hooks(home, args.config, quiet=args.quiet)
+        elif args.hooks_command == "remove":
+            remove_hooks(home, quiet=args.quiet)
+        else:
+            hooks_status(home, quiet=args.quiet, as_json=args.json)
+        return 0
     if args.json:
         print(config_json(settings))
     elif not args.quiet:
@@ -132,7 +179,7 @@ def run(args: argparse.Namespace, home: Home, settings: Settings) -> int:
     return 0
 
 
-def init(home: Home, settings: Settings, url: str, config: Path, *, quiet: bool) -> int:
+def init(home: Home, settings: Settings, url: str, config: Path | None, *, hooks: bool, quiet: bool) -> int:
     check_settings(settings, url)
     projects = projects_here(home, settings)
 
@@ -143,7 +190,7 @@ def init(home: Home, settings: Settings, url: str, config: Path, *, quiet: bool)
     notes = setup.init(
         home,
         url,
-        config,
+        config or home.config,
         machine=settings.machine_name,
         why_not_private=why_not_private,
         gather=collect,
@@ -151,16 +198,35 @@ def init(home: Home, settings: Settings, url: str, config: Path, *, quiet: bool)
     if not quiet:
         claude_md = " and your CLAUDE.md" if notes.has_claude_md else ""
         print(f"Set up the memory repo {url} with {notes.count} notes from {notes.projects} projects{claude_md}.")
-    return first_sync(home, settings, projects, quiet=quiet)
+    return finish_setup(home, settings, projects, config, hooks=hooks, quiet=quiet)
 
 
-def join(home: Home, settings: Settings, url: str, config: Path, *, quiet: bool) -> int:
+def join(home: Home, settings: Settings, url: str, config: Path | None, *, hooks: bool, quiet: bool) -> int:
     check_settings(settings, url)
     projects = projects_here(home, settings)
-    setup.join(home, url, config, why_not_private=why_not_private)
+    setup.join(home, url, config or home.config, why_not_private=why_not_private)
     if not quiet:
         print(f"This machine now uses the memory repo {url}.")
-    return first_sync(home, settings, projects, quiet=quiet)
+    return finish_setup(home, settings, projects, config, hooks=hooks, quiet=quiet)
+
+
+def finish_setup(
+    home: Home, settings: Settings, projects: Projects, config: Path | None, *, hooks: bool, quiet: bool
+) -> int:
+    """The last steps of init and join, once this machine has its working copy. One that fails doesn't stop the other:
+    running init or join again is refused from here on."""
+    problem = None
+    if hooks:
+        try:
+            install_hooks(home, config, quiet=quiet)
+        except (HooksError, OSError) as e:
+            problem = NotReady(
+                f"this machine is set up, but automatic sync isn't on: {e}. Then run memloft hooks install"
+            )
+    code = first_sync(home, settings, projects, quiet=quiet)
+    if problem:
+        raise problem
+    return code
 
 
 def first_sync(home: Home, settings: Settings, projects: Projects, *, quiet: bool) -> int:
@@ -193,6 +259,8 @@ def sync_projects(
         why_not_private=why_not_private,
         waiting=lambda: _say_waiting(quiet),
     )
+    # Sessions that are open now have to be told what arrived
+    hook_state.record(home, done)
     if not quiet and (done.changes or say_nothing_to_do):
         print(report.sync_text(done, copy.url()))
     for file in done.busy:
@@ -263,6 +331,93 @@ def scope_of(settings: Settings, projects: Projects) -> Scope:
     return Scope(projects.found, claude_md=settings.sync_claude_md)
 
 
+def install_hooks(home: Home, config: Path | None, *, quiet: bool) -> None:
+    changed = claude_hooks.install(home.claude_settings, claude_hooks.command(config))
+    if not quiet:
+        print(f"Automatic sync is {'now on' if changed else 'already on'}: the hooks are in {home.claude_settings}.")
+    if which("memloft") is None:
+        print(
+            "memloft: warning: the hooks run the memloft command, which isn't on the PATH: until it is, nothing syncs "
+            "by itself",
+            file=sys.stderr,
+        )
+
+
+def remove_hooks(home: Home, *, quiet: bool) -> None:
+    changed = claude_hooks.remove(home.claude_settings)
+    if not quiet:
+        print(f"Automatic sync is {'now off' if changed else 'already off'}. memloft sync still works.")
+
+
+def hooks_status(home: Home, *, quiet: bool, as_json: bool) -> None:
+    events = claude_hooks.installed(home.claude_settings)
+    if as_json:
+        print(report.hooks_json(home.claude_settings, events))
+    elif not quiet:
+        print(report.hooks_text(home.claude_settings, events))
+
+
+def _is_hook_run(argv: Sequence[str]) -> bool:
+    """Whether this is memloft hooks run, with anything else on the command line too."""
+    words = []
+    arguments = iter(argv)
+    for argument in arguments:
+        if argument == "--config":
+            next(arguments, None)
+        elif not argument.startswith("-"):
+            words.append(argument)
+    return words[:2] == ["hooks", "run"]
+
+
+def run_hook(argv: Sequence[str]) -> int:
+    """memloft hooks run. Whatever goes wrong, it exits with 0: Claude Code takes 2 as an order to block."""
+    name = ""
+    try:
+        if {"-h", "--help", "--version"} & set(argv):
+            parser().parse_args(argv)
+        # Arguments it doesn't know are left alone: a later version's hooks may have them
+        options = argparse.ArgumentParser(add_help=False, allow_abbrev=False, exit_on_error=False)
+        options.add_argument("--config", type=Path)
+        args, _ = options.parse_known_args(argv)
+        if sys.stdin is None or sys.stdin.isatty():
+            raise ValueError("memloft hooks run is for Claude Code's hooks, which pass it an event: run memloft sync")
+        event = hook_events.read_event(sys.stdin.buffer.read(), os.environ)
+        name = event.name
+        home = Home(Path.home())
+        settings = load(home, os.environ, args.config)
+        answer = hook_events.handle(
+            event, home, hook_work(home, settings), pull_seconds=settings.pull_minutes * 60, now=time.time()
+        )
+    except SystemExit:
+        return 0  # the help, or a wrong command line, which argparse has printed
+    except Exception as e:
+        answer = hook_events.Answer(for_user=(f"{e or type(e).__name__}",))
+    text = hook_events.to_json(name, answer)
+    if text:
+        print(text)
+    return 0
+
+
+def hook_work(home: Home, settings: Settings) -> hook_events.Work:
+    """The slow things a hook may need, none of them done until it does."""
+    # A hook can need them twice, and finding them asks git about every checkout
+    scope = cache(lambda: scope_of(settings, projects_here(home, settings)))
+
+    def sync() -> machine_sync.Report:
+        copy = machine_sync.open_repo(home, settings.repo_url)
+        return machine_sync.sync(home, copy, scope(), machine=settings.machine_name, why_not_private=why_not_private)
+
+    def has_changes() -> bool:
+        copy = machine_sync.open_repo(home, settings.repo_url)
+        return any(change.origin is Side.MACHINE for change in machine_sync.state(home, copy, scope()).waiting)
+
+    def project(folder: str) -> str | None:
+        checkout = look(folder).checkout
+        return project_key(checkout.remote) if checkout and checkout.remote else None
+
+    return hook_events.Work(sync, has_changes, lambda: hook_events.fingerprint(home.claude), project)
+
+
 def _say_waiting(quiet: bool) -> None:
     if not quiet:
         print("memloft: waiting for another memloft on this machine to finish", file=sys.stderr)
@@ -323,6 +478,8 @@ def config_text(settings: Settings, home: Home) -> str:
 def _shown(setting: Setting) -> str:
     if isinstance(setting.value, bool):
         return "true" if setting.value else "false"
+    if isinstance(setting.value, int):
+        return str(setting.value)
     if not setting.value:
         return "(none)"
     return setting.value if isinstance(setting.value, str) else ", ".join(setting.value)

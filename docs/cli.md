@@ -100,7 +100,8 @@ Sets up the first machine. The repo has to exist already and be private; it can 
 2. adds memloft's layout, this machine's memories and the user's `~/.claude/CLAUDE.md` to the repo, and pushes;
 3. writes `repo.url` to `~/.memloft/config.toml`, or to the file `--config` names, which can be a new one;
 4. runs a first [`sync`](#sync), which records what later syncs compare with;
-5. installs the hooks, as [`hooks install`](#hooks-install) does, unless given `--no-hooks`.
+5. installs the hooks, as [`hooks install`](#hooks-install) does, unless given `--no-hooks`. If it can't, the machine
+   is still set up: it says what to fix and exits with 1.
 
 This uploads memories. To see first which projects memloft finds on this machine, run `memloft status`, which works
 before `init`.
@@ -287,6 +288,8 @@ memloft hooks install
 Turns automatic sync on for this machine: adds memloft's hooks to `~/.claude/settings.json` and leaves everything else
 in the file alone. Running it again changes nothing. If the file isn't valid JSON, memloft stops and leaves it as it is.
 
+The hooks run `memloft` by name, so it has to be on the PATH. If it isn't, memloft adds them and warns.
+
 memloft's own hooks are never synced, though the rest of `settings.json` is. So turning automatic sync on or off on one
 machine doesn't change the others.
 
@@ -342,10 +345,17 @@ keep working with the hooks an older one installed.
 | `UserPromptSubmit` | the user sends a message | pulls, if the last pull was at least `hooks.pull_minutes` ago |
 | `Stop` | Claude finishes a turn | pushes, if a synced file changed |
 
+A pull and a push are each a whole [`sync`](#sync), so a push also brings in what the repo has.
+
 - **It always exits with 0,** whatever goes wrong, even when given arguments it doesn't know. Claude Code takes exit
   code 2 from a hook as an order to block: it would drop the user's message, or keep Claude from ending its turn.
-- **It answers in Claude Code's JSON format for hooks.** After a pull, it tells Claude which notes are new or changed.
-  Errors and new conflicts are shown to the user, and the session carries on.
+- **It answers in Claude Code's JSON format for hooks.** At `SessionStart` and `UserPromptSubmit`, it tells Claude
+  which of the project's notes, or of the files in `~/.claude`, are new, changed or deleted since the session was last
+  told, whether this hook, another session or `memloft sync` pulled them. Errors and new conflicts are shown to the
+  user, and the session carries on. A push that keeps failing for the same reason is tried after every turn but shown
+  once.
+- **Claude Code stops waiting** for it after 60 seconds, or 30 for `UserPromptSubmit`. The next sync finishes what was
+  cut off. Running `hooks install` again keeps a `timeout` the user changed.
 - **It reads the settings file the hooks were installed with.** When `hooks install`, `init` or `join` is given
   `--config FILE`, the installed hooks carry the file's full path.
 
