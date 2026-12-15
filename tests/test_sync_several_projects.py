@@ -388,3 +388,35 @@ def test_machines_that_sync_at_random_end_up_the_same_and_lose_nothing(tmp_path:
                 if e.kept
             }
             assert results[project].writes == () and results[project].busy == ()
+
+
+ONLY_ON_PC = b'---\nname: build\nmetadata:\n  machine: "pc"\n  repos: [github.com/you/site]\n---\nv1\n'
+
+
+def test_a_machine_dropped_from_a_copy_is_put_back(machine: Machine) -> None:
+    shared(machine, ONLY_ON_PC)
+    put(machine.memory(SITE), COPY, note("v2", SITE))
+    machine.sync()
+    (restored,) = machine.notes(SITE).values()
+    assert b'machine: "pc"' in restored and b"v2" in restored
+    assert machine.notes(APP) == notes(machine.stored(APP)) == {"build.md": restored}
+    assert settled(machine)
+
+
+@pytest.mark.parametrize("crash", [True, False])
+def test_a_copy_that_dropped_its_machine_and_this_project_reaches_the_note_before_it_goes(
+    machine: Machine, monkeypatch: pytest.MonkeyPatch, crash: bool
+) -> None:
+    shared(machine, ONLY_ON_PC)
+    put(machine.memory(SITE), COPY, note("v2", APP))
+    if crash:
+        with monkeypatch.context() as m:
+            m.setattr(files, "replace", lambda *_: (_ for _ in ()).throw(OSError("the disk is full")))
+            with pytest.raises(OSError, match="full"):
+                machine.sync(save=False)
+        assert machine.notes(SITE) == {COPY: note("v2", APP)}
+    machine.sync()
+    (stored,) = notes(machine.stored(APP)).values()
+    assert b'machine: "pc"' in stored and b"v2" in stored
+    assert machine.notes(APP) == {"build.md": stored} and machine.notes(SITE) == {}
+    assert settled(machine)

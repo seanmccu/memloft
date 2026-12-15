@@ -147,6 +147,10 @@ A note that lists other projects in its `repos:` field is copied into their fold
 `<note>.from-<project>-<hash>.md`, and an edit to a copy changes the note. Deleting a copy doesn't delete the note: it
 counts as a conflict, for consolidation to settle ([how that works](design.md#notes-about-several-projects)).
 
+A note with a `machine:` field in its frontmatter [is about that machine only](design.md#notes-that-are-true-on-one-machine).
+It syncs like any other, and its line in `MEMORY.md` says which machine it is about. If Claude dropped the field while
+rewriting the note, `sync` puts it back.
+
 `~/.claude/CLAUDE.md` syncs the same way, unless `sync.claude_md` is `false`. In a conflict, Claude Code follows the
 repo's version, since it only loads `CLAUDE.md`: move what is still needed from `CLAUDE.conflict-<hash>.md` into it,
 then delete that file.

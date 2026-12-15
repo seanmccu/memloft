@@ -4,7 +4,7 @@ import hashlib
 import re
 from typing import NamedTuple
 
-from memloft.index import frontmatter_lines
+from memloft.frontmatter import names
 from memloft.projects import project_key
 from memloft.versions import original_name
 
@@ -23,27 +23,7 @@ def listed_projects(note: bytes) -> frozenset[str]:
     Claude and Claude Code both rewrite frontmatter in their own way."""
     if b"repos:" not in note:
         return frozenset()
-    values: list[str] = []
-    field: int | None = None  # how far repos: is indented, while its value goes on
-    in_metadata = False
-    indent: int | None = None  # of the keys directly under metadata:
-    for line in frontmatter_lines(note):
-        text = re.sub(r"(^|\s)#.*", "", line).strip()
-        if not text:
-            continue
-        depth = len(line) - len(line.lstrip())
-        if field is not None and (depth > field or (depth == field and text.startswith("-"))):
-            values.append(text)
-            continue
-        field = None
-        if depth == 0:
-            in_metadata, indent = text == "metadata:", None
-        elif in_metadata and indent is None:
-            indent = depth
-        if re.match(r"repos:(\s|$)", text) and (depth == 0 or (in_metadata and depth == indent)):
-            field = depth
-            values.append(text.removeprefix("repos:"))
-    words = re.findall(r"[^\s,\[\]\"']+", " ".join(values))
+    words = (word for name in names(note, "repos") or () for word in re.split(r"[\s,]+", name))
     keys = (project_key(word) or project_key(f"https://{word}") for word in words)
     return frozenset(key for key in keys if key)
 

@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pytest
 
-from memloft.index import contents, entry, frontmatter, rebuild
+from memloft.index import contents, entry, rebuild
 
 BUILD = b"""---
 name: build-steps
@@ -23,21 +23,17 @@ def test_each_note_gets_a_line_with_its_name_and_description() -> None:
 
 
 @pytest.mark.parametrize(
-    ("value", "description"),
+    ("frontmatter", "line"),
     [
-        ("plain text", "plain text"),
-        ("colons: fine, and so is issue #5", "colons: fine, and so is issue #5"),  # not valid YAML, but Claude does it
-        ("'it''s quoted'", "it's quoted"),
-        (r'"a path \d YAML refuses"', r"a path \d YAML refuses"),
-        (r'"two\nlines"', "two lines"),
-        (">-\n  folded\n  text", "folded text"),
-        ("starts here\n  and goes on", "starts here and goes on"),
+        ("description: Runs from D:\nmachine: desktop-2", "- [n](n.md) — only on desktop-2: Runs from D:"),
+        ("machine: [desktop-2, laptop-7]", "- [n](n.md) — only on desktop-2, laptop-7"),
+        ("description: Runs from D:\nmachine:", "- [n](n.md) — Runs from D:"),
     ],
 )
-def test_a_description_is_one_line_however_it_is_written(value: str, description: str) -> None:
-    note = f"---\nname: n\ndescription: {value}\nother: x\n---\n"
-    for text in (note, note.replace("\n", "\r\n")):
-        assert frontmatter(text.encode())["description"] == description
+def test_a_note_about_one_machine_says_which(frontmatter: str, line: str) -> None:
+    note = f"---\nname: n\n{frontmatter}\n---\n".encode()
+    assert entry("n.md", note) == line
+    assert contents({"n.md": note}, contents({"n.md": note})) == f"{line}\n".encode()
 
 
 @pytest.mark.parametrize(

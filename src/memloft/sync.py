@@ -18,6 +18,7 @@ from enum import StrEnum
 from pathlib import Path
 
 from memloft import files
+from memloft.frontmatter import machines, with_machines
 from memloft.index import rebuild
 from memloft.manifest import Entries, Entry, Manifest, Pair
 from memloft.notes import (
@@ -270,31 +271,49 @@ def waiting_conflicts(entries: Entries) -> set[str]:
 
 
 def _step(name: str, machine: Snapshot, repo: Snapshot, last: Entries, left_out: Mapping[str, str]) -> Step:
-    mine, stored, entry = machine.notes.get(name), repo.notes.get(name), last.get(name)
+    found, stored, entry = machine.notes.get(name), repo.notes.get(name), last.get(name)
+    mine = _with_its_machines(found, stored, entry)
     ours, theirs = (None if note is None else digest(note) for note in (mine, stored))
     before = entry.digest if entry else None
-    to_machine, to_repo = Write(Side.MACHINE, name, mine, stored), Write(Side.REPO, name, stored, mine)
+    to_machine, to_repo = Write(Side.MACHINE, name, found, stored), Write(Side.REPO, name, stored, mine)
+    restore = () if mine == found else (Write(Side.MACHINE, name, found, mine),)
     if ours == theirs:
         unchanged = entry if ours == before else None
-        return Step((), {} if ours is None else {name: unchanged or Entry(ours)})
+        return Step(restore, {} if mine is None else {name: unchanged or _entry(mine)})
     if ours == before:
-        return Step((to_machine,), {} if theirs is None else {name: Entry(theirs)})
+        return Step((to_machine,), {} if stored is None else {name: _entry(stored)})
     if theirs == before:
-        return Step((to_repo,), {} if ours is None else {name: Entry(ours)})
+        return Step((*restore, to_repo), {} if mine is None else {name: _entry(mine)})
 
     # Both sides changed it since the last sync: a conflict
-    if mine is None or ours is None:
-        assert theirs is not None  # or ours == theirs
-        return Step((to_machine,), {name: Entry(theirs, kept=True)})
-    if theirs is None:
-        return Step((to_repo,), {name: Entry(ours, kept=True)})
+    if mine is None:
+        assert stored is not None  # or ours == theirs
+        return Step((to_machine,), {name: _entry(stored, kept=True)})
+    if stored is None:
+        return Step((*restore, to_repo), {name: _entry(mine, kept=True)})
     # The repo's version keeps the name, since other machines have it already. This machine's is safe under its own
     # name on both sides before its file is replaced.
     second = _second_name(name, mine, machine, repo, left_out)
     return Step(
         (Write(Side.MACHINE, second, None, mine), Write(Side.REPO, second, None, mine), to_machine),
-        {name: Entry(theirs), second: Entry(ours)},
+        {name: _entry(stored), second: _entry(mine)},
     )
+
+
+def _entry(note: bytes, kept: bool = False) -> Entry:
+    return Entry(digest(note), kept, machines=machines(note) or ())
+
+
+def _with_its_machines(note: bytes | None, stored: bytes | None, entry: Entry | None) -> bytes | None:
+    """This machine's copy of a note, with its machine: field put back if it had one at the last sync and has none now:
+    Claude can drop it while rewriting the note, and the note would then read as true on every machine.
+
+    If the repo has the same note without the field, it was taken out there, and an earlier sync was cut short."""
+    if note is None or entry is None or not entry.machines or machines(note) is not None:
+        return note
+    if stored is not None and digest(stored) == digest(note):
+        return note
+    return with_machines(note, entry.machines)
 
 
 def _copy_step(
@@ -313,18 +332,19 @@ def _copy_step(
     # What the note says once that's done decides whether a copy stays here
     entries = dict(step.entries)
     writes: list[Write] = []
+    removed: list[Write] = []  # last, once the repo has what was in them
     for write in step.writes:
         if write.side is Side.MACHINE and write.after is not None and not is_about(project, write.name, write.after):
             entries.pop(write.name, None)
-            if write.before is None:
-                continue
-            write = replace(write, after=None)
-        writes.append(write)
-    if name in entries and mine is not None and all(w.side is Side.REPO for w in writes):
+            if write.before is not None:
+                removed.append(replace(write, after=None))
+        else:
+            writes.append(write)
+    if name in entries and mine is not None and all(write.side is Side.REPO for write in writes):
         if not is_about(project, name, mine):
             del entries[name]
-            writes.append(Write(Side.MACHINE, name, mine, None))
-    return Step(tuple(writes), entries)
+            removed.append(Write(Side.MACHINE, name, mine, None))
+    return Step((*writes, *removed), entries)
 
 
 def _without_unknown_copies(machine: Snapshot, stored: Stored) -> Snapshot:

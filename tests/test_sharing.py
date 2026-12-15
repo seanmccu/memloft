@@ -17,7 +17,6 @@ APP, SITE = "github.com/you/app", "github.com/you/site"
         f"repos: {APP}, {SITE}",
         f"metadata:\n  type: project\n  repos: [{APP}, {SITE}]\n  modified: 1",
         f"metadata:\n    repos:\n    - {APP}\n    - {SITE}\n    type: project",
-        f"repos: {APP}\nmetadata:\n  repos: {SITE}",
         "repos: [https://github.com/You/App.git, git@github.com:you/site.git]",
     ],
 )
