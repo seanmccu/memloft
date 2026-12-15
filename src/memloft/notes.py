@@ -54,8 +54,13 @@ class Snapshot:
     new: bool = False  # no notes and no index: nobody has used this folder yet
 
 
+def project_folder(project: str) -> str:
+    """Everything the memory repo holds for a project."""
+    return f"{REPOS}/{project}"
+
+
 def repo_folder(project: str) -> str:
-    return f"{REPOS}/{project}/memory"
+    return f"{project_folder(project)}/memory"
 
 
 def repo_path(project: str, note: str) -> str:

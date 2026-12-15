@@ -20,3 +20,21 @@ def replace(path: Path, content: bytes) -> None:
     except BaseException:
         temporary.unlink(missing_ok=True)
         raise
+
+
+def replace_unchanged(path: Path, before: bytes | None, after: bytes | None) -> bool:
+    """Write after to path, or delete it, if it still holds before. None stands for no file. False if it holds
+    something else, which is left as it is."""
+    try:
+        now = path.read_bytes()
+    except FileNotFoundError:
+        now = None
+    if now == after:
+        return True
+    if now != before:
+        return False
+    if after is None:
+        path.unlink()
+    else:
+        replace(path, after)
+    return True

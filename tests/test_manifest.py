@@ -47,3 +47,11 @@ def test_a_file_from_a_newer_memloft_is_an_error(tmp_path: Path) -> None:
     path.write_text('{"version": 2}', encoding="utf-8")
     with pytest.raises(ManifestError, match="update memloft"):
         load(path, URL)
+
+
+def test_a_manifest_from_before_notes_were_copied_is_read(tmp_path: Path) -> None:
+    path = tmp_path / "manifest.json"
+    save(path, Manifest(URL).updated(PAIR, {"build.md": Entry("abc")}))
+    path.write_text(path.read_text(encoding="utf-8").replace(',\n          "origin": null', ""), encoding="utf-8")
+    assert "origin" not in path.read_text(encoding="utf-8")
+    assert load(path, URL).entries(PAIR) == {"build.md": Entry("abc")}

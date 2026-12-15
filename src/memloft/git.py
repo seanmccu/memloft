@@ -2,8 +2,10 @@
 
 import os
 import subprocess
+from collections.abc import Iterable
 from pathlib import Path
 
+from memloft import files
 from memloft.projects import Checkout, Location, Reason
 
 # Set inside a git hook, where they would point git at the hook's repo instead of the folder asked about
@@ -45,6 +47,32 @@ def remote_url(checkout: Path) -> str | None:
     remotes = (_git(checkout, "remote") or "").split()
     name = "origin" if "origin" in remotes else remotes[0] if len(remotes) == 1 else None
     return _git(checkout, "remote", "get-url", name) if name else None
+
+
+def tracked(checkout: Path, names: Iterable[str]) -> set[str] | None:
+    """Which of these files git has in its index, so the project's own commits carry them. None if checkout isn't one
+    with files in it, such as a bare repo."""
+    names = list(names)
+    # icase: where upper and lower case are the same, a committed claude.local.md is the same file
+    answer = _git(checkout, "ls-files", "-z", "--", *(f":(top,icase,literal){name}" for name in names))
+    if answer is None or _git(checkout, "rev-parse", "--is-inside-work-tree") != "true":
+        return None
+    listed = {path.casefold() for path in answer.split("\0")}
+    return {name for name in names if name.casefold() in listed}
+
+
+def hide(checkout: Path, name: str, pattern: str | None = None) -> None:
+    """Keep git add from taking a file memloft is about to create: unless the project or the user ignores it already,
+    list it, or the pattern it is one of, in the checkout's own .git/info/exclude, which is never committed."""
+    if _git(checkout, "check-ignore", "--quiet", "--", name) is not None:
+        return
+    answer = _git(checkout, "rev-parse", "--git-path", "info/exclude")
+    if answer is None:
+        raise GitError(f"git can't say where {checkout} keeps its list of ignored files")
+    path = checkout / answer
+    old = path.read_bytes() if path.exists() else b""
+    newline = b"" if not old or old.endswith(b"\n") else b"\n"
+    files.replace(path, old + newline + f"/{pattern or name}\n".encode())
 
 
 def _git(folder: Path, *arguments: str) -> str | None:

@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from memloft.manifest import Manifest, Pair
+from memloft.manifest import Entry, Manifest, Pair
 from memloft.sync import Result, sync_claude_md, sync_files, sync_projects
 from memloft.versions import conflict_name, original_name
 
@@ -165,3 +165,11 @@ def test_files_anywhere_can_sync_the_same_way(tmp_path: Path, repo: Path) -> Non
     assert contents(stored) == {"CLAUDE.local.md": b"theirs", copy: b"ours", "README.md": b"theirs"}
     assert result.conflicts == ("CLAUDE.local.md",)
     assert set(manifest.entries(pair)) == {"CLAUDE.local.md", copy}
+
+
+def test_deleting_it_counts_when_only_checkouts_were_synced_beside_it(one: Machine, two: Machine) -> None:
+    in_step(one, two)
+    one.manifest = one.manifest.updated(Pair(str(one.claude.parent / "app"), "x"), {"CLAUDE.local.md": Entry("abc")})
+    one.file.unlink()
+    one.sync()
+    assert one.files() == {}
