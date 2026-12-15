@@ -1,23 +1,13 @@
-# app
+# memloft
 
-Describe the project here: what it does and who it's for.
+Claude Code remembers what it learns about you and your projects, in files on one machine. memloft backs those
+memories up, syncs them across your machines through a private git repo of your own, and consolidates what each
+machine learned, so a correction you give Claude on one computer holds on the others.
 
-## Starting a project from this template
+It's for people who use Claude Code on more than one computer, or in more than one clone of a project.
 
-This repo is a GitHub template (seanmccu/template-python). To start a project:
-
-```
-gh repo create my-project --private --template seanmccu/template-python --clone
-```
-
-Then, in the new repo:
-
-1. Rename the starter: the `app` package folder (`src/app`), `name` and `[project.scripts]` in `pyproject.toml`, the
-   imports, and this README's title. Then run `uv lock`. Or ask the agents to do it as the first task.
-2. Replace the description above and the placeholder code in `src/app/`.
-3. For the agents: `agent-platform rulesets --repo owner/my-project`, then add the repo to `AGENTS_TRIGGERS_REPOS`
-   in your settings and run `agent-platform configure`.
-4. Delete this section.
+**Status:** being built, nothing to use yet. The command installs and prints its help; the work is tracked in this
+repo's issues.
 
 ## Working on it
 
@@ -25,25 +15,40 @@ Needs [uv](https://docs.astral.sh/uv/). It installs the newest patch of the Pyth
 the tools pinned in `uv.lock`.
 
 ```
-uv sync                # install
-uv run app Ada         # run
-uv run pytest          # tests
-uv run ruff check      # lint
-uv run ruff format     # format
-uv run mypy            # types
+uv sync                   # install
+uv run memloft --help     # run
+uv run pytest             # tests
+uv run ruff check         # lint
+uv run ruff format        # format
+uv run mypy               # types
 ```
 
-CI (`.github/workflows/ci.yml`) runs the same checks, plus a secret scan, on every pull request into any branch and on
-every push to `main`. Renovate (`renovate.json`) opens daily update PRs for versions at least 14 days old.
+CI (`.github/workflows/ci.yml`) runs the same checks on Linux, Windows and macOS, plus a secret scan, on every pull
+request into any branch and on every push to `main`. One job, `memloft: all checks`, passes only when all the others
+do; it's the check `main` requires. Renovate (`renovate.json`) opens daily update PRs for versions at least 14 days
+old.
+
+## Releases
+
+`.github/workflows/release.yml` publishes to PyPI through trusted publishing, so no token is stored anywhere:
+
+- **A release:** push a tag `vX.Y.Z` matching the version in `pyproject.toml`. Only the repo's admins can push `v*`
+  tags.
+- **The name placeholder:** run the workflow by hand with `placeholder` on. It publishes a `0.0.0` that only holds the
+  name `memloft` on PyPI, and refuses once the name has any release.
+
+Both run in the `pypi` environment, which only runs from `main` and `v*` tags.
 
 ## Layout
 
 | Path | What |
 |---|---|
-| `src/app/` | the package |
+| `src/memloft/` | the package; `cli.py` is the `memloft` command |
 | `tests/` | its tests (pytest) |
 | `pyproject.toml`, `uv.lock` | the project, its tools, and their pinned versions |
 | `.python-version` | the Python version uv uses (patch releases are taken as they come) |
 | `AGENTS.md` | rules for coding agents working here |
 | `.github/workflows/ci.yml` | CI |
+| `.github/workflows/release.yml` | releases to PyPI |
+| `.github/CODEOWNERS` | who approves changes |
 | `renovate.json` | dependency updates |
