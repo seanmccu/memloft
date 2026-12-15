@@ -88,8 +88,6 @@ SAME = "Always run the whole test suite before pushing a branch"
             APP,
             True,
         ),
-        (note("d", SAME, "  machine: a\n"), note("e", SAME, "  machine: b\n"), APP, False),
-        (note("d", SAME, "  machine: a\n"), note("e", SAME, "  machine: a\n"), APP, True),
         (b"", b"", APP, False),
     ],
 )
@@ -156,11 +154,11 @@ def test_claude_md_is_left_alone_if_it_isnt_synced() -> None:
     assert CLAUDE_MD not in prompt(task, FILES, [], claude_md=False)
 
 
-def test_a_rewritten_note_keeps_its_machine_and_line_endings() -> None:
-    old = note("build", "Runs from D:", "  machine: desktop-2\n").replace(b"\n", b"\r\n")
+def test_a_rewritten_note_keeps_its_line_endings() -> None:
+    old = note("build", "Runs from D:").replace(b"\n", b"\r\n")
     done = settle({**FILES, f"{APP}/build.md": old}, change(f"{APP}/build.md", note("build", "Runs from E:").decode()))
     new = done.files()[f"{APP}/build.md"]
-    assert new is not None and b'  machine: "desktop-2"\r\n' in new and b"E:" in new
+    assert new is not None and b"E:" in new
     assert new.count(b"\n") == new.count(b"\r\n")
 
 

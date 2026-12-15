@@ -396,8 +396,7 @@ def test_looking_ahead_changes_nothing_and_says_what_the_sync_then_does(
 ) -> None:
     pc = Machine(tmp_path / "pc", "app", "app2", "app3")
     pick = random.Random(seed)
-    # The sync puts a dropped machine: field back
-    texts = ["1\n", "2\n", "---\nmachine: pc\n---\n1\n", "---\nname: a\n---\n1\n", None]
+    texts = ["1\n", "2\n", "---\nname: a\n---\n1\n", None]
 
     def change_some(machine: Machine) -> None:
         for folder in machine.scope.projects[APP]:

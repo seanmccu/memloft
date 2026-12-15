@@ -27,8 +27,6 @@ class Entry:
     # One side deleted the file while the other changed it, so it was kept. Since then nobody has touched it, and
     # consolidation hasn't settled it.
     kept: bool = False
-    # What its machine: field named, so that a sync can tell when Claude dropped the field
-    machines: tuple[str, ...] = ()
 
 
 Entries = Mapping[str, Entry]
@@ -101,10 +99,7 @@ def _to_json(manifest: Manifest) -> dict[str, Any]:
             {
                 "machine": pair.machine,
                 "repo": pair.repo,
-                "files": {
-                    name: {"digest": e.digest, "kept": e.kept, "machines": list(e.machines)}
-                    for name, e in sorted(entries.items())
-                },
+                "files": {name: {"digest": e.digest, "kept": e.kept} for name, e in sorted(entries.items())},
             }
             for pair, entries in sorted(manifest.folders.items(), key=lambda item: item[0].machine)
         ],
@@ -120,12 +115,7 @@ def _from_json(data: Any) -> Manifest:
         _typed(data["repo"], str),
         {
             Pair(_typed(folder["machine"], str), _typed(folder["repo"], str)): {
-                name: Entry(
-                    _typed(e["digest"], str),
-                    _typed(e["kept"], bool),
-                    tuple(_typed(machine, str) for machine in _typed(e.get("machines", []), list)),
-                )
-                for name, e in folder["files"].items()
+                name: Entry(_typed(e["digest"], str), _typed(e["kept"], bool)) for name, e in folder["files"].items()
             }
             for folder in data["folders"]
         },

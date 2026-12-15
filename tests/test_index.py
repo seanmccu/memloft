@@ -22,18 +22,9 @@ def test_each_note_gets_a_line_with_its_name_and_description() -> None:
     )
 
 
-@pytest.mark.parametrize(
-    ("frontmatter", "line"),
-    [
-        ("description: Runs from D:\nmachine: desktop-2", "- [n](n.md) — only on desktop-2: Runs from D:"),
-        ("machine: [desktop-2, laptop-7]", "- [n](n.md) — only on desktop-2, laptop-7"),
-        ("description: Runs from D:\nmachine:", "- [n](n.md) — Runs from D:"),
-    ],
-)
-def test_a_note_about_one_machine_says_which(frontmatter: str, line: str) -> None:
-    note = f"---\nname: n\n{frontmatter}\n---\n".encode()
-    assert entry("n.md", note) == line
-    assert contents({"n.md": note}, contents({"n.md": note})) == f"{line}\n".encode()
+def test_a_note_about_one_machine_says_so_in_its_description() -> None:
+    note = b"---\nname: build\ndescription: Only on desktop-2: it runs from D:\nmachine: not-read\n---\n"
+    assert entry("build.md", note) == "- [build](build.md) \u2014 Only on desktop-2: it runs from D:"
 
 
 @pytest.mark.parametrize(

@@ -6,7 +6,7 @@ from pathlib import Path
 
 from memloft import files
 from memloft.allowlist import INDEX
-from memloft.frontmatter import fields, machines
+from memloft.frontmatter import fields
 
 # An index line, as Claude Code or memloft writes it: "- [title](note.md)", and maybe more. A link out of the folder
 # isn't one.
@@ -63,13 +63,9 @@ def contents(notes: Mapping[str, bytes], old: bytes = b"") -> bytes:
 
 
 def entry(file: str, note: bytes) -> str:
-    """A note's index line: its name and description, or its file's name if it doesn't say.
-
-    A note that is true on some machines only says so first, since it would read as true everywhere."""
+    """A note's index line: its name and description, or its file's name if it doesn't say."""
     found = fields(note)
     # A ] would end the link's text early
     title = (found.get("name") or file.removesuffix(".md")).replace("[", "(").replace("]", ")")
-    only_on = machines(note)
-    says = [f"only on {', '.join(only_on)}" if only_on else "", found.get("description", "")]
-    text = ": ".join(part for part in says if part)
+    text = found.get("description")
     return f"- [{title}]({file})" + (f" — {text}" if text else "")
