@@ -35,6 +35,21 @@ Only files that belong to the user. Files committed in a project are never synce
 
 Transcripts are never synced.
 
+**`~/.claude/CLAUDE.md` is synced by default,** and a setting turns that off for users whose dotfiles tool already
+manages it. The user writes this file, not Claude, but it is where rules that apply to every project belong, and
+consolidation needs it to promote a note into such a rule.
+
+### Secrets in settings files
+
+Secret values stay on the machine; the rest of the file syncs. In `settings.json` and `settings.local.json`, memloft
+holds back:
+
+- the whole `env` block, whatever is in it;
+- any other value that looks like a secret, such as a token inside a permission rule or a hook's command.
+
+`memloft status` names the keys it held back, never their values. A sync leaves the values already on a machine as
+they are. Refusing the whole file was the alternative, but then one API key would stop every setting from syncing.
+
 ## An allowlist
 
 `~/.claude` also holds credentials, so memloft works from an allowlist: only the paths listed above ever leave it.
@@ -47,6 +62,10 @@ clone on the same machine, gets a different folder and starts from nothing.
 
 memloft matches folders by the checkout's git remote instead, so every checkout of a project shares one memory.
 Worktrees need nothing extra: Claude Code already gives them the main checkout's memory.
+
+**A checkout with no git remote is left out.** Nothing reliable says it is the same project on another machine, and
+matching by folder name could join two unrelated projects. Its memory and personal files stay on the machine, not
+backed up, and `memloft status` lists it with the reason. Once it has a remote, the next sync includes it.
 
 ## Two layers of consolidation
 
@@ -66,9 +85,41 @@ instead of merging the copies from each machine, so it can't conflict or drift f
 Each user syncs through a git repo of their own. It is never shared with other users, and memloft refuses to sync to
 a public repo.
 
+### Layout
+
+A folder per agent, then a folder per project named after its git remote:
+
+```
+claude-code/
+  home/
+    CLAUDE.md
+    settings.json
+  repos/
+    github.com/<owner>/<name>/
+      CLAUDE.local.md
+      settings.local.json
+      memory/
+        <note>.md
+```
+
+- **Notes are kept byte for byte** as Claude Code wrote them. memloft's own bookkeeping stays out of them.
+- **`MEMORY.md` is not stored,** since each machine rebuilds it from the notes.
+- **The settings files are stored without the values held back** as secrets.
+- The folder per agent leaves room for other agents without moving anything.
+
 ## It syncs from Claude Code's hooks
 
 memloft runs from Claude Code's hooks. There is no daemon or background service to install or keep running.
+
+**Push after every turn.** A turn is one message from the user and everything Claude does until it finishes replying.
+When it ends (the `Stop` hook), memloft checks for changes to the files it syncs. If there are any, it makes one
+commit and pushes it; if not, it uses no network. Pushing on every write (`PostToolUse`) was the alternative, but it
+makes many small commits, can push half-finished edits, and misses notes Claude writes through its shell tool. Changes
+from a turn that never reached its end are still on disk, and the next sync pushes them.
+
+**Pull when a session starts, resumes or has been compacted** (the `SessionStart` hook fires for all three), **and
+during a long session** when the user sends a message (the `UserPromptSubmit` hook) and the last pull was at least
+15 minutes ago. A setting changes the 15 minutes. An idle session doesn't pull.
 
 ## How Claude Code behaves
 
