@@ -194,9 +194,9 @@ def _merge(home: Home, copy: WorkingCopy, scope: Scope, last: Manifest) -> tuple
     results: dict[str | None, Result] = {}
     # First, since the notes a sync brings back would hide that ~/.claude was started over
     if scope.claude_md:
-        last, results[None] = sync_claude_md(home.claude, copy.path, last)
+        last, results[None] = sync_claude_md(home.claude, copy.files, last)
     for project, folders in scope.projects.items():
-        last, results[project] = sync_project(home.claude_projects, copy.path, project, folders, last)
+        last, results[project] = sync_project(home.claude_projects, copy.files, project, folders, last)
     return last, Report(
         tuple(_change(project, write) for project, result in results.items() for write in result.writes),
         (),
