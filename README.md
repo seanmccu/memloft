@@ -32,7 +32,9 @@ old.
 
 ## Releases
 
-`.github/workflows/release.yml` publishes to PyPI through trusted publishing, so no token is stored anywhere:
+`.github/workflows/release.yml` publishes to PyPI through trusted publishing, so no token is stored anywhere. Each
+file carries a [PEP 740](https://peps.python.org/pep-0740/) attestation saying which repo, workflow and tag built it,
+which PyPI shows and anyone can verify.
 
 - **A release:** push a tag `vX.Y.Z` matching the version in `pyproject.toml`. Only the repo's admins can push `v*`
   tags.
