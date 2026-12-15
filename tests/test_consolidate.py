@@ -1,7 +1,7 @@
 """memloft consolidate with real git, and a stand-in for Claude Code and for GitHub."""
 
 import subprocess
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -16,8 +16,9 @@ from memloft.git import GitError
 from memloft.github import PullRequestError
 from memloft.home import Home
 from memloft.manifest import Entry, Manifest, Pair
-from memloft.notes import Notes
+from memloft.notes import REPO_HOME, Notes
 from memloft.proposals import CLAUDE_MD, Ask, AskError, Change, Proposals, Task
+from memloft.versions import digest
 
 MEMORY = "claude-code/repos/github.com/you/app/memory"
 NOTE, SECOND = f"{MEMORY}/build.md", f"{MEMORY}/build.conflict-0123456789ab.md"
@@ -73,7 +74,13 @@ def home(remote: Path, tmp_path: Path) -> Iterator[Home]:
 
 
 def consolidate(
-    home: Home, answer: Any = SETTLED, host: Host | None = None, *, public: bool = False, claude_md: bool = True
+    home: Home,
+    answer: Any = SETTLED,
+    host: Host | None = None,
+    *,
+    public: bool = False,
+    claude_md: bool = True,
+    keeping: Callable[[list[str]], None] = lambda _: None,
 ) -> tuple[Done, list[str], list[Task]]:
     """Run it. Also returns the questions Claude Code was asked, and the tasks that were announced."""
     asked: list[str] = []
@@ -83,7 +90,7 @@ def consolidate(
         asked.append(question)
         if isinstance(answer, Exception):
             raise answer
-        return answer
+        return answer() if callable(answer) else answer
 
     def asker() -> Ask:
         return ask
@@ -98,6 +105,7 @@ def consolidate(
         pull_requests=host or Host(),
         starting=announced.extend,
         returning=lambda _: None,
+        keeping=keeping,
         now=NOW,
     )
     return done, asked, announced
@@ -146,6 +154,78 @@ def test_a_note_kept_after_a_deletion_is_one_to_settle(remote: Path, tmp_path: P
     manifest.save(home.manifest, Manifest(URL).updated(pair, {"build.md": Entry("x", kept=True), "b.md": Entry("y")}))
     _, _, announced = consolidate(home, {"changes": []})
     assert announced == [Task("github.com/you/app", kept=(NOTE,))]
+
+
+IN_APP = Pair("projects/app/memory", MEMORY)
+OTHER = f"{MEMORY}/other.md"
+
+
+def flag(home: Home, pair: Pair, name: str, text: bytes) -> None:
+    """Have the manifest say that a file with this text was kept though one side had deleted it."""
+    last = manifest.load(home.manifest, URL)
+    entries = {**last.entries(pair), name: Entry(digest(text), kept=True)}
+    manifest.save(home.manifest, last.updated(pair, entries))
+
+
+def flags(home: Home) -> dict[str, bool]:
+    """Each file in the manifest, and whether any folder has it flagged."""
+    found: dict[str, bool] = {}
+    for entries in manifest.load(home.manifest, URL).folders.values():
+        for name, entry in entries.items():
+            found[name] = found.get(name, False) or entry.kept
+    return found
+
+
+def test_what_claude_leaves_as_it_is_stays_and_isnt_asked_about_again(remote: Path, tmp_path: Path) -> None:
+    folder = "claude-code/repos/github.com/you/app"
+    local = f"{folder}/CLAUDE.local.md"
+    home = set_up(tmp_path, {NOTE: b"Run make.\n", local: b"Use port 80.\n", CLAUDE_MD: b"Be brief.\n"})
+    flag(home, IN_APP, "build.md", b"Run make.\n")
+    flag(home, Pair("projects/app2/memory", MEMORY), "build.md", b"Run make.\n")  # another checkout
+    flag(home, Pair("/work/app", folder), "CLAUDE.local.md", b"Use port 80.\n")
+    flag(home, Pair("", REPO_HOME), "CLAUDE.md", b"Be brief.\n")
+    kept: list[str] = []
+    done, asked, _ = consolidate(home, {"changes": []}, keeping=kept.extend)
+    assert len(asked) == done.tasks == 2
+    assert kept == [CLAUDE_MD, local, NOTE]
+    assert flags(home) == {"build.md": False, "CLAUDE.local.md": False, "CLAUDE.md": False}
+    assert consolidate(home, AssertionError("asked"))[0].tasks == 0
+
+
+def test_without_gh_a_kept_note_is_settled_and_one_with_a_change_waits(remote: Path, tmp_path: Path) -> None:
+    home = set_up(tmp_path, {NOTE: b"Run make.\n", OTHER: b"Old.\n"})
+    flag(home, IN_APP, "build.md", b"Run make.\n")
+    flag(home, IN_APP, "other.md", b"Old.\n")
+    kept: list[str] = []
+    answer = {"changes": [{"path": OTHER, "content": "New.\n", "reason": "It was old."}]}
+    with pytest.raises(ConsolidateError, match=f"{BRANCH} .*no gh"):
+        consolidate(home, answer, Host(list_error="no gh", create_error="no gh"), keeping=kept.extend)
+    assert kept == [NOTE]
+    assert flags(home) == {"build.md": False, "other.md": True}
+
+
+def kept_nothing(notes: list[str]) -> None:
+    raise AssertionError(notes)
+
+
+def test_a_note_stays_flagged_without_a_usable_answer(remote: Path, tmp_path: Path) -> None:
+    home = set_up(tmp_path, {NOTE: b"Run make.\n"})
+    flag(home, IN_APP, "build.md", b"Run make.\n")
+    with pytest.raises(ConsolidateError, match="too long"):
+        consolidate(home, AskError("too long"), keeping=kept_nothing)
+    assert flags(home) == {"build.md": True}
+
+
+def test_a_newer_conflict_than_the_one_claude_saw_stays(remote: Path, tmp_path: Path) -> None:
+    home = set_up(tmp_path, {NOTE: b"Run make.\n"})
+    flag(home, IN_APP, "build.md", b"Run make.\n")
+
+    def answer() -> Any:
+        flag(home, IN_APP, "build.md", b"Run ninja.\n")  # a sync ran meanwhile
+        return {"changes": []}
+
+    consolidate(home, answer, keeping=kept_nothing)
+    assert flags(home) == {"build.md": True}
 
 
 def test_claude_md_stays_out_of_it_if_it_isnt_synced(remote: Path, home: Home) -> None:

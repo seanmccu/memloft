@@ -49,7 +49,8 @@ memloft sync       # pull, merge and push everything now
 **A conflict loses nothing.** When two machines changed the same note, the repo's version keeps the name and this
 machine's is kept next to it as `<note>.conflict-<hash>.md`. Put what you want to keep in the first, delete the second,
 and sync, or have Claude Code do it with [`memloft consolidate`](#consolidating). If one machine deleted a note that
-another changed, the changed note is kept.
+another changed, the changed note is kept, and waits as a conflict until `memloft consolidate` settles it or you change
+or delete it again.
 
 **A note can be about several projects.** List them in its frontmatter, and each one on your machines gets a copy:
 

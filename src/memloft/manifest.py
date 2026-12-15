@@ -24,8 +24,9 @@ class Entry:
     """One file as both sides had it after the last sync."""
 
     digest: str
-    # One side deleted the file while the other changed it, so it was kept, and nobody has touched it since. Or this
-    # folder's copy of another project's note was deleted, and the note itself wasn't.
+    # One side deleted the file while the other changed it, so it was kept. Since then nobody has touched it, and
+    # consolidation hasn't settled it. Or this folder's copy of another project's note was deleted, and the note itself
+    # wasn't.
     kept: bool = False
     # Whether it is kept for that last reason. Putting the copy back settles it.
     copy_deleted: bool = False

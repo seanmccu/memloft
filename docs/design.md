@@ -124,7 +124,7 @@ are conflicts, and a conflict loses nothing:
   `<note>.conflict-<hash>.md`, on both sides. The hash comes from the contents, so every machine gives the same version
   the same name. Every machine sees the conflict, and it is over when the second file is deleted.
 - **One side deleted it, the other changed it:** the changed version is kept. The machine that found it flags it in its
-  manifest until somebody changes or deletes the note again.
+  manifest until somebody changes or deletes the note again, or [consolidation](#the-semantic-pass) leaves it as it is.
 
 Some rules are there only so that nothing is lost:
 
@@ -222,7 +222,10 @@ projects.
 `memloft consolidate` asks Claude Code one question for each project that has something to settle:
 
 - **conflicts:** second versions in the memory repo, of notes, `CLAUDE.local.md` and `~/.claude/CLAUDE.md`;
-- **notes one side deleted and the other changed,** which only the manifest of the machine that found them knows;
+- **notes one side deleted and the other changed,** and those two files in the same case. Only the manifest of the
+  machine that found them knows. If Claude leaves the note as it is, it stays, and memloft takes the flag off in that
+  manifest: it isn't a conflict any more, and the next consolidation doesn't ask about it. If the note changed since
+  Claude was shown it, the flag stays;
 - **notes whose copy was deleted** from the folder of [another project they list](#notes-about-several-projects), which
   only that machine's manifest knows too. Claude also sees that project's notes, which it can't change, to judge whether
   the note belongs there. It can take the project out of the note's `repos:` field or delete the note. If it leaves the
