@@ -8,9 +8,10 @@ import sys
 from pathlib import Path
 
 from memloft import __version__, transcripts
-from memloft.git import GitError, look
+from memloft.checkouts import find_checkouts
+from memloft.git import GitError, look, remote_url
 from memloft.home import Home
-from memloft.projects import Projects, Reason, find_projects
+from memloft.projects import Checkout, Projects, Reason, add_checkouts, find_projects
 from memloft.settings import Setting, Settings, SettingsError, Source, env_name, load
 
 DESCRIPTION = (
@@ -79,20 +80,31 @@ def main(argv: list[str] | None = None) -> int:
     for warning in settings.warnings:
         print(f"memloft: warning: {warning}", file=sys.stderr)
     if args.command == "status":
-        return status(home)
+        return status(home, settings)
     print(config_json(settings) if args.json else config_text(settings, home))
     return 0
 
 
-def status(home: Home) -> int:
-    folders = transcripts.folders(home.claude_projects)
+def status(home: Home, settings: Settings) -> int:
+    for folder in settings.checkout_folders:
+        if not folder.is_dir():
+            print(f"memloft: warning: checkouts.folders has {folder}, which isn't a folder", file=sys.stderr)
     try:
-        projects = find_projects(folders, look, ignore_case=sys.platform in ("win32", "darwin"))
+        projects = this_machines_projects(home, settings)
     except (GitError, OSError) as e:
         print(f"memloft: error: {e}", file=sys.stderr)
         return 1
     print(status_text(projects))
     return 0
+
+
+def this_machines_projects(home: Home, settings: Settings) -> Projects:
+    """Every project on this machine and its folders, including those a sync would create."""
+    ignore_case = sys.platform in ("win32", "darwin")
+    projects = find_projects(transcripts.folders(home.claude_projects), look, ignore_case=ignore_case)
+    paths = (path for folder in settings.checkout_folders for path in find_checkouts(folder))
+    checkouts = [Checkout(str(path), remote_url(path)) for path in paths]
+    return add_checkouts(projects, checkouts, ignore_case=ignore_case)
 
 
 def status_text(projects: Projects) -> str:

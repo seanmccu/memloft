@@ -1,4 +1,5 @@
 import json
+import os
 import subprocess
 from importlib.metadata import version
 from pathlib import Path
@@ -7,7 +8,7 @@ import pytest
 
 from memloft import __version__
 from memloft.cli import REASONS, main
-from memloft.projects import Reason, folder_name
+from memloft.projects import Reason, folder_name, full_folder_name
 
 
 @pytest.fixture
@@ -141,6 +142,23 @@ def test_status_lists_each_folder_with_its_project_or_the_reason(
         "Not synced:\n"
         f"  {gone}  its checkout was deleted or moved\n"
     )
+
+
+def test_status_lists_checkouts_claude_code_has_not_opened(
+    home: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    git, missing = (home / "git").resolve(), home / "missing"
+    for arguments in (
+        ["init", str(git / "app")],
+        ["-C", str(git / "app"), "remote", "add", "origin", "host.com:me/app"],
+    ):
+        subprocess.run(["git", *arguments], check=True, capture_output=True)
+    monkeypatch.setenv("MEMLOFT_CHECKOUTS_FOLDERS", os.pathsep.join([str(git), str(missing)]))
+    assert main(["status"]) == 0
+    out, err = capsys.readouterr()
+    assert out == f"Projects on this machine:\n  host.com/me/app  {full_folder_name(str(git / 'app'))}\n"
+    assert err == f"memloft: warning: checkouts.folders has {missing}, which isn't a folder\n"
+    assert not (home / ".claude").exists()
 
 
 def test_status_without_claude_code(home: Path, capsys: pytest.CaptureFixture[str]) -> None:

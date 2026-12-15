@@ -182,8 +182,8 @@ It works before `init` or `join` too. It then lists the projects it finds, and `
 |---|---|
 | `repo` | the memory repo's `url`, and `last_sync`, the last sync that finished (`null` if none has) |
 | `machine` | this machine's name, from `machine.name` |
-| `projects` | each project on this machine: its `key` (the git remote's host, owner and name, in lowercase) and its `folders` under `~/.claude/projects` |
-| `skipped` | each folder there that isn't synced, and the `reason`: `checkout-gone` (its checkout was deleted or moved), `checkout-unknown` (nothing in it says which checkout it belongs to), `no-remote` (the checkout has no git remote, or only one that means nothing on another machine, such as a local path; it syncs once it has one), `subfolder` (it is inside a checkout, and uses that checkout's memory) or `worktree` (it uses the main checkout's memory) |
+| `projects` | each project on this machine: its `key` (the git remote's host, owner and name, in lowercase) and its `folders` under `~/.claude/projects`, including one that doesn't exist yet, for a checkout found through `checkouts.folders` |
+| `skipped` | each folder there that isn't synced, and the `reason`: `checkout-gone` (its checkout was deleted or moved), `checkout-unknown` (nothing in it says which checkout it belongs to, and the search of `checkouts.folders` didn't find it), `no-remote` (the checkout has no git remote, or only one that means nothing on another machine, such as a local path; it syncs once it has one), `subfolder` (it is inside a checkout, and uses that checkout's memory) or `worktree` (it uses the main checkout's memory) |
 | `waiting` | each file the next sync would move: the `change` (`added`, `changed` or `deleted`) and which side it comes `from` (`machine` or `repo`) |
 | `conflicts` | each file with two versions waiting for consolidation |
 | `own_values` | each settings `key` where this machine keeps its own value because both sides changed it; never the value, which could be private |
@@ -327,7 +327,7 @@ memloft reads settings from three places. A later one wins:
 |---|---|---|---|
 | `repo.url` | `MEMLOFT_REPO_URL` | none | the memory repo; `init` and `join` write it |
 | `machine.name` | `MEMLOFT_MACHINE_NAME` | the computer's host name | what this machine is called in `status`, in the memory repo's history, and in notes that are true on one machine |
-| `checkouts.folders` | `MEMLOFT_CHECKOUTS_FOLDERS` | empty | folders to search for checkouts Claude Code hasn't opened on this machine yet, so their memories are there when it does |
+| `checkouts.folders` | `MEMLOFT_CHECKOUTS_FOLDERS` | empty | folders to search for checkouts Claude Code hasn't opened on this machine yet, up to four levels down, so their memories are there when it does |
 | `sync.claude_md` | `MEMLOFT_SYNC_CLAUDE_MD` | `true` | whether `~/.claude/CLAUDE.md` is synced; `false` if a dotfiles tool already manages it |
 | `settings.never_sync` | `MEMLOFT_SETTINGS_NEVER_SYNC` | empty | keys in `settings.json` and `settings.local.json` that stay on this machine, such as `permissions.defaultMode`; a key covers everything under it |
 | `hooks.pull_minutes` | `MEMLOFT_HOOKS_PULL_MINUTES` | 15 | the shortest time, in minutes, between pulls while a session is in use |
@@ -344,7 +344,8 @@ folders = ["~/git", "~/work"]
   one setting. A list is separated the way `PATH` is: `;` on Windows, `:` elsewhere. `true` and `false` are written
   that way. An empty variable counts as not set.
 - **Paths** can start with `~`.
-- **A key memloft doesn't know** is a warning, and memloft carries on. A value of the wrong type is an error.
+- **A key memloft doesn't know,** or a folder in `checkouts.folders` that doesn't exist, is a warning, and memloft
+  carries on. A value of the wrong type is an error.
 - **The settings file is this machine's own.** It is never synced.
 
 ## Leaving
