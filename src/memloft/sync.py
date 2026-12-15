@@ -8,7 +8,7 @@ then commits and pushes, then saves the manifest.
 Stopping at any point loses nothing. Until the manifest is saved, the next sync compares with the same last sync
 again and finishes the work."""
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
 from enum import StrEnum
 from pathlib import Path
@@ -54,6 +54,31 @@ class Plan:
 
 
 @dataclass(frozen=True)
+class Edits:
+    """The files in one folder before and after a sync."""
+
+    before: Mapping[str, bytes]
+    after: Mapping[str, bytes]
+
+    def differences(self) -> Iterator[tuple[str, bytes | None, bytes | None]]:
+        """Each file that changes, with its text before and after. None stands for no file."""
+        for name in sorted(self.before.keys() | self.after.keys()):
+            before, after = self.before.get(name), self.after.get(name)
+            if before != after:
+                yield name, before, after
+
+
+@dataclass(frozen=True)
+class Preview:
+    """What a sync would do, without doing it."""
+
+    repo: Edits
+    machine: Mapping[str, Edits]  # for each of a project's folders in ~/.claude/projects, or one under ""
+    conflicts: tuple[str, ...]  # those it would leave, from earlier syncs too
+    left_out: Mapping[str, str]
+
+
+@dataclass(frozen=True)
 class Result:
     writes: tuple[Write, ...]
     conflicts: tuple[str, ...]  # notes that wait for consolidation, from earlier syncs too
@@ -70,12 +95,10 @@ def sync_project(
 
     Returns the manifest to save once the push went through."""
     writes: list[Write] = []
-    conflicts: set[str] = set()  # the last pass sees every checkout's
     left_out: dict[str, str] = {}
     busy: set[str] = set()
-    # What a later checkout adds to the repo has to reach the earlier ones too
-    for folder in [*folders, *folders[:-1]]:
-        pair = Pair(memory_place(folder), repo_folder(project))
+    for folder in _passes(folders):
+        pair = _pair(project, folder)
         places = {Side.MACHINE: claude_projects / folder / "memory", Side.REPO: repo / pair.repo}
         machine, stored = (read(places[side], pair.machine) for side in (Side.MACHINE, Side.REPO))
         last = manifest.entries(pair)
@@ -83,11 +106,49 @@ def sync_project(
         entries, done, skipped = apply(todo, places, last)
         rebuild(places[Side.MACHINE])
         manifest = manifest.updated(pair, entries)
-        conflicts = waiting_conflicts(entries)
         writes += done
         left_out |= todo.left_out
         busy |= skipped
-    return manifest, Result(tuple(writes), tuple(sorted(conflicts)), left_out, tuple(sorted(busy)))
+    conflicts = tuple(sorted(project_conflicts(project, folders, manifest)))
+    return manifest, Result(tuple(writes), conflicts, left_out, tuple(sorted(busy)))
+
+
+def preview_project(
+    claude_projects: Path, stored: Snapshot, project: str, folders: Sequence[str], manifest: Manifest
+) -> Preview:
+    """What sync_project would do. stored is what the memory repo holds for the project."""
+    before = {folder: read(claude_projects / folder / "memory", memory_place(folder)) for folder in folders}
+    machine, repo = dict(before), stored
+    left_out: dict[str, str] = {}
+    for folder in _passes(folders):
+        pair = _pair(project, folder)
+        last = manifest.entries(pair)
+        todo = plan(machine[folder], repo, last)
+        machine[folder] = _once_done(todo, Side.MACHINE, machine[folder])
+        repo = _once_done(todo, Side.REPO, repo)
+        manifest = manifest.updated(pair, _entries_once_done(todo, last))
+        left_out |= todo.left_out
+    return Preview(
+        Edits(stored.notes, repo.notes),
+        {folder: Edits(before[folder].notes, machine[folder].notes) for folder in machine},
+        tuple(sorted(project_conflicts(project, folders, manifest))),
+        left_out,
+    )
+
+
+def project_conflicts(project: str, folders: Iterable[str], manifest: Manifest) -> set[str]:
+    """The notes of a project that wait for consolidation. A note that was kept though one side deleted it is flagged
+    only for the checkout where that came up, so every one is asked."""
+    return {name for folder in folders for name in waiting_conflicts(manifest.entries(_pair(project, folder)))}
+
+
+def _pair(project: str, folder: str) -> Pair:
+    return Pair(memory_place(folder), repo_folder(project))
+
+
+def _passes(folders: Sequence[str]) -> list[str]:
+    """The order to sync a project's folders in: what a later one adds to the repo has to reach the earlier ones too."""
+    return [*folders, *folders[:-1]]
 
 
 def sync_claude_md(claude: Path, repo: Path, manifest: Manifest) -> tuple[Manifest, Result]:
@@ -97,6 +158,18 @@ def sync_claude_md(claude: Path, repo: Path, manifest: Manifest) -> tuple[Manife
 
     Returns the manifest to save once the push went through."""
     return sync_files(claude, repo, HOME, manifest, permits=is_claude_md, started_over=_started_over(claude, manifest))
+
+
+def preview_claude_md(claude: Path, stored: Snapshot, manifest: Manifest) -> Preview:
+    """What sync_claude_md would do. stored is what the memory repo holds of it."""
+    machine, last = _read_files(claude, is_claude_md, _started_over(claude, manifest)), manifest.entries(HOME)
+    todo = plan(machine, stored, last)
+    return Preview(
+        Edits(stored.notes, _once_done(todo, Side.REPO, stored).notes),
+        {"": Edits(machine.notes, _once_done(todo, Side.MACHINE, machine).notes)},
+        tuple(sorted(waiting_conflicts(_entries_once_done(todo, last)))),
+        todo.left_out,
+    )
 
 
 def sync_files(
@@ -116,13 +189,17 @@ def sync_files(
 
     Returns the manifest to save once the push went through."""
     places = {Side.MACHINE: folder, Side.REPO: repo / pair.repo}
-    machine, stored = (read(places[side], "", permits) for side in (Side.MACHINE, Side.REPO))
-    missing = not machine.notes and not machine.left_out
     last = manifest.entries(pair)
-    todo = plan(replace(machine, new=missing and (started_over or not folder.exists())), stored, last)
+    todo = plan(_read_files(folder, permits, started_over), read(places[Side.REPO], "", permits), last)
     entries, done, busy = apply(todo, places, last)
     conflicts = tuple(sorted(waiting_conflicts(entries)))
     return manifest.updated(pair, entries), Result(done, conflicts, todo.left_out, tuple(sorted(busy)))
+
+
+def _read_files(folder: Path, permits: Callable[[str], bool], started_over: bool) -> Snapshot:
+    found = read(folder, "", permits)
+    missing = not found.notes and not found.left_out
+    return replace(found, new=missing and (started_over or not folder.exists()))
 
 
 def _started_over(claude: Path, manifest: Manifest) -> bool:
@@ -150,7 +227,7 @@ def plan(machine: Snapshot, repo: Snapshot, last: Entries) -> Plan:
 def apply(plan: Plan, places: Mapping[Side, Path], last: Entries) -> tuple[Entries, tuple[Write, ...], set[str]]:
     """Carry a plan out. Returns the new manifest entries, the writes made, and the notes it left for the next sync
     because they changed after they were read."""
-    entries = {name: entry for name, entry in last.items() if name in plan.left_out}
+    entries = _left_out_entries(plan, last)
     done: list[Write] = []
     busy: set[str] = set()
     # Deletions first: where upper and lower case are the same, deleting Build.md after writing build.md would delete
@@ -166,6 +243,30 @@ def apply(plan: Plan, places: Mapping[Side, Path], last: Entries) -> tuple[Entri
         elif name in last:
             entries[name] = last[name]
     return entries, tuple(done), busy
+
+
+def _entries_once_done(plan: Plan, last: Entries) -> Entries:
+    """The manifest entries once all of a plan is done."""
+    entries = _left_out_entries(plan, last)
+    for step in plan.steps.values():
+        entries |= step.entries
+    return entries
+
+
+def _left_out_entries(plan: Plan, last: Entries) -> dict[str, Entry]:
+    return {name: entry for name, entry in last.items() if name in plan.left_out}
+
+
+def _once_done(plan: Plan, side: Side, snapshot: Snapshot) -> Snapshot:
+    """What a folder holds once all of a plan is done."""
+    notes = dict(snapshot.notes)
+    for step in plan.steps.values():
+        for write in step.writes:
+            if write.side is side and write.after is not None:
+                notes[write.name] = write.after
+            elif write.side is side:
+                notes.pop(write.name, None)
+    return Snapshot(notes, snapshot.left_out)
 
 
 def waiting_conflicts(entries: Entries) -> set[str]:
