@@ -175,11 +175,26 @@ def test_a_deleted_copy_is_settled_by_touching_the_note(
     assert machine.notes(SITE) == expected
 
 
+@pytest.mark.parametrize("text", [None, note("edited", SITE)], ids=["as it was", "edited"])
+def test_putting_a_deleted_copy_back_settles_it(machine: Machine, text: bytes | None) -> None:
+    text = text or note("v1", APP, SITE)
+    shared(machine)
+    put(machine.memory(SITE), COPY, None)
+    machine.sync()
+    put(machine.memory(SITE), COPY, text)
+    assert machine.sync()[SITE].conflicts == ()
+    assert machine.notes(SITE) == {COPY: text} and machine.notes(APP) == {"build.md": text}
+    assert settled(machine)
+    put(machine.memory(SITE), COPY, None)  # deleting it again is a new decision
+    assert machine.sync()[SITE].conflicts == (COPY,)
+
+
 def test_a_copy_deleted_while_the_note_changed_comes_back_flagged(machine: Machine) -> None:
     shared(machine)
     put(machine.memory(SITE), COPY, None)
     put(machine.stored(APP), "build.md", note("v2", SITE))
-    assert machine.sync()[SITE].conflicts == (COPY,)
+    for _ in range(2):  # nobody put it back: memloft did
+        assert machine.sync()[SITE].conflicts == (COPY,)
     assert machine.notes(SITE) == {COPY: note("v2", SITE)}
 
 

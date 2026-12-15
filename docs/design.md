@@ -208,8 +208,8 @@ notes:
 
 - **Deleting a copy doesn't delete the note.** It can mean that the note isn't about this project, or that it's wrong,
   and memloft can't tell which. The copy stays deleted in that folder, and the machine flags it in its manifest, for
-  consolidation, until somebody changes or deletes the note. If it changed and still lists the project, the copy comes
-  back. Deleting the note in its own project deletes its copies.
+  consolidation, until somebody changes or deletes the note or puts the copy back. If it changed and still lists the
+  project, the copy comes back. Deleting the note in its own project deletes its copies.
 - **A note that no longer lists a project leaves its folders.** The edit can be made in the note or in any copy. A copy
   with that edit in it stays until the next sync: if the push fails, nothing else has the edit.
 
@@ -224,8 +224,9 @@ projects.
 - **conflicts:** second versions in the memory repo, of notes, `CLAUDE.local.md` and `~/.claude/CLAUDE.md`;
 - **notes one side deleted and the other changed,** which only the manifest of the machine that found them knows;
 - **notes whose copy was deleted** from the folder of [another project they list](#notes-about-several-projects), which
-  only that machine's manifest knows too. Claude can take the project out of the note's `repos:` field, delete the note,
-  or leave it;
+  only that machine's manifest knows too. Claude also sees that project's notes, which it can't change, to judge whether
+  the note belongs there. It can take the project out of the note's `repos:` field or delete the note. If it leaves the
+  note, the next sync brings the copy back;
 - **likely duplicates:** two notes of one project that share 60% of their words, in their name and description or in
   all of their text. For notes of two projects it is 80% of all their text, since two projects can each have a note
   about the same subject. Two notes about different machines are never duplicates.
@@ -240,8 +241,8 @@ the machine. It runs in an empty folder, without the user's hooks and instructio
 transcript, so it leaves nothing in `~/.claude` and doesn't set off memloft's own hooks. Letting Claude edit the files
 itself was the alternative: it would need a shell to delete a note, and permissions to keep it inside the folder.
 
-**memloft makes the changes,** after checking each one. Claude can change or delete only files it was shown, and add only
-notes to projects that are in the memory repo. It can't delete `CLAUDE.md`. If one change isn't allowed, none of that
+**memloft makes the changes,** after checking each one. Claude can change or delete only files it was given for that, and add
+only notes to projects that are in the memory repo. It can't delete `CLAUDE.md`. If one change isn't allowed, none of that
 answer is used, since half of one could delete a note without writing the one it was merged into. A `machine:` field or
 Windows line endings that Claude lost are put back.
 

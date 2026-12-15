@@ -527,9 +527,12 @@ def _copy_step(
     if mine is None and stored is not None and entry and digest(stored) == entry.digest:
         # Somebody deleted the copy. That can mean the note isn't about this project, or that it's wrong: which one is
         # for consolidation to settle. The copy comes back if the note changes.
-        return Step((), {name: replace(entry, kept=True)})
+        return Step((), {name: replace(entry, kept=True, copy_deleted=True)})
     if mine is None and entry and entry.kept:
         last = {}  # flagged already, and the note has changed since: that settles it
+    if mine is not None and entry and entry.copy_deleted:
+        entry = replace(entry, kept=False, copy_deleted=False)  # somebody put it back
+        last = {**last, name: entry}
     step = _step(name, machine, repo, last, left_out)
     if mine is not None and name in unsent and not is_about(project, name, mine):
         # It has to leave, but until the push goes through, this is the only place that has it for sure. The next sync

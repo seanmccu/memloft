@@ -8,7 +8,9 @@ URL = "git@github.com:you/memories.git"
 PAIR = Pair("projects/app/memory", "claude-code/repos/github.com/you/app/memory")
 ENTRIES = {
     "build.md": Entry("abc"),
-    "café.md": Entry("def", kept=True, origin="github.com/you/site", machines=("laptop-7", "desktop-2")),
+    "café.md": Entry(
+        "def", kept=True, copy_deleted=True, origin="github.com/you/site", machines=("laptop-7", "desktop-2")
+    ),
 }
 
 

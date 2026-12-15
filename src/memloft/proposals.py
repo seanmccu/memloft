@@ -14,6 +14,7 @@ from memloft.allowlist import allowed
 from memloft.frontmatter import body, fields, machines, with_machines
 from memloft.notes import REPO_HOME, REPOS, is_claude_md, look_alikes, memory_place, portable, repo_folder
 from memloft.personal import LOCAL
+from memloft.sharing import listed_projects
 from memloft.versions import original_name
 
 CLAUDE_MD = f"{REPO_HOME}/CLAUDE.md"
@@ -40,7 +41,7 @@ class Task:
     conflicts: tuple[str, ...] = ()  # the second versions
     kept: tuple[str, ...] = ()  # notes one machine deleted and another changed
     duplicates: tuple[tuple[str, str], ...] = ()  # the second note can be another project's
-    copies: tuple[tuple[str, str], ...] = ()  # notes whose copy was flagged, each with the project that copy was in
+    copies: tuple[tuple[str, str], ...] = ()  # notes whose copy was deleted, each with the project it was in
 
     def left(self, files: Files) -> "Task | None":
         """The part that is still there, once earlier tasks have changed the files."""
@@ -116,16 +117,18 @@ def find_tasks(files: Files, kept: Collection[str] = (), copies: Collection[tupl
     other tasks read it."""
     conflicts = [path for path in files if original_name(path) != path]
     pairs = likely_duplicates(files)
+    # If the note is gone or no longer lists the project, the next sync settles it
+    copies = [(path, project) for path, project in copies if project in listed_projects(files.get(path, b""))]
     projects = {project_of(path) for path in (*conflicts, *(path for path in kept if path in files))}
     projects |= {project_of(first) for first, _ in pairs}
-    projects |= {project_of(path) for path, _ in copies if path in files}
+    projects |= {project_of(path) for path, _ in copies}
     return [
         Task(
             project,
             tuple(sorted(path for path in conflicts if project_of(path) == project)),
             tuple(sorted(path for path in kept if path in files and project_of(path) == project)),
             tuple(pair for pair in pairs if project_of(pair[0]) == project),
-            tuple(sorted(copy for copy in copies if copy[0] in files and project_of(copy[0]) == project)),
+            tuple(sorted(copy for copy in copies if project_of(copy[0]) == project)),
         )
         for project in sorted(project for project in projects if project is not None)
     ]
@@ -173,6 +176,13 @@ def _shown(task: Task, files: Files, claude_md: bool) -> list[str]:
     if claude_md:
         about.add(CLAUDE_MD)
     return sorted(about & files.keys())
+
+
+def _to_compare(task: Task, files: Files, shown: Collection[str]) -> list[str]:
+    """The notes of the projects that copies were deleted from. They help to tell whether a note is about that project,
+    and Claude may not change them."""
+    projects = {project for _, project in task.copies}
+    return sorted(path for path in files if _is_note(path) and project_of(path) in projects and path not in shown)
 
 
 def _is_note(path: str) -> bool:
@@ -255,17 +265,28 @@ def prompt(task: Task, files: Files, shown: Collection[str], *, claude_md: bool)
         ("Deleted on one machine, changed on another: keep the note or delete it", task.kept),
         (
             "Deleted from the folder of a project in their repos: field, where memloft had put a copy. If the note "
-            "isn't about that project, take it out of the field. If the note is wrong, delete it. Otherwise leave it",
+            "isn't about that project, take it out of the field. If the note is wrong, delete it. If you leave "
+            "it, the copy comes back",
             [f"{path} (deleted from {project})" for path, project in task.copies],
         ),
         ("Likely duplicates", [f"{one} and {other}" for one, other in task.duplicates]),
     ]
     parts = [INSTRUCTIONS.format(claude_md=PROMOTE if claude_md else "")]
     parts += [f"{title}:\n" + "".join(f"- {line}\n" for line in lines) for title, lines in lists if lines]
-    for path in shown:
-        # As JSON text, so that nothing in a file can look like the end of it
-        parts.append(json.dumps({"path": path, "content": _text(files[path])}, ensure_ascii=False) + "\n")
+    parts += [_as_json(path, files) for path in shown]
+    others = _to_compare(task, files, shown)
+    if others:
+        parts.append(
+            "The notes of the projects that copies were deleted from. They only help to tell what those projects are "
+            "about: you can't change or delete them.\n"
+        )
+        parts += [_as_json(path, files) for path in others]
     return "\n".join(parts)
+
+
+def _as_json(path: str, files: Files) -> str:
+    """A file as JSON text, so that nothing in it can look like the end of it."""
+    return json.dumps({"path": path, "content": _text(files[path])}, ensure_ascii=False) + "\n"
 
 
 def check(answer: Any, files: Files, shown: Collection[str], *, claude_md: bool) -> tuple[Change, ...]:
@@ -298,7 +319,7 @@ def _problem(path: str, content: str | None, files: Files, shown: Collection[str
     """Why Claude Code may not make a change, or None if it may."""
     if content is None:
         if path not in shown:
-            return "it can only delete a file it was shown"
+            return "it can only delete a file it was given to change"
         return "it can't be deleted" if path == CLAUDE_MD else None
     if not content.strip():
         return "it would be empty"
@@ -307,7 +328,7 @@ def _problem(path: str, content: str | None, files: Files, shown: Collection[str
     if path in shown or (path == CLAUDE_MD and claude_md and path not in files):
         return None
     if path in files:
-        return "it wasn't shown this file"
+        return "it wasn't given this file to change"
     if not _is_note(path) or project_of(path) not in _projects(files):
         return "a new file has to be a note of a project in the memory repo"
     return None if portable(posixpath.basename(path)) else "Windows doesn't allow this name"

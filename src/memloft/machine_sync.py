@@ -207,10 +207,15 @@ def _merge(home: Home, copy: WorkingCopy, scope: Scope, last: Manifest) -> tuple
 
 def _keep_flags(earlier: Manifest, new: Manifest) -> Manifest:
     """The new manifest, with the notes an earlier attempt kept though one side had deleted them still flagged. That
-    attempt brought the note back, so to the next one it is the same on both sides."""
+    attempt brought the note back, so to the next one it is the same on both sides. A deleted copy isn't brought back:
+    each attempt finds that out by itself."""
     folders = {}
     for pair, entries in new.folders.items():
-        kept = {(name, entry.digest) for name, entry in earlier.entries(pair).items() if entry.kept}
+        kept = {
+            (name, entry.digest)
+            for name, entry in earlier.entries(pair).items()
+            if entry.kept and not entry.copy_deleted
+        }
         folders[pair] = {
             name: replace(entry, kept=entry.kept or (name, entry.digest) in kept) for name, entry in entries.items()
         }

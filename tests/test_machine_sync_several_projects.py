@@ -9,11 +9,13 @@ from pathlib import Path
 import pytest
 from conftest import URL
 
-from memloft import consolidate, machine_sync, manifest, setup
+from memloft import consolidate, machine_sync, setup
 from memloft.git import GitError
+from memloft.github import PullRequestError
 from memloft.home import Home
 from memloft.machine_sync import Change, File, Kind, Report, Scope
 from memloft.notes import gather, repo_folder
+from memloft.proposals import CLAUDE_MD, AskError
 from memloft.sharing import copy_name, tag
 from memloft.sync import Side
 from memloft.versions import conflict_name
@@ -42,6 +44,9 @@ class Machine:
 
     def waiting(self) -> tuple[Change, ...]:
         return machine_sync.state(self.home, machine_sync.open_repo(self.home, URL), self.scope).waiting
+
+    def state_conflicts(self) -> tuple[File, ...]:
+        return machine_sync.state(self.home, machine_sync.open_repo(self.home, URL), self.scope).conflicts
 
     def look_ahead(self) -> machine_sync.Outlook:
         return machine_sync.look_ahead(self.home, machine_sync.open_repo(self.home, URL), self.scope)
@@ -128,43 +133,98 @@ def test_a_deleted_copy_waits_as_a_conflict(first: Machine, second: Machine) -> 
     assert first.notes(APP) == {"build.md": V1}
 
 
+NOTE_PATH = f"{repo_folder(APP)}/build.md"
+
+
+class Host:
+    """Where pull requests go. The user merges each at once."""
+
+    def __init__(self, remote: Path, error: str | None = None) -> None:
+        self.remote, self.error = remote, error
+
+    def open_pull_requests(self, _: str) -> dict[str, str]:
+        return {}
+
+    def create(self, _: str, branch: str, base: str, *__: str) -> str:
+        if self.error:
+            raise PullRequestError(self.error)
+        merge = ["git", f"--git-dir={self.remote}", "update-ref", f"refs/heads/{base}", f"refs/heads/{branch}"]
+        subprocess.run(merge, check=True)
+        return "link"
+
+
+def consolidated(machine: Machine, host: Host, answers: dict[str, str | None] | None) -> tuple[list[str], list[str]]:
+    """The questions Claude Code was asked, and the projects that were said to get a copy back. Without answers, it
+    gives none that can be used."""
+    asked: list[str] = []
+    returning: list[str] = []
+
+    def ask(question: str) -> object:
+        asked.append(question)
+        if answers is None:
+            raise AskError("not signed in")
+        return {"changes": [{"path": p, "content": text, "reason": "why"} for p, text in answers.items()]}
+
+    def returned(copies: list[tuple[str, str]]) -> None:
+        assert all(path == NOTE_PATH for path, _ in copies)
+        returning.extend(project for _, project in copies)
+
+    try:
+        consolidate.run(
+            machine.home,
+            URL,
+            machine="pc",
+            claude_md=True,
+            why_not_private=private,
+            ask=lambda: ask,
+            pull_requests=host,
+            starting=lambda _: None,
+            returning=returned,
+            now=datetime(2026, 12, 14, tzinfo=UTC),
+        )
+    except consolidate.ConsolidateError:
+        assert answers is None or host.error
+    return asked, returning
+
+
 @pytest.mark.parametrize("settled", [note("v1"), None], ids=["not about site", "deleted"])
 def test_consolidation_can_settle_a_deleted_copy(
     remote: Path, first: Machine, second: Machine, settled: str | None
 ) -> None:
     second.put(SITE, COPY, None)
     assert second.sync().conflicts == (ITS_COPY,)
-    path, asked = f"{repo_folder(APP)}/build.md", list[str]()
-
-    def ask(question: str) -> object:
-        asked.append(question)
-        return {"changes": [{"path": path, "content": settled, "reason": "It isn't about the site."}]}
-
-    class Host:
-        def open_pull_requests(self, _: str) -> dict[str, str]:
-            return {}
-
-        def create(self, _: str, branch: str, base: str, *__: str) -> str:
-            merge = ["git", f"--git-dir={remote}", "update-ref", f"refs/heads/{base}", f"refs/heads/{branch}"]
-            subprocess.run(merge, check=True)  # what the user does
-            return "link"
-
-    done = consolidate.run(
-        second.home,
-        URL,
-        machine="pc",
-        claude_md=True,
-        why_not_private=private,
-        ask=lambda: ask,
-        pull_requests=Host(),
-        starting=lambda _: None,
-        now=datetime(2026, 12, 14, tzinfo=UTC),
-    )
-    assert done.link == "link" and f"- {path} (deleted from {SITE})\n" in asked[0]
+    asked, returning = consolidated(second, Host(remote), {NOTE_PATH: settled})
+    assert f"- {NOTE_PATH} (deleted from {SITE})\n" in asked[0] and returning == []
     assert second.sync().conflicts == first.sync().conflicts == ()
     assert second.notes(SITE) == first.notes(SITE) == {}
     assert first.notes(APP) == ({} if settled is None else {"build.md": settled})
-    assert consolidate.flagged(manifest.load(second.home.manifest, URL)) == (set(), set())
+    assert consolidated(second, Host(remote), {}) == ([], [])
+
+
+@pytest.mark.parametrize(
+    ("also", "error"),
+    [({}, None), ({CLAUDE_MD: "Be brief."}, None), ({CLAUDE_MD: "Be brief."}, "no gh")],
+    ids=["no pull request", "with other changes", "without gh"],
+)
+def test_a_deleted_copy_comes_back_if_consolidation_leaves_the_note(
+    remote: Path, second: Machine, also: dict[str, str | None], error: str | None
+) -> None:
+    second.put(SITE, COPY, None)
+    second.sync()
+    assert consolidated(second, Host(remote, error), also)[1] == [SITE]
+    assert second.state_conflicts() == ()
+    assert second.sync().conflicts == ()
+    assert second.notes(SITE) == {COPY: V1}
+    assert consolidated(second, Host(remote), {}) == ([], [])
+
+
+def test_a_deleted_copy_stays_a_conflict_if_claude_gave_no_answer(remote: Path, second: Machine) -> None:
+    second.put(SITE, COPY, None)
+    second.sync()
+    asked, returning = consolidated(second, Host(remote), None)
+    assert len(asked) == 1 and returning == []
+    assert second.sync().conflicts == (ITS_COPY,)
+    assert second.notes(SITE) == {}
 
 
 def test_a_copy_changed_on_both_sides_waits_for_both(first: Machine, second: Machine) -> None:

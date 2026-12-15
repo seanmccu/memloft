@@ -253,7 +253,8 @@ machine syncs.
   host, it pushes the branch `memloft/consolidate-<date>-<time>`, names it, and exits with 1.
 - It works from what is in the memory repo, so run `memloft sync` first.
 - It also asks about a note that this machine flagged because one side deleted it and the other changed it, or because
-  its copy was deleted from another project's folder.
+  its copy was deleted from another project's folder. If Claude leaves the second kind as it is, that isn't a conflict
+  any more: the next sync brings the copy back, and `consolidate` says so.
 - If Claude Code gives no usable answer for one project, that is a warning, and the pull request has the rest. If it
   gives none for any, it exits with 1.
 - If Claude Code has no changes to propose, it says so and exits with 0.
