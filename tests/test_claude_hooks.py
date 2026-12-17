@@ -32,6 +32,18 @@ def write(file: Path, doc: Any, **layout: Any) -> bytes:
     return file.read_bytes()
 
 
+def test_no_hook_runs_when_a_message_is_sent(file: Path) -> None:
+    install(file, RUN)
+    assert set(json.loads(file.read_bytes())["hooks"]) == {"SessionStart", "Stop"}
+
+
+def test_remove_takes_out_an_older_memlofts_hook_on_every_message(file: Path) -> None:
+    write(file, {"hooks": {"UserPromptSubmit": [{"hooks": [{"type": "command", "command": RUN, "timeout": 30}]}]}})
+    assert set(installed(file)) == {"SessionStart", "Stop"}
+    assert remove(file)
+    assert json.loads(file.read_bytes()) == {}
+
+
 def test_install_adds_a_hook_for_each_event_and_changes_nothing_else(file: Path) -> None:
     write(file, THEIRS)
     assert install(file, RUN)
@@ -96,7 +108,7 @@ def test_installed_says_which_hooks_are_there(file: Path) -> None:
     doc = json.loads(file.read_bytes())
     del doc["hooks"]["Stop"]
     write(file, doc)
-    assert installed(file) == {"SessionStart": True, "UserPromptSubmit": True, "Stop": False}
+    assert installed(file) == {"SessionStart": True, "Stop": False}
 
 
 @pytest.mark.parametrize("text", ["{", "", "[]", '{"hooks": []}', '{"hooks": {"Stop": {}}}', '{"a": "\xff"}'])

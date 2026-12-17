@@ -285,7 +285,7 @@ Shows every [setting](#settings), its value, and where the value came from. It d
   "file": "/home/you/.memloft/config.toml",
   "settings": [
     {"key": "repo.url", "value": "git@github.com:you/memories.git", "source": "file"},
-    {"key": "hooks.pull_minutes", "value": 15, "source": "default"}
+    {"key": "sync.instructions", "value": true, "source": "default"}
   ]
 }
 ```
@@ -333,7 +333,6 @@ Says whether memloft's hooks are installed on this machine. It exits with 0 eith
   "installed": false,
   "hooks": [
     {"event": "SessionStart", "installed": true},
-    {"event": "UserPromptSubmit", "installed": true},
     {"event": "Stop", "installed": false}
   ]
 }
@@ -357,21 +356,20 @@ keep working with the hooks an older one installed.
 
 | Event | When | What it does |
 |---|---|---|
-| `SessionStart` | a session starts, resumes or was compacted | pulls |
-| `UserPromptSubmit` | the user sends a message | pulls, if the last pull was at least `hooks.pull_minutes` ago |
+| `SessionStart` | a session starts, resumes or was compacted | pulls, and tells Claude what that brought in |
 | `Stop` | Claude finishes a turn | pushes, if a synced file in `~/.claude` changed |
 
-A pull and a push are each a whole [`sync`](#sync), so a push also brings in what the repo has.
+A pull and a push are each a whole [`sync`](#sync), so a push also brings in what the repo has. Any other event does
+nothing.
 
 - **It always exits with 0,** whatever goes wrong, even when given arguments it doesn't know. Claude Code takes exit
-  code 2 from a hook as an order to block: it would drop the user's message, or keep Claude from ending its turn.
-- **It answers in Claude Code's JSON format for hooks.** At `SessionStart` and `UserPromptSubmit`, it tells Claude
-  which of the project's notes, or of the files in `~/.claude`, are new, changed or deleted since the session was last
-  told, whether this hook, another session or `memloft sync` pulled them. Errors and new conflicts are shown to the
-  user, and the session carries on. A push that keeps failing for the same reason is tried after every turn but shown
-  once.
-- **Claude Code stops waiting** for it after 60 seconds, or 30 for `UserPromptSubmit`. The next sync finishes what was
-  cut off. Running `hooks install` again keeps a `timeout` the user changed.
+  code 2 from some hooks as an order to block: after `Stop`, it would keep Claude from ending its turn.
+- **It answers in Claude Code's JSON format for hooks.** At `SessionStart`, it tells Claude which of the project's
+  notes, or of the files in `~/.claude`, its own pull added, changed or deleted. It doesn't name what another session or
+  `memloft sync` brought in before. Errors and new conflicts are shown to the user, and the session carries on. A push
+  that keeps failing for the same reason is tried after every turn but shown once.
+- **Claude Code stops waiting** for it after 60 seconds. The next sync finishes what was cut off. Running
+  `hooks install` again keeps a `timeout` the user changed.
 - **It reads the settings file the hooks were installed with.** When `hooks install`, `init` or `join` is given
   `--config FILE`, the installed hooks carry the file's full path.
 
@@ -386,11 +384,10 @@ memloft reads settings from three places. A later one wins:
 | Key | Environment variable | Default | What it is |
 |---|---|---|---|
 | `repo.url` | `MEMLOFT_REPO_URL` | none | the memory repo; `init` and `join` write it |
-| `machine.name` | `MEMLOFT_MACHINE_NAME` | the computer's host name | what this machine is called in `status`, in the memory repo's history, and in notes that are true on one machine |
+| `machine.name` | `MEMLOFT_MACHINE_NAME` | the computer's host name | what this machine is called in `status` and in the memory repo's history |
 | `checkouts.folders` | `MEMLOFT_CHECKOUTS_FOLDERS` | empty | folders to search for checkouts Claude Code hasn't opened on this machine yet, up to four levels down, so their memories are there when it does |
 | `sync.instructions` | `MEMLOFT_SYNC_INSTRUCTIONS` | `true` | whether the instructions the user writes for every project are synced: `~/.claude/CLAUDE.md`, the rules in `~/.claude/rules` and the skills in `~/.claude/skills`; `false` if something else, such as a dotfiles tool, already manages them |
 | `settings.never_sync` | `MEMLOFT_SETTINGS_NEVER_SYNC` | empty | keys in `settings.json` and `settings.local.json` that stay on this machine, such as `permissions.defaultMode`; a key covers everything under it |
-| `hooks.pull_minutes` | `MEMLOFT_HOOKS_PULL_MINUTES` | 15 | the shortest time, in minutes, between pulls while a session is in use |
 
 ```toml
 [repo]

@@ -30,7 +30,6 @@ def home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.delenv("MEMLOFT_MACHINE_NAME", raising=False)
     monkeypatch.delenv("MEMLOFT_CHECKOUTS_FOLDERS", raising=False)
     monkeypatch.delenv("MEMLOFT_SETTINGS_NEVER_SYNC", raising=False)
-    monkeypatch.delenv("MEMLOFT_HOOKS_PULL_MINUTES", raising=False)
     monkeypatch.delenv("CLAUDE_PROJECT_DIR", raising=False)
     monkeypatch.setattr(cli, "which", lambda command: command)  # memloft is on the PATH
     return tmp_path
@@ -91,7 +90,6 @@ def test_config_shows_each_value_and_where_it_came_from(
         "sync.instructions    false                             MEMLOFT_SYNC_INSTRUCTIONS\n"
         "checkouts.folders    ~/git, ~/work                     file\n"
         "settings.never_sync  (none)                            default\n"
-        "hooks.pull_minutes   15                                default\n"
     )
 
 
@@ -115,7 +113,6 @@ def test_config_json(home: Path, capsys: pytest.CaptureFixture[str]) -> None:
             {"key": "sync.instructions", "value": True, "source": "default"},
             {"key": "checkouts.folders", "value": ["~/café"], "source": "file"},
             {"key": "settings.never_sync", "value": [], "source": "default"},
-            {"key": "hooks.pull_minutes", "value": 15, "source": "default"},
         ],
     }
 
@@ -665,16 +662,16 @@ def test_skills_and_rules_are_synced_unless_the_setting_is_off(
     assert "warning: ~/.claude/skills/release isn't synced: it has more files than" in capsys.readouterr().err
 
 
-def run_hook(event: str, monkeypatch: pytest.MonkeyPatch, home: Path, *options: str, session: str = "one") -> int:
+def run_hook(event: str, monkeypatch: pytest.MonkeyPatch, home: Path, *options: str) -> int:
     """memloft hooks run, as Claude Code calls it for a session in the app checkout."""
-    data = {"hook_event_name": event, "session_id": session, "cwd": str(home / "app")}
+    data = {"hook_event_name": event, "session_id": "one", "cwd": str(home / "app")}
     monkeypatch.setattr("sys.stdin", io.TextIOWrapper(io.BytesIO(json.dumps(data).encode())))
     return main(["hooks", "run", *options])
 
 
 def test_hooks_install_status_and_remove(home: Path, capsys: pytest.CaptureFixture[str]) -> None:
     file = home / ".claude" / "settings.json"
-    events = ["SessionStart", "UserPromptSubmit", "Stop"]
+    events = ["SessionStart", "Stop"]
 
     def status() -> object:
         assert main(["hooks", "status", "--json"]) == 0
@@ -757,11 +754,9 @@ def test_init_with_settings_it_cant_read_still_syncs(
     assert "Last sync: 2" in capsys.readouterr().out
 
 
-def test_two_machines_in_long_sessions_see_each_others_notes(
+def test_a_note_from_one_machine_is_news_to_a_session_that_starts_on_another(
     home: Path, memory_repo: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    clock = 1_800_000_000.0
-    monkeypatch.setattr("time.time", lambda: clock)
     first, second = home / "first", home / "second"
     for machine, command in ((first, "init"), (second, "join")):
         use_home(machine, monkeypatch)
@@ -777,16 +772,22 @@ def test_two_machines_in_long_sessions_see_each_others_notes(
     assert capsys.readouterr() == ("", "")
 
     use_home(second, monkeypatch)
-    clock += 14 * 60
-    assert run_hook("UserPromptSubmit", monkeypatch, second) == 0
-    assert capsys.readouterr() == ("", "")
-    clock += 60
-    assert run_hook("UserPromptSubmit", monkeypatch, second) == 0
+    assert run_hook("SessionStart", monkeypatch, second) == 0
     answer = json.loads(capsys.readouterr().out)
     assert answer.keys() == {"hookSpecificOutput"}
-    assert answer["hookSpecificOutput"]["hookEventName"] == "UserPromptSubmit"
+    assert answer["hookSpecificOutput"]["hookEventName"] == "SessionStart"
     assert "new: build.md." in answer["hookSpecificOutput"]["additionalContext"]
     assert (memory(second, "app") / "build.md").read_text() == "use make"
+
+
+@pytest.mark.parametrize("settings", ["", "[repo"])
+def test_an_older_memlofts_hook_on_every_message_does_nothing(
+    home: Path, settings: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    write_config(home, settings)
+    assert run_hook("UserPromptSubmit", monkeypatch, home) == 0
+    assert capsys.readouterr() == ("", "")
+    assert [path.name for path in (home / ".memloft").iterdir()] == ["config.toml"]
 
 
 def test_a_turn_that_changed_nothing_uses_no_network(
@@ -803,23 +804,16 @@ def test_a_turn_that_changed_nothing_uses_no_network(
     assert "memloft: the sync failed" in json.loads(capsys.readouterr().out)["systemMessage"]
 
 
-def test_a_sync_by_hand_is_news_to_an_open_session(
+def test_the_hooks_dont_repeat_a_conflict_a_sync_by_hand_named(
     home: Path, memory_repo: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    first, second = home / "first", home / "second"
-    for machine, command in ((first, "init"), (second, "join")):
-        use_home(machine, monkeypatch)
-        add_checkout(machine, "app", {})
-        assert main([command, URL]) == 0
-    run_hook("SessionStart", monkeypatch, second)
-    use_home(first, monkeypatch)
-    (memory(first, "app") / "build.md").write_text("use make")
-    assert main(["sync"]) == 0
-    use_home(second, monkeypatch)
-    assert main(["sync"]) == 0
-    capsys.readouterr()
-    assert run_hook("UserPromptSubmit", monkeypatch, second) == 0
-    assert "new: build.md." in capsys.readouterr().out
+    add_checkout(home, "app", {"build.md": "use make"})
+    assert main(["init", URL, "--no-hooks"]) == 0
+    add_checkout(home, "app2", {"build.md": "use ninja"})
+    assert main(["sync"]) == 3
+    assert "conflict: " in capsys.readouterr().err
+    assert run_hook("SessionStart", monkeypatch, home) == 0
+    assert "conflict: " not in capsys.readouterr().out
 
 
 @pytest.mark.parametrize(
