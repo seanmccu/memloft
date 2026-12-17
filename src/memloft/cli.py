@@ -24,6 +24,7 @@ from memloft import (
     setup,
     transcripts,
 )
+from memloft.agents import CLAUDE_CODE
 from memloft.checkouts import find_checkouts
 from memloft.claude_hooks import HooksError
 from memloft.consolidate import ConsolidateError
@@ -37,7 +38,7 @@ from memloft.proposals import ANSWER, Ask, AskError, Task
 from memloft.remote import why_not_private
 from memloft.settings import Setting, Settings, SettingsError, Source, env_name, load
 from memloft.sync import Side
-from memloft.working_copy import FOLDER, WorkingCopy
+from memloft.working_copy import WorkingCopy
 
 DESCRIPTION = (
     "Back up the memories Claude Code keeps, sync them across your machines through a private git repo of your own, "
@@ -364,7 +365,7 @@ def remove_hooks(home: Home, *, quiet: bool) -> None:
 def hooks_status(home: Home, *, quiet: bool, as_json: bool) -> None:
     events = claude_hooks.installed(home.claude_settings)
     if as_json:
-        print(report.hooks_json(FOLDER, home.claude_settings, events))
+        print(report.hooks_json(CLAUDE_CODE.name, home.claude_settings, events))
     elif not quiet:
         print(report.hooks_text(home.claude_settings, events))
 
@@ -395,7 +396,7 @@ def run_hook(argv: Sequence[str]) -> int:
             raise ValueError("memloft hooks run is for Claude Code's hooks, which pass it an event: run memloft sync")
         event = hook_events.read_event(sys.stdin.buffer.read(), os.environ)
         name = event.name
-        if name not in claude_hooks.TIMEOUTS:
+        if name not in CLAUDE_CODE.hooks:
             return 0  # before the settings are read: an older memloft's hook on every message has nothing to say
         home = Home(Path.home())
         settings = load(home, os.environ, args.config)

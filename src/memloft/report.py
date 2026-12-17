@@ -6,6 +6,7 @@ from difflib import unified_diff
 from itertools import groupby
 from pathlib import Path
 
+from memloft.agents import CLAUDE_CODE
 from memloft.machine_sync import Change, Edit, File, Outlook, Report, Setting, SettingsEdit, State, place
 from memloft.projects import Projects, Reason
 from memloft.sync import Side
@@ -151,7 +152,7 @@ def _rows(changes: Iterable[Change], origin: Side) -> list[tuple[str, ...]]:
 
 
 def _owner(file: File) -> str:
-    return "~/.claude" if file.project is None else file.project
+    return CLAUDE_CODE.shown if file.project is None else file.project
 
 
 def _by_place(left_out: Mapping[File, str]) -> list[tuple[File, str]]:

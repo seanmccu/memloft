@@ -9,6 +9,7 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
+from memloft.agents import CLAUDE_CODE
 from memloft.files import any_length
 from memloft.git import HOOK_VARIABLES, GitError
 
@@ -16,7 +17,7 @@ LAYOUT = 1
 # Says the repo is memloft's, and which layout it has
 MARKER = "memloft.json"
 # Everything memloft syncs is in here
-FOLDER = "claude-code"
+FOLDER = CLAUDE_CODE.name
 LAYOUT_FILES = {
     MARKER: (json.dumps({"layout": LAYOUT}) + "\n").encode(),
     # Notes are kept byte for byte: git may not change their line endings

@@ -3,6 +3,7 @@
 from dataclasses import dataclass
 from pathlib import Path
 
+from memloft.agents import CLAUDE_CODE
 from memloft.files import any_length
 
 
@@ -49,7 +50,7 @@ class Home:
     @property
     def claude(self) -> Path:
         """Claude Code's own folder."""
-        return any_length(self.user / ".claude")
+        return any_length(self.user / CLAUDE_CODE.folder)
 
     @property
     def hook_state(self) -> Path:
@@ -64,7 +65,7 @@ class Home:
     @property
     def claude_settings(self) -> Path:
         """Claude Code's own settings file, where its hooks are. The commands print it, so it is the normal path."""
-        return self.user / ".claude" / "settings.json"
+        return self.user / CLAUDE_CODE.folder / CLAUDE_CODE.settings
 
     @property
     def claude_projects(self) -> Path:

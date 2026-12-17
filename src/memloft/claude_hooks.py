@@ -9,11 +9,8 @@ from pathlib import Path
 from typing import Any
 
 from memloft import files
+from memloft.agents import CLAUDE_CODE
 from memloft.claude_settings import layout, own_handlers, parse
-
-# The events memloft uses, and how many seconds Claude Code gives each hook before it goes on without it. Cutting a sync
-# off loses nothing: the next one finishes it.
-TIMEOUTS = {"SessionStart": 60, "Stop": 60}
 
 
 class HooksError(Exception):
@@ -37,7 +34,7 @@ def command(config: Path | None, *, windows: bool = os.name == "nt") -> str:
 def installed(path: Path) -> dict[str, bool]:
     """Each event memloft uses, and whether its hook is in the settings file."""
     hooks = _hooks(path, _read(path)[1])
-    return {event: any(own_handlers(group) for group in hooks.get(event, [])) for event in TIMEOUTS}
+    return {event: any(own_handlers(group) for group in hooks.get(event, [])) for event in CLAUDE_CODE.hooks}
 
 
 def install(path: Path, command: str) -> bool:
@@ -48,7 +45,7 @@ def install(path: Path, command: str) -> bool:
     old, doc = _read(path)
     hooks = _hooks(path, doc)
     new = dict(hooks)
-    for event, timeout in TIMEOUTS.items():
+    for event, timeout in CLAUDE_CODE.hooks.items():
         groups = hooks.get(event, [])
         if [h.get("command") for group in groups for h in own_handlers(group)] != [command]:
             handler = {"type": "command", "command": command, "timeout": timeout}

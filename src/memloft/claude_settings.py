@@ -15,11 +15,12 @@ from pathlib import Path
 from typing import Any, Final
 
 from memloft import files
+from memloft.agents import CLAUDE_CODE
 from memloft.manifest import Manifest, Pair
 from memloft.secret_values import holds_a_secret, is_secret, names_a_secret
 from memloft.sync import Side, Write, passes
 
-SETTINGS = Pair("settings.json", "claude-code/home/settings.json")
+SETTINGS = Pair(CLAUDE_CODE.settings, f"{CLAUDE_CODE.repo_home}/settings.json")
 
 # Objects whose keys have nothing to do with each other. Claude Code can reject a settings file where another object,
 # such as statusLine, has only some of its keys, so one of those with a secret in it stays on the machine whole.

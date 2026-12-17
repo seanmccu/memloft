@@ -10,12 +10,13 @@ from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
+from memloft.agents import CLAUDE_CODE
 from memloft.allowlist import INDEX, allowed
 from memloft.versions import original_name
 
-REPOS = "claude-code/repos"
+REPOS = CLAUDE_CODE.repo_projects
 # Where the files directly in ~/.claude go
-REPO_HOME = "claude-code/home"
+REPO_HOME = CLAUDE_CODE.repo_home
 
 LOOK_ALIKE = "another file's name differs only in upper and lower case or in how accents are stored"
 

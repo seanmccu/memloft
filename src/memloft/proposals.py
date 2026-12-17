@@ -209,7 +209,7 @@ reaches a machine.
 
 Each memory is a Markdown note that holds one fact. Its frontmatter has a name, a description (one line, which Claude
 Code reads to decide whether the note matters) and a type. Notes of project <key> are in
-claude-code/repos/<key>/memory/.
+{repos}/<key>/memory/.
 
 What to do:
 
@@ -265,7 +265,7 @@ def prompt(task: Task, files: Files, shown: Collection[str], *, claude_md: bool)
         ("Likely duplicates", [f"{one} and {other}" for one, other in task.duplicates]),
     ]
     more = {HOME: RULE, MY_SKILLS: SKILL}.get(task.project, "") + (PROMOTE if claude_md else "")
-    parts = [INSTRUCTIONS.format(more=more)]
+    parts = [INSTRUCTIONS.format(more=more, repos=REPOS)]
     parts += [f"{title}:\n" + "".join(f"- {line}\n" for line in lines) for title, lines in lists if lines]
     for path in shown:
         # As JSON text, so that nothing in a file can look like the end of it

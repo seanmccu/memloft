@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Protocol
 
 from memloft import lock, manifest
+from memloft.agents import CLAUDE_CODE
 from memloft.github import PullRequestError
 from memloft.home import Home
 from memloft.manifest import Manifest, Pair
@@ -129,7 +130,7 @@ def read_files(root: Path, *, instructions: bool) -> dict[str, bytes]:
     """The files in the memory repo that consolidation is about, by their path in it."""
     found: dict[str, bytes] = {}
     skipped = {None} if instructions else {None, HOME, MY_SKILLS}
-    for path in (root / "claude-code").rglob("*.md"):
+    for path in (root / CLAUDE_CODE.name).rglob("*.md"):
         name = path.relative_to(root).as_posix()
         # A link could lead to a file outside the repo
         if project_of(name) not in skipped and path.is_file() and not path.is_symlink():
