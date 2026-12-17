@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from conftest import URL
+from conftest import LATER, URL
 from test_skills import contents, link, put
 
 from memloft import consolidate, files, machine_sync, report, setup
@@ -879,6 +879,49 @@ def test_looking_ahead_at_settings_and_personal_files_says_what_the_sync_then_do
     assert SECRET not in report.diff_text(outlook, Projects({}, {})) + str(state) + str(outlook)
     log = git(second.home.repo, "log", "--patch", "--all")
     assert re.search("opus|haiku|dark|light", log) and SECRET not in log
+
+
+def test_folders_a_later_memloft_adds_stay_as_they_are(
+    remote: Path, first: Machine, second: Machine, tmp_path: Path
+) -> None:
+    def stored() -> dict[str, bytes]:
+        other.pull()
+        return {name: text for name, text in contents(other.path).items() if name in LATER}
+
+    later = WorkingCopy(tmp_path / "later")
+    later.clone(URL)
+    later.commit(LATER, "Add what a later memloft knows", "later")
+    later.push(private)
+    other = WorkingCopy(tmp_path / "other")
+    other.clone(URL)
+
+    put(first.home.claude, "CLAUDE.md", b"be brief\n")
+    put(first.home.claude, "rules/style.md", b"use tabs\n")
+    put(first.home.claude, "skills/release/SKILL.md", b"tag it\n")
+    put(first.home.claude, "settings.json", b'{"model": "opus"}\n')
+    first.put("build.md", "make")
+    first.put("test.md", "pytest")
+    for machine in (first, second, first):
+        assert not machine.sync().left_out
+        assert stored() == LATER
+    # A conflict, and then everything the two know of the project deleted
+    first.put("build.md", "ninja")
+    second.put("build.md", "bazel")
+    first.sync()
+    assert len(second.sync().conflicts) == 1
+    assert stored() == LATER
+    for name in second.notes():
+        second.put(name, None)
+    second.sync()
+    first.sync()
+    assert first.notes() == second.notes() == {}
+    assert stored() == LATER
+
+    for machine in (first, second):
+        state = machine.state()
+        assert (state.waiting, state.conflicts, state.left_out) == ((), (), {})
+        here = contents(machine.home.claude)
+        assert not [name for name, text in here.items() if b"later" in text]
 
 
 class NoPullRequests:
