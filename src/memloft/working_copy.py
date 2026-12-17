@@ -75,11 +75,27 @@ class WorkingCopy:
 
     def commit_changes(self, message: str, machine: str) -> bool:
         """Commit whatever is different in memloft's folder. Returns whether anything was."""
+        self._forget_old_case()
         self._stage(FOLDER)
         if not git(self.path, "diff", "--cached", "--name-only"):
             return False
         self._commit(message, machine)
         return True
+
+    def _forget_old_case(self) -> None:
+        """Take files that were renamed only in upper and lower case out of git's index under their old name.
+
+        Windows and macOS find a file under either name, so git thinks the old one is still there, and staging
+        everything doesn't record the rename."""
+        listed = _run(self.path, ["ls-files", "-z", "--", FOLDER]).decode("utf-8", "surrogateescape")
+        known = {name for name in listed.split("\0") if name}
+        found = {path.relative_to(self.files).as_posix() for path in (self.files / FOLDER).rglob("*") if path.is_file()}
+        new_names = {name.casefold() for name in found - known}
+        # If git knows both names, they are two files in the memory repo, though only one can be here: both stay
+        old_names = [name for name in known - found if name.casefold() in new_names]
+        if old_names:
+            names = "".join(f"{name}\0" for name in old_names).encode("utf-8", "surrogateescape")
+            _run(self.path, ["update-index", "--force-remove", "-z", "--stdin"], names)
 
     def _stage(self, *names: str) -> None:
         # --force: the user's own global ignore rules are for their projects
