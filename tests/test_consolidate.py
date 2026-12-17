@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from conftest import URL
+from conftest import LATER, URL
 
 from memloft import manifest, setup
 from memloft.consolidate import LONGEST_TEXT, ConsolidateError, Done, name_of, run, text
@@ -19,6 +19,7 @@ from memloft.manifest import Entry, Manifest, Pair
 from memloft.notes import REPO_HOME, Notes
 from memloft.proposals import CLAUDE_MD, Ask, AskError, Change, Proposals, Task
 from memloft.versions import digest
+from memloft.working_copy import WorkingCopy
 
 MEMORY = "claude-code/repos/github.com/you/app/memory"
 NOTE, SECOND = f"{MEMORY}/build.md", f"{MEMORY}/build.conflict-0123456789ab.md"
@@ -267,6 +268,17 @@ def test_a_rules_conflict_is_settled_unless_rules_arent_synced(remote: Path, tmp
     assert len(asked) == 1 and [name_of(task.project) for task in announced] == ["your CLAUDE.md and rules"]
     assert in_remote(remote, "show", f"{BRANCH}:{rule}") == "Use tabs. Be brief.\n"
     assert in_remote(remote, "diff", "--name-status", "trunk", BRANCH).split() == ["D", second, "M", rule]
+
+
+def test_folders_a_later_memloft_adds_are_not_read(remote: Path, tmp_path: Path) -> None:
+    home = set_up(tmp_path, LATER)
+    assert consolidate(home)[0] == Done(None, 0, Proposals())
+    WorkingCopy(home.repo).commit(FILES, "Add a conflict", "laptop-7")
+    WorkingCopy(home.repo).push(lambda _: None)
+    done, asked, tasks = consolidate(home)
+    assert done.link and tasks == [Task("github.com/you/app", conflicts=(SECOND,))]
+    assert len(asked) == 1 and "later" not in asked[0] and "instances" not in asked[0]
+    assert in_remote(remote, "diff", "--name-only", "trunk", BRANCH).split() == [SECOND, NOTE]
 
 
 def test_an_open_consolidation_stops_it(remote: Path, home: Home) -> None:

@@ -330,10 +330,25 @@ claude-code/
   `.gitattributes` keeps git from changing their line endings.
 - **`MEMORY.md` is not stored,** since each machine rebuilds it from the notes.
 - **The settings files are stored without the values held back** as secrets.
-- The folder per agent leaves room for other agents without moving anything.
+- The folder per agent leaves room for other agents without moving anything. See [Adding to the
+  layout](#adding-to-the-layout).
 - **The history names the machine, not the user:** each commit's author is `machine.name` with the address
   `memloft@localhost`. So memloft works where git has no name and email set, and a host that blocks pushes showing a
   private email doesn't block it.
+
+### Adding to the layout
+
+The user's machines don't all update at the same time, so an older memloft syncs through a memory repo that a newer one
+added to. It leaves what it doesn't know as it is: a sync doesn't change it, `memloft status` doesn't list it, and
+`memloft consolidate` doesn't read it. To keep it that way:
+
+- **A new agent gets a folder of its own** next to `claude-code/`, with its own `.gitattributes`, added in the same
+  commit as the folder. Without it, git could change the line endings of the files in there.
+- **New kinds of files in a project** go in a new folder next to its `memory/`. At no depth in there may a folder be
+  called `memory`, or a file `CLAUDE.local.md`: `consolidate` in 0.1.0 would take them for a project's own. So a name
+  the user chooses, such as a subagent's, can't be used for a folder as it is.
+- **A change that an older memloft can't ignore** raises the version in `memloft.json`. An older one then stops and says
+  to update.
 
 ### Telling whether the repo is private
 
