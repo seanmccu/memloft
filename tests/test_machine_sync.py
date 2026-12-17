@@ -497,9 +497,10 @@ def test_a_skills_folder_that_is_a_link_is_left_alone(first: Machine, second: Ma
     assert first.sync().changes == ()
 
 
-def test_skills_stay_if_they_arent_to_be_synced(first: Machine) -> None:
+def test_the_users_instructions_stay_if_they_arent_to_be_synced(first: Machine) -> None:
+    put(first.home.claude, "CLAUDE.md", b"one")
     put(first.home.claude, "skills/release/SKILL.md", b"one")
-    first.scope = replace(first.scope, skills=False)
+    first.scope = replace(first.scope, instructions=False)
     assert (first.state().waiting, first.look_ahead().edits, first.sync().changes) == ((), (), ())
 
 
@@ -868,8 +869,7 @@ def consolidated(machine: Machine, changes: dict[str, str]) -> tuple[int, list[s
             machine.home,
             URL,
             machine="pc",
-            claude_md=True,
-            skills=True,
+            instructions=True,
             why_not_private=private,
             ask=lambda: ask,
             pull_requests=NoPullRequests(),

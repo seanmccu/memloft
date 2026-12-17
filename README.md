@@ -24,10 +24,10 @@ memloft join <repo-url>     # on every other machine
 ```
 
 `init` uploads, for every project `memloft status` lists, the notes and your own `CLAUDE.local.md` and
-`.claude/settings.local.json`, so look there first. It also uploads `~/.claude/settings.json`, `~/.claude/CLAUDE.md`
-unless `sync.claude_md` is `false`, and your [skills](#skills) unless `sync.skills` is `false`. Secrets in the settings
-files stay on the machine. Git has to be able to push to the repo already. memloft refuses a public repo, and one it
-can't tell is private.
+`.claude/settings.local.json`, so look there first. It also uploads `~/.claude/settings.json` and, unless
+`sync.instructions` is `false`, `~/.claude/CLAUDE.md` and your [skills](#skills). Secrets in the settings files stay on
+the machine. Git has to be able to push to the repo already. memloft refuses a public repo, and one it can't tell is
+private.
 
 `join` brings what is in the repo to this machine and sends what is on this machine to the repo.
 
@@ -127,8 +127,7 @@ or with a memory repo on another host, it pushes a branch and you open the pull 
 |---|---|---|---|
 | `repo.url` | `MEMLOFT_REPO_URL` | none | the URL of your memory repo, the private git repo memloft syncs through |
 | `machine.name` | `MEMLOFT_MACHINE_NAME` | the computer's host name | what this machine is called in `memloft status` and in the memory repo's history |
-| `sync.claude_md` | `MEMLOFT_SYNC_CLAUDE_MD` | `true` | whether `~/.claude/CLAUDE.md` is synced; `false` if a dotfiles tool already manages it |
-| `sync.skills` | `MEMLOFT_SYNC_SKILLS` | `true` | whether your skills in `~/.claude/skills` are synced; `false` if something else already manages them |
+| `sync.instructions` | `MEMLOFT_SYNC_INSTRUCTIONS` | `true` | whether the instructions you write for every project are synced: `~/.claude/CLAUDE.md` and your skills in `~/.claude/skills`; `false` if something else, such as a dotfiles tool, already manages them |
 | `checkouts.folders` | `MEMLOFT_CHECKOUTS_FOLDERS` | none | folders to search for checkouts Claude Code hasn't opened on this machine yet |
 | `settings.never_sync` | `MEMLOFT_SETTINGS_NEVER_SYNC` | none | keys in Claude Code's `settings.json` and `settings.local.json` that stay on this machine, such as `permissions.defaultMode`; a key covers everything under it. |
 | `hooks.pull_minutes` | `MEMLOFT_HOOKS_PULL_MINUTES` | 15 | the shortest time, in minutes, between pulls while a session is in use |

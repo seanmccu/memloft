@@ -48,8 +48,7 @@ class Scope:
     """What to sync."""
 
     projects: Mapping[str, Sequence[str]]  # each project's key, and its folders in ~/.claude/projects
-    claude_md: bool = True  # whether ~/.claude/CLAUDE.md is synced
-    skills: bool = True  # whether ~/.claude/skills is synced
+    instructions: bool = True  # whether the user's CLAUDE.md and skills in ~/.claude are synced
     checkouts: Mapping[str, Sequence[str]] = field(default_factory=dict)  # the paths of each project's checkouts
     never_sync: Sequence[str] = ()  # the keys in settings files that stay on this machine
 
@@ -248,14 +247,14 @@ def _merge(home: Home, copy: WorkingCopy, scope: Scope, last: Manifest) -> tuple
     """Sync every file with the working copy."""
     results: list[tuple[str | None, str, Result | personal.Result]] = []
     # First, since the notes a sync brings back would hide that ~/.claude was started over
-    if scope.claude_md:
+    if scope.instructions:
         last, result = sync_claude_md(home.claude, copy.files, last)
         results.append((None, "", result))
-    if scope.skills and is_a_link(home.claude / SKILLS.machine):
-        results.append((None, "", Result((), (), {SKILLS.machine: skills.LINK}, ())))
-    elif scope.skills:
-        last, result = sync_skills(home.claude, copy.files, last)
-        results.append((None, SKILL_FILES, result))
+        if is_a_link(home.claude / SKILLS.machine):
+            results.append((None, "", Result((), (), {SKILLS.machine: skills.LINK}, ())))
+        else:
+            last, result = sync_skills(home.claude, copy.files, last)
+            results.append((None, SKILL_FILES, result))
     last, result = _sync_settings(home, copy, scope, last)
     results.append((None, "", result))
     for project, folders in scope.projects.items():
@@ -310,13 +309,13 @@ def _previews(home: Home, copy: WorkingCopy, scope: Scope, last: Manifest) -> _P
     places = [REPO_HOME, *map(repo_folder, scope.projects), *map(project_folder, scope.checkouts)]
     stored = copy.stored(places, trees=[SKILLS.repo])
     previews = _Previews([], [], {})
-    if scope.claude_md:
+    if scope.instructions:
         claude_md = preview_claude_md(home.claude, sort_out(stored[REPO_HOME], "", is_claude_md), last)
         previews.files.append((None, "", claude_md))
-    if scope.skills and is_a_link(home.claude / SKILLS.machine):
-        previews.left_out[File(None, SKILLS.machine)] = skills.LINK
-    elif scope.skills:
-        previews.files.append((None, SKILL_FILES, preview_skills(home.claude, stored[SKILLS.repo], last)))
+        if is_a_link(home.claude / SKILLS.machine):
+            previews.left_out[File(None, SKILLS.machine)] = skills.LINK
+        else:
+            previews.files.append((None, SKILL_FILES, preview_skills(home.claude, stored[SKILLS.repo], last)))
     settings = _preview_settings(home, stored[REPO_HOME], scope, last)
     previews.settings.append((File(None, SETTINGS.machine), settings))
     for project, folders in scope.projects.items():
@@ -390,8 +389,9 @@ def _settings_kind(edit: claude_settings.Edit) -> Kind:
 
 def _conflicts(scope: Scope, last: Manifest) -> tuple[File, ...]:
     """Every conflict the manifest knows of."""
-    found = [File(None, name) for name in waiting_conflicts(last.entries(HOME))] if scope.claude_md else []
-    if scope.skills:
+    found: list[File] = []
+    if scope.instructions:
+        found += [File(None, name) for name in waiting_conflicts(last.entries(HOME))]
         found += [File(None, SKILL_FILES + name) for name in waiting_conflicts(last.entries(SKILLS))]
     for project, folders in scope.projects.items():
         found += [File(project, NOTES + name) for name in project_conflicts(project, folders, last)]

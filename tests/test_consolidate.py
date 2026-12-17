@@ -79,8 +79,7 @@ def consolidate(
     host: Host | None = None,
     *,
     public: bool = False,
-    claude_md: bool = True,
-    skills: bool = True,
+    instructions: bool = True,
     keeping: Callable[[list[str]], None] = lambda _: None,
 ) -> tuple[Done, list[str], list[Task]]:
     """Run it. Also returns the questions Claude Code was asked, and the tasks that were announced."""
@@ -100,8 +99,7 @@ def consolidate(
         home,
         URL,
         machine="laptop-7",
-        claude_md=claude_md,
-        skills=skills,
+        instructions=instructions,
         why_not_private=lambda _: "it is public" if public else None,
         ask=asker,
         pull_requests=host or Host(),
@@ -230,7 +228,7 @@ def test_a_newer_conflict_than_the_one_claude_saw_stays(remote: Path, tmp_path: 
 
 
 def test_claude_md_stays_out_of_it_if_it_isnt_synced(remote: Path, home: Home) -> None:
-    _, asked, _ = consolidate(home, claude_md=False)
+    _, asked, _ = consolidate(home, instructions=False)
     assert "Be brief." not in asked[0] and CLAUDE_MD not in asked[0]
 
 
@@ -238,7 +236,7 @@ def test_a_skills_conflict_is_settled_unless_skills_arent_synced(remote: Path, t
     skill = "claude-code/home/skills/release/SKILL.md"
     second = "claude-code/home/skills/release/SKILL.conflict-0123456789ab.md"
     home = set_up(tmp_path, {skill: b"Tag it.\n", second: b"Tag it, then publish.\n"})
-    assert consolidate(home, skills=False)[0].tasks == 0
+    assert consolidate(home, instructions=False)[0].tasks == 0
     answer = {
         "changes": [
             {"path": skill, "content": "Tag it, then publish.", "reason": "The other one only adds a step."},

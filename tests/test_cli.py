@@ -81,15 +81,14 @@ def test_config_shows_each_value_and_where_it_came_from(
     path = write_config(home, '[checkouts]\nfolders = ["~/git", "~/work"]\n')
     monkeypatch.setenv("MEMLOFT_REPO_URL", "git@example.com:you/memories.git")
     monkeypatch.setenv("MEMLOFT_MACHINE_NAME", "laptop-7")
-    monkeypatch.setenv("MEMLOFT_SYNC_CLAUDE_MD", "false")
+    monkeypatch.setenv("MEMLOFT_SYNC_INSTRUCTIONS", "false")
     assert main(["config"]) == 0
     assert capsys.readouterr().out == (
         f"Settings file: {path}\n"
         "\n"
         "repo.url             git@example.com:you/memories.git  MEMLOFT_REPO_URL\n"
         "machine.name         laptop-7                          MEMLOFT_MACHINE_NAME\n"
-        "sync.claude_md       false                             MEMLOFT_SYNC_CLAUDE_MD\n"
-        "sync.skills          true                              default\n"
+        "sync.instructions    false                             MEMLOFT_SYNC_INSTRUCTIONS\n"
         "checkouts.folders    ~/git, ~/work                     file\n"
         "settings.never_sync  (none)                            default\n"
         "hooks.pull_minutes   15                                default\n"
@@ -113,8 +112,7 @@ def test_config_json(home: Path, capsys: pytest.CaptureFixture[str]) -> None:
         "settings": [
             {"key": "repo.url", "value": None, "source": "default"},
             {"key": "machine.name", "value": socket.gethostname(), "source": "default"},
-            {"key": "sync.claude_md", "value": True, "source": "default"},
-            {"key": "sync.skills", "value": True, "source": "default"},
+            {"key": "sync.instructions", "value": True, "source": "default"},
             {"key": "checkouts.folders", "value": ["~/café"], "source": "file"},
             {"key": "settings.never_sync", "value": [], "source": "default"},
             {"key": "hooks.pull_minutes", "value": 15, "source": "default"},
@@ -284,7 +282,7 @@ def test_init_sends_claude_md_unless_a_setting_says_no(
     (home / ".claude" / ".credentials.json").write_text("{}")
     (home / ".claude" / "settings.json").write_text('{"env": {"KEY": "secret"}}')
     if not synced:
-        monkeypatch.setenv("MEMLOFT_SYNC_CLAUDE_MD", "false")
+        monkeypatch.setenv("MEMLOFT_SYNC_INSTRUCTIONS", "false")
     assert main(["init", URL, "--no-hooks"]) == 0
     said = " and your CLAUDE.md" if synced else ""
     assert capsys.readouterr().out == f"Set up the memory repo {URL} with 1 notes from 1 projects{said}.\n"
@@ -622,13 +620,13 @@ def test_claude_md_is_in_status_diff_and_sync_unless_the_setting_is_off(
     main(["init", URL, "--no-hooks"])
     (home / ".claude").mkdir()
     (home / ".claude" / "CLAUDE.md").write_bytes(b"be brief\n")
-    monkeypatch.setenv("MEMLOFT_SYNC_CLAUDE_MD", "false")
+    monkeypatch.setenv("MEMLOFT_SYNC_INSTRUCTIONS", "false")
     capsys.readouterr()
     assert main(["status", "--json"]) == main(["diff"]) == main(["sync"]) == 0
     out = capsys.readouterr().out
     assert '"waiting": []' in out and out.endswith("A sync would change nothing.\nNothing to sync.\n")
 
-    monkeypatch.delenv("MEMLOFT_SYNC_CLAUDE_MD")
+    monkeypatch.delenv("MEMLOFT_SYNC_INSTRUCTIONS")
     assert main(["status", "--json"]) == 0
     assert json.loads(capsys.readouterr().out)["waiting"] == [
         {"project": None, "file": "CLAUDE.md", "change": "added", "from": "machine"}
@@ -647,10 +645,10 @@ def test_skills_are_synced_unless_the_setting_is_off(
     release = home / ".claude" / "skills" / "release" / "SKILL.md"
     release.parent.mkdir(parents=True)
     release.write_bytes(b"tag it\n")
-    monkeypatch.setenv("MEMLOFT_SYNC_SKILLS", "false")
+    monkeypatch.setenv("MEMLOFT_SYNC_INSTRUCTIONS", "false")
     assert main(["init", URL, "--no-hooks"]) == 0
     assert "skills" not in capsys.readouterr().out
-    monkeypatch.delenv("MEMLOFT_SYNC_SKILLS")
+    monkeypatch.delenv("MEMLOFT_SYNC_INSTRUCTIONS")
     assert main(["sync"]) == 0
     assert capsys.readouterr().out == f"To {URL}:\n  added  ~/.claude  skills/release/SKILL.md\n"
     (release.parent / "run.sh").write_bytes(b"make\n")
