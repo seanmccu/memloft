@@ -10,6 +10,9 @@ url = ""
 name = ""
 
 [sync]
+# The agents whose files are synced. One that isn't in the list is left alone, on this machine and in the memory repo.
+# memloft knows "claude-code"
+agents = ["claude-code"]
 # Whether the instructions you write for every project are synced: ~/.claude/CLAUDE.md, your rules in
 # ~/.claude/rules and your skills in ~/.claude/skills. false: something else, such as a dotfiles tool, manages them
 instructions = true

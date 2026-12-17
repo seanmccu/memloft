@@ -166,11 +166,11 @@ def run(args: argparse.Namespace, home: Home, settings: Settings) -> int:
         return consolidate_memories(home, settings, quiet=args.quiet)
     if args.command == "hooks":
         if args.hooks_command == "install":
-            install_hooks(home, args.config, quiet=args.quiet)
+            install_hooks(home, settings, args.config, quiet=args.quiet)
         elif args.hooks_command == "remove":
             remove_hooks(home, quiet=args.quiet)
         else:
-            hooks_status(home, quiet=args.quiet, as_json=args.json)
+            hooks_status(home, settings, quiet=args.quiet, as_json=args.json)
         return 0
     if args.json:
         print(config_json(settings))
@@ -185,7 +185,9 @@ def init(home: Home, settings: Settings, url: str, config: Path | None, *, hooks
 
     def collect() -> Notes:
         notes = gather(home.claude_projects, projects.found)
-        return with_claude_md(notes, home.claude) if settings.sync_instructions else notes
+        return (
+            with_claude_md(notes, home.claude) if settings.sync_instructions and claude_code_is_on(settings) else notes
+        )
 
     notes = setup.init(
         home,
@@ -218,7 +220,7 @@ def finish_setup(
     problem = None
     if hooks:
         try:
-            install_hooks(home, config, quiet=quiet)
+            install_hooks(home, settings, config, quiet=quiet)
         except (HooksError, OSError) as e:
             problem = NotReady(
                 f"this machine is set up, but automatic sync isn't on: {e}. Then run memloft hooks install"
@@ -277,7 +279,7 @@ def status(home: Home, settings: Settings, *, quiet: bool, as_json: bool) -> int
     if as_json:
         print(report.status_json(projects, settings.machine_name, state))
     elif not quiet:
-        print(report.status_text(projects, settings.machine_name, state))
+        print(report.status_text(projects, settings.machine_name, state, settings.agents))
     elif state:
         _warn_left_out(state.left_out)
         _say_conflicts(state.conflicts)
@@ -313,6 +315,7 @@ def consolidate_memories(home: Home, settings: Settings, *, quiet: bool) -> int:
         home,
         machine_sync.open_repo(home, settings.repo_url).url(),
         machine=settings.machine_name,
+        agents=settings.agents,
         instructions=settings.sync_instructions,
         why_not_private=why_not_private,
         ask=ask,
@@ -329,9 +332,16 @@ def consolidate_memories(home: Home, settings: Settings, *, quiet: bool) -> int:
         print(f"Opened {done.link}\nReview it and merge it, then run memloft sync. Until then, no machine changes.")
     elif done.tasks:
         print("Claude Code had no changes to propose.")
+    elif not settings.agents:
+        print("Nothing to consolidate: sync.agents names no agent, so every one is off.")
     else:
         print("Nothing to consolidate: the memory repo has no conflicts, and no notes that look like duplicates.")
     return 0
+
+
+def claude_code_is_on(settings: Settings) -> bool:
+    """Whether memloft syncs Claude Code's files."""
+    return CLAUDE_CODE.name in settings.agents
 
 
 def scope_of(settings: Settings, projects: Projects) -> Scope:
@@ -341,10 +351,18 @@ def scope_of(settings: Settings, projects: Projects) -> Scope:
         instructions=settings.sync_instructions,
         checkouts=checkouts,
         never_sync=settings.never_sync,
+        agents=settings.agents,
     )
 
 
-def install_hooks(home: Home, config: Path | None, *, quiet: bool) -> None:
+def install_hooks(home: Home, settings: Settings, config: Path | None, *, quiet: bool) -> None:
+    if not claude_code_is_on(settings):
+        print(
+            f"memloft: warning: added no hooks, since sync.agents doesn't name {CLAUDE_CODE.name}: nothing syncs by "
+            "itself",
+            file=sys.stderr,
+        )
+        return
     changed = claude_hooks.install(home.claude_settings, claude_hooks.command(config))
     if not quiet:
         print(f"Automatic sync is {'now on' if changed else 'already on'}: the hooks are in {home.claude_settings}.")
@@ -357,17 +375,18 @@ def install_hooks(home: Home, config: Path | None, *, quiet: bool) -> None:
 
 
 def remove_hooks(home: Home, *, quiet: bool) -> None:
+    # Also of an agent that is off: its hooks do nothing, and this is how to be rid of them
     changed = claude_hooks.remove(home.claude_settings)
     if not quiet:
         print(f"Automatic sync is {'now off' if changed else 'already off'}. memloft sync still works.")
 
 
-def hooks_status(home: Home, *, quiet: bool, as_json: bool) -> None:
+def hooks_status(home: Home, settings: Settings, *, quiet: bool, as_json: bool) -> None:
     events = claude_hooks.installed(home.claude_settings)
     if as_json:
         print(report.hooks_json(CLAUDE_CODE.name, home.claude_settings, events))
     elif not quiet:
-        print(report.hooks_text(home.claude_settings, events))
+        print(report.hooks_text(CLAUDE_CODE.name, home.claude_settings, events, settings.agents))
 
 
 def _is_hook_run(argv: Sequence[str]) -> bool:
@@ -400,6 +419,9 @@ def run_hook(argv: Sequence[str]) -> int:
             return 0  # before the settings are read: an older memloft's hook on every message has nothing to say
         home = Home(Path.home())
         settings = load(home, os.environ, args.config)
+        if not claude_code_is_on(settings):
+            # Not even a look at what changed: that would count as seen, and wait for another change once it is on again
+            return 0
         answer = hook_events.handle(event, home, hook_work(home, settings))
     except SystemExit:
         return 0  # the help, or a wrong command line, which argparse has printed
@@ -461,6 +483,8 @@ def projects_here(home: Home, settings: Settings) -> Projects:
     for folder in settings.checkout_folders:
         if not folder.is_dir():
             print(f"memloft: warning: checkouts.folders has {folder}, which isn't a folder", file=sys.stderr)
+    if not claude_code_is_on(settings):
+        return Projects({}, {})  # they are found through Claude Code's folders, and only for its files
     ignore_case = sys.platform in ("win32", "darwin")
     projects = find_projects(transcripts.folders(home.claude_projects), look, ignore_case=ignore_case)
     paths = (path for folder in settings.checkout_folders for path in find_checkouts(folder))

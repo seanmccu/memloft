@@ -44,6 +44,12 @@ and says so.
 copies them instead of linking them, or who don't want them in the memory repo. A setting for each was the alternative,
 but they would all be turned off for the same reason.
 
+**The user turns each agent on,** with the setting `sync.agents`. Its default is only `claude-code`, so an update that
+can sync another agent doesn't upload files the user never agreed to. memloft leaves the files of an agent that is off
+alone on both sides, and keeps what the manifest has of them. So turning it off doesn't look like deleting everything,
+and once it is on again, the next sync goes on from the last one. Its hooks do nothing either. They don't even note that
+they looked, since what changed in the meantime would then wait for another change.
+
 **`CLAUDE.local.md` and `settings.local.json` sync between a project's checkouts,** matched by git remote as its memory
 is. `CLAUDE.local.md` syncs by the [same rules as a note](#how-a-sync-compares), and `settings.local.json` [merges key
 by key](#settings-files-merge-key-by-key). A checkout is the project's, not memloft's, so:

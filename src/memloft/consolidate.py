@@ -51,6 +51,7 @@ def run(
     url: str,
     *,
     machine: str,
+    agents: Collection[str],
     instructions: bool,
     why_not_private: Callable[[str], str | None],
     ask: Callable[[], Ask],
@@ -61,9 +62,9 @@ def run(
 ) -> Done:
     """Consolidate what is in the memory repo now.
 
-    url is the one this machine is set up with; instructions says whether the user's CLAUDE.md, rules and skills
-    are synced; ask gives what asks Claude Code, once there is something to ask; starting is told what it is about to be
-    asked; keeping is told which notes stay though one side had deleted them."""
+    url is the one this machine is set up with; agents names those that are on; instructions says whether the user's
+    CLAUDE.md, rules and skills are synced; ask gives what asks Claude Code, once there is something to ask; starting is
+    told what it is about to be asked; keeping is told which notes stay though one side had deleted them."""
     real = real_url(url)
     problem = why_not_private(real)
     if problem:
@@ -76,7 +77,7 @@ def run(
             raise ConsolidateError("the memory repo isn't set up yet: run memloft init")
         base = copy.branch()
         _refuse_a_second(copy, real, pull_requests)
-        files = read_files(copy.files, instructions=instructions)
+        files = read_files(copy.files, agents, instructions=instructions)
         tasks = find_tasks(files, kept_notes(manifest.load(home.manifest, url)))
         if not tasks:
             return Done(None, 0, Proposals())
@@ -126,8 +127,11 @@ def _refuse_a_second(copy: WorkingCopy, url: str, pull_requests: PullRequests) -
             raise ConsolidateError(f"an earlier consolidation is still open: merge or close it first. {link}")
 
 
-def read_files(root: Path, *, instructions: bool) -> dict[str, bytes]:
-    """The files in the memory repo that consolidation is about, by their path in it."""
+def read_files(root: Path, agents: Collection[str], *, instructions: bool) -> dict[str, bytes]:
+    """The files in the memory repo that consolidation is about, by their path in it. Those of an agent that is off
+    aren't."""
+    if CLAUDE_CODE.name not in agents:
+        return {}
     found: dict[str, bytes] = {}
     skipped = {None} if instructions else {None, HOME, MY_SKILLS}
     for path in (root / CLAUDE_CODE.name).rglob("*.md"):
