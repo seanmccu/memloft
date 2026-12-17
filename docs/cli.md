@@ -174,8 +174,9 @@ with that too and tries again.
 memloft status [--json]
 ```
 
-Shows the memory repo, the last sync, each project on this machine, what waits to sync, and the conflicts. It doesn't
-use the network: what waits in the repo is as of the last time memloft fetched it. `memloft diff` looks now.
+Shows the memory repo, the last sync, each project on this machine, what waits to sync, the conflicts, and the files
+memloft [doesn't sync](design.md#how-a-sync-compares), each with the reason. It doesn't use the network: what waits in
+the repo is as of the last time memloft fetched it. `memloft diff` looks now.
 
 It works before `init` or `join` too. It then lists the projects it finds, and `repo` is `null`.
 
@@ -200,6 +201,9 @@ It works before `init` or `join` too. It then lists the projects it finds, and `
   ],
   "held_back": [
     {"project": null, "file": "settings.json", "key": "env"}
+  ],
+  "left_out": [
+    {"project": "github.com/you/app", "file": "memory/shared.md", "reason": "not a regular file"}
   ]
 }
 ```
@@ -214,8 +218,9 @@ It works before `init` or `join` too. It then lists the projects it finds, and `
 | `conflicts` | each file with two versions waiting for consolidation, or kept though one side deleted it, as of the last sync |
 | `own_values` | each settings `key` where this machine keeps its own value because both sides changed it; never the value, which could be private |
 | `held_back` | each settings `key` whose value stays on this machine because it is or could be a secret: `env` for the whole `env` block, the list's key for an item in a list, such as `permissions.allow`, or the whole setting a secret is in, such as `statusLine`; never the value |
+| `left_out` | each file memloft doesn't sync, on this machine or in the memory repo, and the `reason`, in words for people that can change |
 
-In the last four, `project` is the project's key, or `null` for a file in the home folder. `file` is the path inside
+In the last five, `project` is the project's key, or `null` for a file in the home folder. `file` is the path inside
 the project (`memory/<note>.md`, `CLAUDE.local.md`, `.claude/settings.local.json`) or inside `~/.claude`
 (`CLAUDE.md`, `settings.json`), always with `/`.
 

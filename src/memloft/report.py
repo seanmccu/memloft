@@ -6,7 +6,7 @@ from difflib import unified_diff
 from itertools import groupby
 from pathlib import Path
 
-from memloft.machine_sync import Change, Edit, File, Outlook, Report, Setting, SettingsEdit, State
+from memloft.machine_sync import Change, Edit, File, Outlook, Report, Setting, SettingsEdit, State, place
 from memloft.projects import Projects, Reason
 from memloft.sync import Side
 
@@ -53,6 +53,9 @@ def status_text(projects: Projects, machine: str, state: State | None) -> str:
         ):
             if settings:
                 blocks.append(_table(title, [(_owner(s.file), s.file.path, s.key) for s in settings]))
+        if state.left_out:
+            rows = [(_owner(file), file.path, reason) for file, reason in _by_place(state.left_out)]
+            blocks.append(_table("Files that aren't synced", rows))
     return _blocks(blocks)
 
 
@@ -71,6 +74,9 @@ def status_json(projects: Projects, machine: str, state: State | None) -> str:
             "conflicts": [_file(file) for file in (state.conflicts if state else ())],
             "own_values": [_setting(setting) for setting in (state.own_values if state else ())],
             "held_back": [_setting(setting) for setting in (state.held_back if state else ())],
+            "left_out": [
+                {**_file(file), "reason": reason} for file, reason in (_by_place(state.left_out) if state else ())
+            ],
         },
         indent=2,
     )
@@ -147,6 +153,10 @@ def _rows(changes: Iterable[Change], origin: Side) -> list[tuple[str, ...]]:
 
 def _owner(file: File) -> str:
     return "~/.claude" if file.project is None else file.project
+
+
+def _by_place(left_out: Mapping[File, str]) -> list[tuple[File, str]]:
+    return sorted(left_out.items(), key=lambda item: place(item[0]))
 
 
 def _file(file: File) -> dict[str, str | None]:
