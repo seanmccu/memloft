@@ -12,7 +12,7 @@ USER = Path.cwd().anchor + "home"  # a full path on every system
 DEFAULTS = {
     "repo": {"url": ""},
     "machine": {"name": ""},
-    "sync": {"instructions": True},
+    "sync": {"agents": ["claude-code"], "instructions": True},
     "checkouts": {"folders": []},
     "settings": {"never_sync": []},
 }
@@ -55,6 +55,7 @@ def test_the_file_wins_over_the_defaults_one_key_at_a_time() -> None:
     assert sources(settings) == {
         "repo.url": Source.FILE,
         "machine.name": Source.DEFAULT,
+        "sync.agents": Source.DEFAULT,
         "sync.instructions": Source.DEFAULT,
         "checkouts.folders": Source.DEFAULT,
         "settings.never_sync": Source.DEFAULT,
@@ -157,6 +158,20 @@ def test_unknown_keys_and_variables_are_warnings() -> None:
     )
 
 
+def test_an_agent_is_on_if_its_name_is_listed() -> None:
+    assert settled().agents == settled({"sync": {"agents": ["claude-code"]}}).agents == ("claude-code",)
+    off = settled({"sync": {"agents": []}})
+    assert (off.agents, off.warnings) == ((), ())
+
+
+def test_an_agent_memloft_doesnt_know_is_a_warning_and_the_others_stay_on() -> None:
+    says = "has 'codex', which isn't an agent memloft knows: it knows claude-code"
+    listed = settled({"sync": {"agents": ["codex", "claude-code"]}})
+    assert (listed.agents, listed.warnings) == (("claude-code",), (f"config.toml: sync.agents {says}",))
+    named = settled({}, {"MEMLOFT_SYNC_AGENTS": "codex"})
+    assert (named.agents, named.warnings) == ((), (f"MEMLOFT_SYNC_AGENTS {says}",))
+
+
 def write_config(home: Home, data: bytes) -> None:
     home.root.mkdir()
     home.config.write_bytes(data)
@@ -177,6 +192,7 @@ def test_load_without_a_config_gives_the_packages_defaults_and_creates_nothing(t
     assert {s.key: s.value for s in settings.all} == {
         "repo.url": None,
         "machine.name": socket.gethostname(),
+        "sync.agents": ["claude-code"],
         "sync.instructions": True,
         "checkouts.folders": [],
         "settings.never_sync": [],

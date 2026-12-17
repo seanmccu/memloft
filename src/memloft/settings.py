@@ -17,6 +17,7 @@ from importlib import resources
 from pathlib import Path
 from typing import Any
 
+from memloft.agents import AGENTS
 from memloft.home import Home
 from memloft.remote import has_credentials
 
@@ -60,6 +61,7 @@ class Settings:
     checkout_folders: tuple[Path, ...]
     never_sync: tuple[str, ...]
     sync_instructions: bool
+    agents: tuple[str, ...]  # those that are on, without names memloft doesn't know
 
 
 def env_name(key: str) -> str:
@@ -150,6 +152,15 @@ def resolve(
         for name in sorted(environ)
         if name.startswith(PREFIX) and name not in names
     ]
+    wanted = found["sync.agents"]
+    names_on = wanted.value if isinstance(wanted.value, list) else []
+    where = env_name(wanted.key) if wanted.source is Source.ENVIRONMENT else f"{file}: {wanted.key}"
+    known_agents = [agent.name for agent in AGENTS]
+    warnings += [
+        f"{where} has {name!r}, which isn't an agent memloft knows: it knows {', '.join(known_agents)}"
+        for name in names_on
+        if name not in known_agents
+    ]
     never = found["settings.never_sync"].value
     return Settings(
         file=file,
@@ -160,6 +171,7 @@ def resolve(
         checkout_folders=tuple(checkout_folders),
         never_sync=tuple(never) if isinstance(never, list) else (),
         sync_instructions=found["sync.instructions"].value is True,
+        agents=tuple(name for name in known_agents if name in names_on),
     )
 
 

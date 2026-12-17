@@ -80,6 +80,7 @@ def consolidate(
     host: Host | None = None,
     *,
     public: bool = False,
+    agents: tuple[str, ...] = ("claude-code",),
     instructions: bool = True,
     keeping: Callable[[list[str]], None] = lambda _: None,
 ) -> tuple[Done, list[str], list[Task]]:
@@ -100,6 +101,7 @@ def consolidate(
         home,
         URL,
         machine="laptop-7",
+        agents=agents,
         instructions=instructions,
         why_not_private=lambda _: "it is public" if public else None,
         ask=asker,
@@ -226,6 +228,11 @@ def test_a_newer_conflict_than_the_one_claude_saw_stays(remote: Path, tmp_path: 
 
     consolidate(home, answer, keeping=kept_nothing)
     assert flags(home) == {"build.md": True}
+
+
+def test_nothing_of_an_agent_that_is_off_is_read(remote: Path, home: Home) -> None:
+    assert consolidate(home, agents=()) == (Done(None, 0, Proposals()), [], [])
+    assert branches(remote) == ["trunk"]
 
 
 def test_claude_md_stays_out_of_it_if_it_isnt_synced(remote: Path, home: Home) -> None:

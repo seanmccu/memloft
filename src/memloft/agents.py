@@ -54,3 +54,6 @@ CLAUDE_CODE = Agent(
     settings="settings.json",
     hooks={"SessionStart": 60, "Stop": 60},
 )
+
+# Every agent memloft knows. The user turns each one on with the setting sync.agents
+AGENTS = (CLAUDE_CODE,)

@@ -30,6 +30,7 @@ def home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.delenv("MEMLOFT_MACHINE_NAME", raising=False)
     monkeypatch.delenv("MEMLOFT_CHECKOUTS_FOLDERS", raising=False)
     monkeypatch.delenv("MEMLOFT_SETTINGS_NEVER_SYNC", raising=False)
+    monkeypatch.delenv("MEMLOFT_SYNC_AGENTS", raising=False)
     monkeypatch.delenv("CLAUDE_PROJECT_DIR", raising=False)
     monkeypatch.setattr(cli, "which", lambda command: command)  # memloft is on the PATH
     return tmp_path
@@ -87,6 +88,7 @@ def test_config_shows_each_value_and_where_it_came_from(
         "\n"
         "repo.url             git@example.com:you/memories.git  MEMLOFT_REPO_URL\n"
         "machine.name         laptop-7                          MEMLOFT_MACHINE_NAME\n"
+        "sync.agents          claude-code                       default\n"
         "sync.instructions    false                             MEMLOFT_SYNC_INSTRUCTIONS\n"
         "checkouts.folders    ~/git, ~/work                     file\n"
         "settings.never_sync  (none)                            default\n"
@@ -110,6 +112,7 @@ def test_config_json(home: Path, capsys: pytest.CaptureFixture[str]) -> None:
         "settings": [
             {"key": "repo.url", "value": None, "source": "default"},
             {"key": "machine.name", "value": socket.gethostname(), "source": "default"},
+            {"key": "sync.agents", "value": ["claude-code"], "source": "default"},
             {"key": "sync.instructions", "value": True, "source": "default"},
             {"key": "checkouts.folders", "value": ["~/café"], "source": "file"},
             {"key": "settings.never_sync", "value": [], "source": "default"},
@@ -854,6 +857,70 @@ def test_hooks_run_by_hand_doesnt_wait_for_an_event(
     monkeypatch.setattr("sys.stdin", Terminal())
     assert main(["hooks", "run"]) == 0
     assert "run memloft sync" in capsys.readouterr().out
+
+
+def test_with_claude_code_off_every_command_leaves_its_files_alone(
+    home: Path, memory_repo: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    add_checkout(home, "app", {"build.md": "make"})
+    (home / ".claude" / "CLAUDE.md").write_bytes(b"be brief\n")
+    off = write_config(home, "[sync]\nagents = []\n")
+    assert main(["init", URL]) == 0
+    out, err = capsys.readouterr()
+    assert out == f"Set up the memory repo {URL} with 0 notes from 0 projects.\n"
+    assert "added no hooks, since sync.agents doesn't name claude-code" in err
+    assert not (home / ".claude" / "settings.json").exists()
+    assert main(["sync"]) == main(["diff"]) == main(["consolidate"]) == 0
+    assert capsys.readouterr() == (
+        "Nothing to sync.\n"
+        "A sync would change nothing.\n"
+        "Nothing to consolidate: sync.agents names no agent, so every one is off.\n",
+        "",
+    )
+    assert main(["status"]) == 0
+    assert "Off, since sync.agents doesn't name it: claude-code." in capsys.readouterr().out
+    files = subprocess.run(["git", "-C", str(memory_repo), "ls-tree", "-r", "--name-only", "HEAD"], capture_output=True)
+    assert files.stdout.split() == [b"claude-code/.gitattributes", b"memloft.json"]
+
+    off.write_text(off.read_text().replace("[]", '["claude-code", "codex"]'))
+    assert main(["sync"]) == 0
+    out, err = capsys.readouterr()
+    assert "added  ~/.claude           CLAUDE.md" in out and "added  github.com/you/app  memory/build.md" in out
+    assert "sync.agents has 'codex', which isn't an agent memloft knows" in err
+
+
+def test_the_hooks_of_an_agent_that_is_off_do_nothing_and_miss_nothing(
+    home: Path, memory_repo: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def in_repo() -> bytes:
+        show = ["git", "-C", str(memory_repo), "grep", "-h", "use", "HEAD"]
+        return subprocess.run(show, capture_output=True).stdout.strip()
+
+    add_checkout(home, "app", {"build.md": "use make"})
+    assert main(["init", URL]) == 0
+    assert run_hook("Stop", monkeypatch, home) == 0
+    (memory(home, "app") / "build.md").write_text("use ninja")
+    capsys.readouterr()
+    monkeypatch.setenv("MEMLOFT_SYNC_AGENTS", "none")
+    for event in ("SessionStart", "Stop"):
+        assert run_hook(event, monkeypatch, home) == 0
+        assert capsys.readouterr() == ("", "")
+    assert in_repo() == b"use make"
+    assert main(["hooks", "status"]) == 0
+    assert "Automatic sync is off" in (out := capsys.readouterr().out) and "hooks are still in" in out
+    assert main(["hooks", "status", "--json"]) == 0
+    assert [agent["installed"] for agent in json.loads(capsys.readouterr().out)["agents"]] == [True]
+
+    monkeypatch.delenv("MEMLOFT_SYNC_AGENTS")
+    assert run_hook("Stop", monkeypatch, home) == 0
+    assert in_repo() == b"use ninja"
+
+    monkeypatch.setenv("MEMLOFT_SYNC_AGENTS", "none")
+    assert main(["hooks", "remove"]) == 0
+    assert "memloft" not in (home / ".claude" / "settings.json").read_text()
+    capsys.readouterr()
+    assert main(["hooks", "status"]) == 0
+    assert capsys.readouterr().out == "Automatic sync is off: sync.agents doesn't name claude-code.\n"
 
 
 def consolidate_gives(monkeypatch: pytest.MonkeyPatch, done: Done) -> None:

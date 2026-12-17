@@ -400,6 +400,7 @@ memloft reads settings from three places. A later one wins:
 | `repo.url` | `MEMLOFT_REPO_URL` | none | the memory repo; `init` and `join` write it |
 | `machine.name` | `MEMLOFT_MACHINE_NAME` | the computer's host name | what this machine is called in `status` and in the memory repo's history |
 | `checkouts.folders` | `MEMLOFT_CHECKOUTS_FOLDERS` | empty | folders to search for checkouts Claude Code hasn't opened on this machine yet, up to four levels down, so their memories are there when it does |
+| `sync.agents` | `MEMLOFT_SYNC_AGENTS` | `claude-code` | the coding agents whose files are synced; `claude-code` is the only one memloft knows. One that isn't in the list is [left alone](#turning-an-agent-off) |
 | `sync.instructions` | `MEMLOFT_SYNC_INSTRUCTIONS` | `true` | whether the instructions the user writes for every project are synced: `~/.claude/CLAUDE.md`, the rules in `~/.claude/rules` and the skills in `~/.claude/skills`; `false` if something else, such as a dotfiles tool, already manages them |
 | `settings.never_sync` | `MEMLOFT_SETTINGS_NEVER_SYNC` | empty | keys in `settings.json` and `settings.local.json` that stay on this machine, such as `permissions.defaultMode`; a key covers everything under it |
 
@@ -415,9 +416,23 @@ folders = ["~/git", "~/work"]
   one setting. A list is separated the way `PATH` is: `;` on Windows, `:` elsewhere. `true` and `false` are written
   that way. An empty variable counts as not set.
 - **Paths** can start with `~`.
-- **A key memloft doesn't know,** or a folder in `checkouts.folders` that doesn't exist, is a warning, and memloft
-  carries on. A value of the wrong type is an error.
+- **A key memloft doesn't know,** an agent it doesn't know in `sync.agents`, or a folder in `checkouts.folders` that
+  doesn't exist, is a warning, and memloft carries on. A value of the wrong type is an error.
 - **The settings file is this machine's own.** It is never synced.
+
+### Turning an agent off
+
+An agent that isn't in `sync.agents` is off on this machine. `agents = []` under `[sync]` in the settings file turns
+every one off. The other machines have a setting of their own.
+
+- **Its files stay as they are,** on this machine and in the memory repo. Nothing counts as deleted. `status`, `diff` and
+  `consolidate` leave them out too, and with Claude Code off, `status` lists no projects.
+- **Once it is on again,** the next sync goes on from the last one. What either side changed or deleted in between
+  arrives then, or is a conflict.
+- **`hooks install`,** also as a part of `init` and `join`, adds hooks only for agents that are on. For one that is off,
+  it says so in a warning.
+- **Hooks that are installed already** do nothing while the agent is off. `hooks status` still lists them: in its JSON,
+  `installed` only says whether the hooks are there. `hooks remove` takes them out.
 
 ## Leaving
 
