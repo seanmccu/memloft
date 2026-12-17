@@ -7,7 +7,7 @@ from typing import Any
 import pytest
 
 from memloft import manifest
-from memloft.claude_settings import SETTINGS, Plan, Result, plan, sync_settings
+from memloft.claude_settings import SETTINGS, Copy, Edit, Plan, Result, plan, preview, sync_settings
 from memloft.manifest import Manifest
 
 TOKEN = "ghp_" + "a1B2c3D4" * 5  # put together here, so that no secret scan takes these tests for a leak
@@ -233,6 +233,20 @@ def test_a_file_that_doesnt_change_keeps_its_bytes() -> None:
     odd = b'{"b":1,\r\n"a" : [ 2,1,1 ]}'
     done = plan(odd, b'{"a": [1, 2], "b": 1}', {})
     assert (done.machine, done.repo) == (odd, b'{"a": [1, 2], "b": 1}')
+
+
+def test_a_preview_leaves_out_a_file_that_ends_up_with_the_settings_it_had() -> None:
+    def copy(values: dict[str, Any], last: dict[str, Any]) -> Copy:
+        return Copy(json.dumps(values).encode(), last)
+
+    model = {"model": "opus"}
+    # The first one deleted the model, which takes it from the second, until the third brings it back
+    copies = {"one": copy({}, model), "two": copy({**model, "theme": "dark"}, model), "three": copy(model, {})}
+    seen = preview(copies, json.dumps(model).encode())
+    assert seen.machine == {
+        "one": Edit(creates=False, added=("model", "theme"), changed=(), deleted=()),
+        "three": Edit(creates=False, added=("theme",), changed=(), deleted=()),
+    }
 
 
 def test_a_file_that_changes_keeps_its_layout() -> None:

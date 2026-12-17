@@ -255,12 +255,16 @@ def _separate_own_hooks(doc: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def _edit(before: bytes | None, after: bytes | None) -> Edit | None:
+    """None if no setting changes. The text still can: a key that one checkout deletes and another brings back ends up
+    in another place."""
     if before == after:
         return None
     old, new = (_separate_own_hooks(parse(text)) for text in (before, after))
     kinds: dict[str, list[str]] = {"added": [], "changed": [], "deleted": []}
     for key, kind in _differences(old, new):
         kinds[kind].append(".".join(key))
+    if not any(kinds.values()):
+        return None
     return Edit(before is None, *(tuple(sorted(keys)) for keys in kinds.values()))
 
 
