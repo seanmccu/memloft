@@ -61,6 +61,7 @@ class Settings:
     checkout_folders: tuple[Path, ...]
     never_sync: tuple[str, ...]
     sync_claude_md: bool
+    sync_skills: bool
     pull_minutes: int
 
 
@@ -168,6 +169,7 @@ def resolve(
         checkout_folders=tuple(checkout_folders),
         never_sync=tuple(never) if isinstance(never, list) else (),
         sync_claude_md=found["sync.claude_md"].value is True,
+        sync_skills=found["sync.skills"].value is True,
         pull_minutes=pull_minutes if isinstance(pull_minutes, int) else 0,
     )
 

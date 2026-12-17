@@ -10,6 +10,8 @@ from memloft.allowlist import allowed
         "settings.json",
         "CLAUDE.md",
         "CLAUDE.conflict-1f0c5a7e9b21.md",
+        "skills/release/SKILL.md",
+        "skills/release/SKILL.conflict-1f0c5a7e9b21.md",
     ],
 )
 def test_what_is_synced_is_allowed(path: str) -> None:
@@ -25,6 +27,10 @@ def test_what_is_synced_is_allowed(path: str) -> None:
         "CLAUDE.local.md",
         "CLAUDE.conflict-notes.md",
         "deeper/CLAUDE.md",
+        "skills/SKILL.md",
+        "skills/release/notes.md",
+        "skills/release/scripts/run.sh",
+        "skills/synced/release/SKILL.md",
         "projects/CLAUDE.md",
         "history.jsonl",
         "projects/app/0a1b2c.jsonl",

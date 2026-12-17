@@ -10,6 +10,8 @@ PATTERNS = (
     "CLAUDE.md",
     # A second version of it, from a conflict
     f"CLAUDE.conflict-{'[0-9a-f]' * 12}*.md",
+    "skills/*/SKILL.md",
+    f"skills/*/SKILL.conflict-{'[0-9a-f]' * 12}*.md",
 )
 
 # Claude Code's index of a project's notes. Each machine rebuilds its own, so it isn't synced.

@@ -12,6 +12,8 @@ name = ""
 [sync]
 # Whether ~/.claude/CLAUDE.md is synced. false: something else, such as a dotfiles tool, manages it
 claude_md = true
+# Whether your skills in ~/.claude/skills are synced. false: something else manages them
+skills = true
 
 [checkouts]
 # Folders to search for checkouts Claude Code hasn't opened on this machine yet

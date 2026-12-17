@@ -10,6 +10,7 @@ again and finishes the work. Bringing back a folder that was deleted is the one 
 the files still missing look deleted. A marker in the folder says they aren't, until all of them are back."""
 
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence, Set
+from contextlib import suppress
 from dataclasses import dataclass, replace
 from enum import StrEnum
 from pathlib import Path
@@ -129,10 +130,10 @@ def preview_project(
 ) -> Preview:
     """What sync_project would do. stored is what the memory repo holds for the project."""
     machine = {folder: read(claude_projects / folder / "memory", memory_place(folder)) for folder in folders}
-    return _preview(machine, {folder: _pair(project, folder) for folder in folders}, stored, manifest)
+    return preview(machine, {folder: _pair(project, folder) for folder in folders}, stored, manifest)
 
 
-def _preview(
+def preview(
     folders: Mapping[str, Snapshot], pairs: Mapping[str, Pair], stored: Snapshot, manifest: Manifest
 ) -> Preview:
     """What a sync would do to folders on this machine that share one in the memory repo."""
@@ -176,12 +177,14 @@ def sync_claude_md(claude: Path, repo: Path, manifest: Manifest) -> tuple[Manife
     fails, don't go on to sync_project.
 
     Returns the manifest to save once the push went through."""
-    return sync_files(claude, repo, HOME, manifest, permits=is_claude_md, started_over=_started_over(claude, manifest))
+    return sync_files(
+        claude, repo, HOME, manifest, permits=is_claude_md, started_over=was_started_over(claude, manifest)
+    )
 
 
 def preview_claude_md(claude: Path, stored: Snapshot, manifest: Manifest) -> Preview:
     """What sync_claude_md would do. stored is what the memory repo holds of it."""
-    started_over = _started_over(claude, manifest)
+    started_over = was_started_over(claude, manifest)
     return preview_files({HOME.machine: claude}, HOME.repo, stored, manifest, is_claude_md, started_over)
 
 
@@ -220,7 +223,7 @@ def preview_files(
     """What sync_files would do to each of these folders, which share one in the memory repo. They are named as in the
     manifest, and so is repo. stored is what that one holds."""
     machine = {name: _read_files(folder, permits, started_over) for name, folder in folders.items()}
-    return _preview(machine, {name: Pair(name, repo) for name in folders}, stored, manifest)
+    return preview(machine, {name: Pair(name, repo) for name in folders}, stored, manifest)
 
 
 def _read_files(folder: Path, permits: Callable[[str], bool], started_over: bool) -> Snapshot:
@@ -229,9 +232,10 @@ def _read_files(folder: Path, permits: Callable[[str], bool], started_over: bool
     return replace(found, new=missing and (started_over or not folder.exists()))
 
 
-def _started_over(claude: Path, manifest: Manifest) -> bool:
+def was_started_over(claude: Path, manifest: Manifest) -> bool:
     """Whether every note that was ever synced is gone from ~/.claude. Then somebody deleted the folder, and Claude Code
-    made it again: nobody chose to delete CLAUDE.md. Notes that a sync was still bringing back count as gone."""
+    made it again: nobody chose to delete CLAUDE.md or the skills. Notes that a sync was still bringing back count as
+    gone."""
     # The other folders in the manifest are checkouts, which say nothing about ~/.claude
     synced = [p.machine for p, entries in manifest.folders.items() if entries and p.machine.startswith("projects/")]
     found = [read(claude / place, place) for place in synced]
@@ -359,4 +363,10 @@ def _writes_a_file(step: Step) -> bool:
 
 def _carry_out(write: Write, folder: Path) -> bool:
     """False if the file isn't what it was when the plan was made."""
-    return files.replace_unchanged(folder / write.name, write.before, write.after)
+    path = folder / write.name
+    if not files.replace_unchanged(path, write.before, write.after):
+        return False
+    if write.after is None and path.parent != folder:  # a skill's folder goes with its last file
+        with suppress(OSError):
+            path.parent.rmdir()
+    return True
