@@ -22,8 +22,7 @@ from memloft.remote import has_credentials
 
 PREFIX = "MEMLOFT_"
 
-# bool is listed for the reader: in Python, true and false are whole numbers too
-Value = str | list[str] | bool | int
+Value = str | list[str] | bool
 
 TRUE_OR_FALSE = {"true": True, "false": False}
 
@@ -61,7 +60,6 @@ class Settings:
     checkout_folders: tuple[Path, ...]
     never_sync: tuple[str, ...]
     sync_instructions: bool
-    pull_minutes: int
 
 
 def env_name(key: str) -> str:
@@ -122,11 +120,6 @@ def resolve(
                 if text not in TRUE_OR_FALSE:
                     problems.append(f"{env_name(key)} must be {_wanted(default)}")
                 value = TRUE_OR_FALSE.get(text, default)
-            elif isinstance(default, int):
-                if re.fullmatch("[0-9]+", text):
-                    value = int(text)
-                else:
-                    problems.append(f"{env_name(key)} must be {_wanted(default)}")
             else:
                 value = [part for part in text.split(separator) if part] if isinstance(default, list) else text
         found[key] = Setting(key, None if value == "" else value, source)
@@ -151,7 +144,6 @@ def resolve(
         raise SettingsError(problems)
 
     warnings = [f"{file}: {key} isn't a setting memloft knows" for key in in_file if key not in known]
-    pull_minutes = found["hooks.pull_minutes"].value
     names = {env_name(key) for key in known}
     warnings += [
         f"the environment variable {name} isn't a setting memloft knows"
@@ -168,7 +160,6 @@ def resolve(
         checkout_folders=tuple(checkout_folders),
         never_sync=tuple(never) if isinstance(never, list) else (),
         sync_instructions=found["sync.instructions"].value is True,
-        pull_minutes=pull_minutes if isinstance(pull_minutes, int) else 0,
     )
 
 
@@ -240,16 +231,12 @@ def _flatten(table: Mapping[str, Any], stop_at: Collection[str] = (), parent: st
 def _wanted(default: Value) -> str:
     if isinstance(default, bool):
         return "true or false"
-    if isinstance(default, int):
-        return "a whole number, 0 or more"
     return 'a list of text, like ["a", "b"]' if isinstance(default, list) else "text, in quotes"
 
 
 def _same_type(value: object, default: Value) -> bool:
     if isinstance(default, bool):
         return isinstance(value, bool)
-    if isinstance(default, int):
-        return isinstance(value, int) and not isinstance(value, bool) and value >= 0
     if isinstance(default, list):
         return isinstance(value, list) and all(isinstance(item, str) for item in value)
     return isinstance(value, str)

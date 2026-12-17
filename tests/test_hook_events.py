@@ -12,14 +12,12 @@ from memloft import hook_state
 from memloft.git import GitError
 from memloft.home import Home
 from memloft.hook_events import MOST_NAMES, Answer, Event, Work, describe, fingerprint, handle, read_event, to_json
-from memloft.hook_state import FORGET_SECONDS, Arrival, State, update
+from memloft.hook_state import State, update
 from memloft.machine_sync import Change, File, Kind, Report
 from memloft.sync import Side
 
 APP = "github.com/you/app"
 OTHER = "github.com/you/other"
-NOW = 1_800_000_000.0
-MINUTE = 60.0
 
 
 def note(name: str, project: str = APP) -> File:
@@ -57,10 +55,10 @@ class Machine:
         self.looks += 1
         return self.changed
 
-    def event(self, name: str, at: float = 0, session: str = "one", folder: str = APP) -> Answer:
-        """An event that many minutes after the start. The folder is named after its project."""
+    def event(self, name: str, folder: str = APP) -> Answer:
+        """The folder is named after its project."""
         work = Work(self.sync, self.has_changes, lambda: self.mark, lambda folder: folder)
-        return handle(Event(name, session, folder), self.home, work, pull_seconds=15 * MINUTE, now=NOW + at * MINUTE)
+        return handle(Event(name, folder), self.home, work)
 
 
 @pytest.fixture
@@ -68,56 +66,33 @@ def machine(tmp_path: Path) -> Machine:
     return Machine(tmp_path)
 
 
-def test_a_session_pulls_when_it_starts_however_recent_the_last_pull(machine: Machine) -> None:
+def test_a_session_pulls_every_time_it_starts(machine: Machine) -> None:
     machine.event("SessionStart")
-    machine.event("SessionStart", 1)
-    assert machine.syncs == 2
-
-
-def test_a_message_pulls_only_once_the_last_pull_is_old_enough(machine: Machine) -> None:
     machine.event("SessionStart")
-    machine.event("UserPromptSubmit", 14.9)
-    assert machine.syncs == 1
-    machine.event("UserPromptSubmit", 15)
-    assert machine.syncs == 2
-    machine.event("UserPromptSubmit", 16, session="two")  # every session on the machine shares the pull
     assert machine.syncs == 2
 
 
-def test_a_clock_set_back_doesnt_stop_the_pulls(machine: Machine) -> None:
-    machine.event("SessionStart", 600)
-    machine.event("UserPromptSubmit", 0)
-    assert machine.syncs == 2
-
-
-def test_claude_is_told_what_arrived_once(machine: Machine) -> None:
+def test_a_session_is_told_what_its_own_pull_brought_in(machine: Machine) -> None:
     machine.result = arrives("build.md")
     said = machine.event("SessionStart").for_claude
     assert said and "new: build.md." in said
     machine.result = arrives("test.md", kind=Kind.CHANGED)
-    said = machine.event("UserPromptSubmit", 15).for_claude
+    said = machine.event("SessionStart").for_claude
     assert said and "changed: test.md." in said and "build.md" not in said
-    assert machine.event("UserPromptSubmit", 16) == Answer()
+    machine.result = NOTHING
+    assert machine.event("SessionStart") == Answer()
 
 
-def test_what_a_push_or_another_session_brought_in_is_told_at_the_next_message(machine: Machine) -> None:
-    machine.event("SessionStart")
-    machine.event("SessionStart", session="two")
+def test_what_a_push_brought_in_isnt_said(machine: Machine) -> None:
     machine.changed = True
     machine.result = arrives("build.md")
-    assert machine.event("Stop", 1) == Answer()  # saying it here would make Claude go on
-    for session in ("one", "two"):
-        said = machine.event("UserPromptSubmit", 2, session=session).for_claude
-        assert said and "build.md" in said
-    assert hook_state.load(machine.home.hook_state).arrivals == ()
+    assert machine.event("Stop") == Answer()  # saying it would make Claude go on working
+    assert machine.syncs == 1
 
 
-def test_a_session_isnt_told_about_other_projects_or_what_came_before_it(machine: Machine) -> None:
-    machine.event("SessionStart")
+def test_a_session_isnt_told_about_other_projects(machine: Machine) -> None:
     machine.result = arrives("build.md")
-    assert machine.event("UserPromptSubmit", 15, folder=OTHER).for_claude is None
-    machine.result = NOTHING
-    assert machine.event("SessionStart", 16, session="new") == Answer()
+    assert machine.event("SessionStart", folder=OTHER) == Answer()
 
 
 @pytest.mark.parametrize("path", ["CLAUDE.md", "rules/code/style.md"])
@@ -135,12 +110,12 @@ def test_notes_this_machine_sent_arent_news(machine: Machine) -> None:
 def test_a_turn_that_changed_no_note_only_looks_at_the_fingerprint(machine: Machine) -> None:
     machine.event("Stop")
     assert (machine.looks, machine.syncs) == (1, 0)
-    machine.event("Stop", 1)
+    machine.event("Stop")
     assert (machine.looks, machine.syncs) == (1, 0)
     machine.mark, machine.changed = "b", True
-    machine.event("Stop", 2)
+    machine.event("Stop")
     assert (machine.looks, machine.syncs) == (2, 1)
-    machine.event("Stop", 3)
+    machine.event("Stop")
     assert (machine.looks, machine.syncs) == (2, 1)
 
 
@@ -148,47 +123,39 @@ def test_a_note_that_changes_during_the_push_is_taken_by_the_next_turn(machine: 
     machine.changed = True
     machine.while_syncing = lambda: setattr(machine, "mark", "b")
     machine.event("Stop")
-    machine.event("Stop", 1)
+    machine.event("Stop")
     assert machine.syncs == 2
 
 
-def test_a_push_counts_as_a_pull(machine: Machine) -> None:
-    machine.changed = True
-    machine.event("Stop")
-    machine.event("UserPromptSubmit", 14)
-    assert machine.syncs == 1
-
-
-def test_a_failed_pull_is_said_and_not_tried_on_every_message(machine: Machine) -> None:
+def test_a_failed_pull_is_said_at_every_start(machine: Machine) -> None:
     machine.result = GitError("no network")
-    assert "no network" in machine.event("SessionStart").for_user[0]
-    assert machine.event("UserPromptSubmit", 1) == Answer()
-    assert "no network" in machine.event("UserPromptSubmit", 15).for_user[0]
+    for _ in range(2):
+        assert "no network" in machine.event("SessionStart").for_user[0]
 
 
 def test_a_failed_push_is_tried_every_turn_but_said_once(machine: Machine) -> None:
     machine.changed = True
     machine.result = GitError("no network")
     assert "no network" in machine.event("Stop").for_user[0]
-    assert machine.event("Stop", 1) == Answer()
+    assert machine.event("Stop") == Answer()
     machine.result = GitError("refused")
-    assert "refused" in machine.event("Stop", 2).for_user[0]
+    assert "refused" in machine.event("Stop").for_user[0]
     assert machine.syncs == 3
     machine.result = NOTHING
-    assert machine.event("Stop", 3) == Answer()
+    assert machine.event("Stop") == Answer()
     machine.mark, machine.result = "b", GitError("refused")
-    assert "refused" in machine.event("Stop", 4).for_user[0]
+    assert "refused" in machine.event("Stop").for_user[0]
 
 
 def test_only_new_conflicts_are_said(machine: Machine) -> None:
     machine.result = Report((), (note("build.md"),), {}, ())
     said = (f"conflict: {APP}: memory/build.md waits for consolidation",)
     assert machine.event("SessionStart").for_user == said
-    assert machine.event("SessionStart", 1).for_user == ()
+    assert machine.event("SessionStart").for_user == ()
     machine.result = NOTHING  # settled
-    machine.event("SessionStart", 2)
+    machine.event("SessionStart")
     machine.result = Report((), (note("build.md"),), {}, ())
-    assert machine.event("SessionStart", 3).for_user == said
+    assert machine.event("SessionStart").for_user == said
 
 
 def test_a_machine_that_isnt_set_up_says_so_once_a_session_and_makes_nothing(tmp_path: Path) -> None:
@@ -196,44 +163,36 @@ def test_a_machine_that_isnt_set_up_says_so_once_a_session_and_makes_nothing(tmp
     machine.home.repo.rmdir()
     machine.home.root.rmdir()
     assert "isn't set up" in machine.event("SessionStart").for_user[0]
-    assert machine.event("UserPromptSubmit") == machine.event("Stop") == Answer()
+    assert machine.event("Stop") == Answer()
     assert not machine.home.root.exists()
 
 
-def test_an_event_memloft_doesnt_use_does_nothing(machine: Machine) -> None:
-    assert machine.event("PostToolUse") == Answer()
-    assert (machine.syncs, machine.looks) == (0, 0)
-
-
 def test_a_damaged_state_file_starts_over(machine: Machine) -> None:
-    machine.home.hook_state.write_text('{"next": 1}')
-    machine.result = arrives("build.md")
-    said = machine.event("SessionStart").for_claude
-    assert said and "build.md" in said
-
-
-def test_a_session_nobody_uses_is_forgotten_with_what_waited_for_it(machine: Machine) -> None:
-    machine.event("SessionStart", session="old")
-    machine.result = arrives("build.md")
-    machine.event("SessionStart", 1)
-    assert len(hook_state.load(machine.home.hook_state).arrivals) == 1
-    machine.result = NOTHING
-    machine.event("SessionStart", FORGET_SECONDS / MINUTE + 0.5)
-    state = hook_state.load(machine.home.hook_state)
-    assert (set(state.sessions), state.arrivals) == ({"one"}, ())
+    machine.home.hook_state.write_text('{"checked": "a"}')
+    machine.event("Stop")
+    assert machine.looks == 1
+    machine.event("Stop")
+    assert machine.looks == 1
 
 
 def test_the_state_is_read_back_as_it_was_saved(machine: Machine) -> None:
-    state = State(
-        next=2,
-        arrivals=(Arrival(1, note("é.md"), Kind.DELETED),),
-        conflicts=frozenset({note("a.md"), File(None, "CLAUDE.md")}),
-        pulled=NOW,
-        checked="a",
-        failure="no network",
-    ).seen("one", NOW)
+    state = State(frozenset({note("é.md"), File(None, "CLAUDE.md")}), checked="a", failure="no network")
     update(machine.home, lambda _: (state, None))
     assert hook_state.load(machine.home.hook_state) == state
+
+
+def test_an_older_memlofts_state_is_read_without_what_is_gone(machine: Machine) -> None:
+    old = {
+        "next": 2,
+        "arrivals": [{"number": 1, "project": APP, "file": "memory/build.md", "change": "added"}],
+        "sessions": {"one": {"told": 1, "used": 1_800_000_000.0}},
+        "conflicts": [{"project": APP, "file": "memory/a.md"}],
+        "pulled": 1_800_000_000.0,
+        "checked": "a",
+        "failure": None,
+    }
+    machine.home.hook_state.write_text(json.dumps(old))
+    assert hook_state.load(machine.home.hook_state) == State(frozenset({note("a.md")}), checked="a")
 
 
 def test_claude_hears_of_each_note_once_as_it_is_now() -> None:
@@ -244,20 +203,20 @@ def test_claude_hears_of_each_note_once_as_it_is_now() -> None:
         ("c.md", Kind.CHANGED),
         ("c.md", Kind.DELETED),
     ]
-    said = describe(Arrival(i, note(name), kind) for i, (name, kind) in enumerate(steps))
+    said = describe(Change(note(name), kind, Side.REPO) for name, kind in steps)
     assert said and "differs: new: a.md; changed: B.md; deleted: c.md." in said
 
 
 def test_claude_hears_of_the_users_instructions_but_not_of_settings_files_or_skills() -> None:
     settings = [File(None, "settings.json"), File(APP, ".claude/settings.local.json"), File(None, "skills/a/SKILL.md")]
-    assert describe(Arrival(i, file, Kind.CHANGED) for i, file in enumerate(settings)) is None
+    assert describe(Change(file, Kind.CHANGED, Side.REPO) for file in settings) is None
     every = [*settings, File(None, "CLAUDE.md"), File(APP, "CLAUDE.local.md")]
-    said = describe(Arrival(i, file, Kind.CHANGED) for i, file in enumerate(every))
+    said = describe(Change(file, Kind.CHANGED, Side.REPO) for file in every)
     assert said and "differs: changed: CLAUDE.local.md (in the project's checkout), ~/.claude/CLAUDE.md." in said
 
 
 def test_a_long_list_is_cut() -> None:
-    said = describe(Arrival(i, note(f"{i:03}.md"), Kind.ADDED) for i in range(MOST_NAMES + 3))
+    said = describe(arrives(*(f"{i:03}.md" for i in range(MOST_NAMES + 3))).changes)
     assert said and f"{MOST_NAMES - 1:03}.md and 3 more." in said and f"{MOST_NAMES:03}.md" not in said
 
 
@@ -271,8 +230,8 @@ def test_the_answer_is_in_claude_codes_format() -> None:
 
 def test_an_event_is_read_with_the_folder_the_session_started_in() -> None:
     data = json.dumps({"hook_event_name": "Stop", "session_id": "one", "cwd": "/é", "new": 1}).encode()
-    assert read_event(data, {}) == Event("Stop", "one", "/é")
-    assert read_event(data, {"CLAUDE_PROJECT_DIR": "/app"}) == Event("Stop", "one", "/app")
+    assert read_event(data, {}) == Event("Stop", "/é")
+    assert read_event(data, {"CLAUDE_PROJECT_DIR": "/app"}) == Event("Stop", "/app")
 
 
 @pytest.mark.parametrize("data", [b"", b"[]", b"{}", b"\xff"])

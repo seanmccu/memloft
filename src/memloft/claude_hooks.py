@@ -12,8 +12,8 @@ from memloft import files
 from memloft.claude_settings import layout, own_handlers, parse
 
 # The events memloft uses, and how many seconds Claude Code gives each hook before it goes on without it. Cutting a sync
-# off loses nothing: the next one finishes it. A message isn't sent until its hook is done, so that one gets the least.
-TIMEOUTS = {"SessionStart": 60, "UserPromptSubmit": 30, "Stop": 60}
+# off loses nothing: the next one finishes it.
+TIMEOUTS = {"SessionStart": 60, "Stop": 60}
 
 
 class HooksError(Exception):

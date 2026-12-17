@@ -365,7 +365,7 @@ memloft keeps its own files on each machine in `~/.memloft`. None of them are sy
 | `consolidation/` | a clone of the memory repo, there only while `memloft consolidate` runs |
 | `repo.new/` | the working copy while `init` or `join` sets it up; it becomes `repo/` as the last step, so a machine with `repo/` is set up |
 | `manifest.json` | what every synced file looked like at the last sync, as a hash for a note and as the synced values for a settings file, when that was, and with which memory repo |
-| `hooks.json` | what the hooks remember between events: when the last pull was, and which notes each open session still has to be told about |
+| `hooks.json` | what the hooks remember between events: which conflicts and which failure the user was told about, and how the synced files looked when nothing waited to be pushed |
 | `lock`, `hooks.lock` | empty files, held while memloft syncs and while it changes `hooks.json` |
 
 Settings are read in three layers, and a later one wins: the defaults that ship in the package, `config.toml`, then
@@ -381,23 +381,24 @@ commit and pushes it; if not, it uses no network. Pushing on every write (`PostT
 makes many small commits, can push half-finished edits, and misses notes Claude writes through its shell tool. Changes
 from a turn that never reached its end are still on disk, and the next sync pushes them.
 
-**Pull when a session starts, resumes or has been compacted** (the `SessionStart` hook fires for all three), **and
-during a long session** when the user sends a message (the `UserPromptSubmit` hook) and the last pull was at least
-15 minutes ago. A setting changes the 15 minutes. An idle session doesn't pull. A pull that fails counts too, so being
-offline doesn't slow every message.
+**Pull when a session starts, resumes or has been compacted.** The `SessionStart` hook fires for all three.
+
+**Not when the user sends a message** (`UserPromptSubmit`). Every message would wait for memloft to start, about 0.6
+seconds on one Windows computer even with nothing to pull, and memloft would have to keep track of what each open
+session was told. Without it, an open session learns of another machine's notes when it is compacted, resumed or
+restarted.
 
 **The check after a turn has to be quick.** Working out what waits to sync asks git about every checkout, which takes
 seconds. So memloft first compares the sizes and times of the synced files with how they were when nothing waited, which
 takes milliseconds, and looks further only if they differ. It doesn't look at the files in checkouts here, since finding
 the checkouts is the slow part: a change to `CLAUDE.local.md` or `settings.local.json` goes with the next push or pull.
 
-**Telling Claude what arrived.** `MEMORY.md` is loaded only [at a few points](#2-compaction), so the hook's answer names
-the notes that arrived since. One pull serves every session on the machine, and a push can bring notes in too, when
-nothing can be said: an answer to `Stop` would make Claude go on working. So memloft keeps a list of what arrived, and
-each session's place in it, and tells a session at its next message. It names the files and doesn't repeat what is in
-them. If the list is lost, a session finds the notes at its next compaction. Settings files aren't named: they can hold
-secrets, and Claude Code applies them itself. Neither are skills, since [a session sees
-those](#7-skills-that-arrive-in-a-session) by itself.
+**Telling Claude what arrived.** Some versions of Claude Code load `MEMORY.md` [before the `SessionStart` hook is
+done](#1-hook-order), so the hook's answer names what its own pull brought in. It names the files and doesn't repeat
+what is in them. A push can bring notes in too, but nothing can be said then: an answer to `Stop` would make Claude go
+on working. An open session finds those, and what another session pulled, in `MEMORY.md` [at its next
+compaction](#2-compaction). Settings files aren't named: they can hold secrets, and Claude Code applies them itself.
+Neither are skills, since [a session sees those](#7-skills-that-arrive-in-a-session) by itself.
 
 **The hooks call `memloft` by name,** not by its full path: the line means the same in sh, Git Bash and PowerShell, and
 it keeps working when an update moves the program.

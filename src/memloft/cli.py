@@ -5,7 +5,6 @@ import io
 import json
 import os
 import sys
-import time
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from functools import cache
@@ -259,7 +258,7 @@ def sync_projects(
         why_not_private=why_not_private,
         waiting=lambda: _say_waiting(quiet),
     )
-    # Sessions that are open now have to be told what arrived
+    # So that the hooks don't say again what is said here
     hook_state.record(home, done)
     if not quiet and (done.changes or say_nothing_to_do):
         print(report.sync_text(done, copy.url()))
@@ -396,11 +395,11 @@ def run_hook(argv: Sequence[str]) -> int:
             raise ValueError("memloft hooks run is for Claude Code's hooks, which pass it an event: run memloft sync")
         event = hook_events.read_event(sys.stdin.buffer.read(), os.environ)
         name = event.name
+        if name not in claude_hooks.TIMEOUTS:
+            return 0  # before the settings are read: an older memloft's hook on every message has nothing to say
         home = Home(Path.home())
         settings = load(home, os.environ, args.config)
-        answer = hook_events.handle(
-            event, home, hook_work(home, settings), pull_seconds=settings.pull_minutes * 60, now=time.time()
-        )
+        answer = hook_events.handle(event, home, hook_work(home, settings))
     except SystemExit:
         return 0  # the help, or a wrong command line, which argparse has printed
     except Exception as e:
@@ -491,8 +490,6 @@ def config_text(settings: Settings, home: Home) -> str:
 def _shown(setting: Setting) -> str:
     if isinstance(setting.value, bool):
         return "true" if setting.value else "false"
-    if isinstance(setting.value, int):
-        return str(setting.value)
     if not setting.value:
         return "(none)"
     return setting.value if isinstance(setting.value, str) else ", ".join(setting.value)

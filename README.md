@@ -89,9 +89,10 @@ leave one). `--quiet` prints only problems. [docs/cli.md](docs/cli.md) has the d
 memloft syncs from Claude Code's own hooks, so there is nothing to keep running:
 
 - **After every turn,** it pushes if a note, your `CLAUDE.md`, a rule or a skill changed.
-- **When a session starts, resumes or was compacted,** it pulls.
-- **When you send a message,** it pulls if the last pull was at least 15 minutes ago (`hooks.pull_minutes`), and tells
-  Claude which notes are new.
+- **When a session starts, resumes or was compacted,** it pulls, and tells Claude which notes are new.
+
+Sending a message never waits for memloft. So a session that stays open learns of another machine's notes when it is
+compacted or resumed.
 
 A sync that fails never stops a session: you see why, and the next one tries again.
 
@@ -137,7 +138,6 @@ or with a memory repo on another host, it pushes a branch and you open the pull 
 | `sync.instructions` | `MEMLOFT_SYNC_INSTRUCTIONS` | `true` | whether the instructions you write for every project are synced: `~/.claude/CLAUDE.md`, your rules in `~/.claude/rules` and your skills in `~/.claude/skills`; `false` if something else, such as a dotfiles tool, already manages them |
 | `checkouts.folders` | `MEMLOFT_CHECKOUTS_FOLDERS` | none | folders to search for checkouts Claude Code hasn't opened on this machine yet |
 | `settings.never_sync` | `MEMLOFT_SETTINGS_NEVER_SYNC` | none | keys in Claude Code's `settings.json` and `settings.local.json` that stay on this machine, such as `permissions.defaultMode`; a key covers everything under it. |
-| `hooks.pull_minutes` | `MEMLOFT_HOOKS_PULL_MINUTES` | 15 | the shortest time, in minutes, between pulls while a session is in use |
 
 Set them in `~/.memloft/config.toml`, which memloft works without:
 
