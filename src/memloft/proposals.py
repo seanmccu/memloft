@@ -14,6 +14,7 @@ from memloft.allowlist import allowed
 from memloft.frontmatter import body, fields
 from memloft.notes import REPO_HOME, REPOS, is_claude_md, look_alikes, memory_place, portable, repo_folder
 from memloft.personal import LOCAL
+from memloft.rules import RULES
 from memloft.skills import SKILLS
 from memloft.versions import original_name
 
@@ -35,7 +36,7 @@ class AskError(Exception):
 
 @dataclass(frozen=True)
 class Task:
-    """What there is to settle in one project, in the user's own CLAUDE.md, or in their skills."""
+    """What there is to settle in one project, in the user's own CLAUDE.md and rules, or in their skills."""
 
     project: str
     conflicts: tuple[str, ...] = ()  # the second versions
@@ -100,8 +101,9 @@ def consolidate(files: Files, tasks: Collection[Task], ask: Ask, *, claude_md: b
 def project_of(path: str) -> str | None:
     """The project a file belongs to, HOME or MY_SKILLS. None for a file consolidation leaves alone, such as
     settings."""
-    if path.startswith(f"{SKILLS.repo}/"):
-        return MY_SKILLS if allowed(path.removeprefix(f"{REPO_HOME}/")) else None
+    for tree, project in ((RULES, HOME), (SKILLS, MY_SKILLS)):
+        if path.startswith(f"{tree.pair.repo}/"):
+            return project if allowed(path.removeprefix(f"{REPO_HOME}/")) else None
     folder, name = posixpath.split(path)
     if folder == REPO_HOME:
         return HOME if is_claude_md(name) else None
@@ -243,10 +245,14 @@ PROMOTE = f"""\
   {CLAUDE_MD}: add it there, in a line or two, and delete the note. Keep the rest of that file as the user wrote it.
 """
 
+RULE = f"""\
+- The files in {RULES.pair.repo}/ are the user's rules for every project, like CLAUDE.md, not notes. Only settle what is
+  listed, keep the rest as the user wrote it, and leave each rule in its own file.
+"""
 
 SKILL = f"""\
-- The files below are skills, not notes: {SKILLS.repo}/<name>/SKILL.md holds steps the user wrote for Claude Code. Only
-  settle what is listed, and keep the rest of the steps as the user wrote them.
+- The files below are skills, not notes: {SKILLS.pair.repo}/<name>/SKILL.md holds steps the user wrote for Claude Code.
+  Only settle what is listed, and keep the rest of the steps as the user wrote them.
 """
 
 
@@ -258,7 +264,8 @@ def prompt(task: Task, files: Files, shown: Collection[str], *, claude_md: bool)
         ("Deleted on one machine, changed on another: keep the note or delete it", task.kept),
         ("Likely duplicates", [f"{one} and {other}" for one, other in task.duplicates]),
     ]
-    parts = [INSTRUCTIONS.format(more=SKILL if task.project == MY_SKILLS else PROMOTE if claude_md else "")]
+    more = {HOME: RULE, MY_SKILLS: SKILL}.get(task.project, "") + (PROMOTE if claude_md else "")
+    parts = [INSTRUCTIONS.format(more=more)]
     parts += [f"{title}:\n" + "".join(f"- {line}\n" for line in lines) for title, lines in lists if lines]
     for path in shown:
         # As JSON text, so that nothing in a file can look like the end of it

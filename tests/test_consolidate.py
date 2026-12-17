@@ -252,6 +252,23 @@ def test_a_skills_conflict_is_settled_unless_skills_arent_synced(remote: Path, t
     assert "## Your skills\n" in about
 
 
+def test_a_rules_conflict_is_settled_unless_rules_arent_synced(remote: Path, tmp_path: Path) -> None:
+    rule = "claude-code/home/rules/code/style.md"
+    second = "claude-code/home/rules/code/style.conflict-0123456789ab.md"
+    home = set_up(tmp_path, {rule: b"Use tabs.\n", second: b"Use tabs. Be brief.\n"})
+    assert consolidate(home, instructions=False)[0].tasks == 0
+    answer = {
+        "changes": [
+            {"path": rule, "content": "Use tabs. Be brief.", "reason": "The other one only adds a rule."},
+            {"path": second, "content": None, "reason": "Merged into style.md."},
+        ]
+    }
+    _, asked, announced = consolidate(home, answer)
+    assert len(asked) == 1 and [name_of(task.project) for task in announced] == ["your CLAUDE.md and rules"]
+    assert in_remote(remote, "show", f"{BRANCH}:{rule}") == "Use tabs. Be brief.\n"
+    assert in_remote(remote, "diff", "--name-status", "trunk", BRANCH).split() == ["D", second, "M", rule]
+
+
 def test_an_open_consolidation_stops_it(remote: Path, home: Home) -> None:
     host = Host({"someones/branch": "https://example.com/pull/7"})
     assert consolidate(home, {"changes": []}, host)[1]
@@ -294,7 +311,7 @@ def test_a_push_that_fails_leaves_no_copy(remote: Path, home: Home, monkeypatch:
 def test_the_text_says_what_was_not_done_and_fits_in_a_pull_request() -> None:
     changes = tuple(Change(f"{MEMORY}/{n}.md", None, b"x", "why " * 50) for n in range(1000))
     short = text(Proposals({"": changes[:1]}, {"github.com/you/app": "too long"}))
-    assert "## Your CLAUDE.md\n" in short and "**Added**" in short
+    assert "## Your CLAUDE.md and rules\n" in short and "**Added**" in short
     assert "## Not done\n\n- nothing proposed for github.com/you/app: too long\n" in short
     long = text(Proposals({"github.com/you/app": changes}))
     assert len(long) < LONGEST_TEXT + 100 and "the diff has the rest" in long

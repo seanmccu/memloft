@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pytest
 
-from memloft.notes import gather, with_claude_md
+from memloft.notes import gather, look_alikes, with_claude_md
 
 
 def write(projects: Path, folder: str, name: str, data: bytes) -> None:
@@ -84,3 +84,8 @@ def test_a_claude_md_that_is_a_link_is_left_out(tmp_path: Path) -> None:
         pytest.skip("this user can't make symbolic links")
     notes = with_claude_md(gather(tmp_path / "projects", {}), tmp_path)
     assert (notes.files, notes.left_out) == ({}, {"claude-code/home/CLAUDE.md": "not a regular file"})
+
+
+def test_names_look_alike_if_a_folder_in_them_does() -> None:
+    assert look_alikes(["a/b/c.md", "a/b/d.md", "A.md"]) == set()
+    assert look_alikes(["a/b/c.md", "a/B/d.md", "a/c.md"]) == {"a/b/c.md", "a/B/d.md"}

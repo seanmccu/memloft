@@ -60,9 +60,9 @@ def run(
 ) -> Done:
     """Consolidate what is in the memory repo now.
 
-    url is the one this machine is set up with; instructions says whether the user's CLAUDE.md and skills are synced;
-    ask gives what asks Claude Code, once there is something to ask; starting is told what it is about to be asked;
-    keeping is told which notes stay though one side had deleted them."""
+    url is the one this machine is set up with; instructions says whether the user's CLAUDE.md, rules and skills
+    are synced; ask gives what asks Claude Code, once there is something to ask; starting is told what it is about to be
+    asked; keeping is told which notes stay though one side had deleted them."""
     real = real_url(url)
     problem = why_not_private(real)
     if problem:
@@ -182,7 +182,7 @@ def _settle(home: Home, url: str, kept: Mapping[str, str], keeping: Callable[[li
 
 
 def name_of(project: str) -> str:
-    return {HOME: "your CLAUDE.md", MY_SKILLS: "your skills"}.get(project, project)
+    return {HOME: "your CLAUDE.md and rules", MY_SKILLS: "your skills"}.get(project, project)
 
 
 def failures(failed: Mapping[str, str]) -> list[str]:
@@ -197,7 +197,7 @@ def text(proposals: Proposals) -> str:
         "before you merge.",
     ]
     for project, changes in proposals.changes.items():
-        title = {HOME: "Your CLAUDE.md", MY_SKILLS: "Your skills"}.get(project, project)
+        title = {HOME: "Your CLAUDE.md and rules", MY_SKILLS: "Your skills"}.get(project, project)
         parts.append(f"## {title}\n\n" + "\n".join(_line(change) for change in changes))
     if proposals.failed:
         parts.append("## Not done\n\n" + "\n".join(f"- {line}" for line in failures(proposals.failed)))
