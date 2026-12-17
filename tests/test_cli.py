@@ -89,6 +89,7 @@ def test_config_shows_each_value_and_where_it_came_from(
         "repo.url             git@example.com:you/memories.git  MEMLOFT_REPO_URL\n"
         "machine.name         laptop-7                          MEMLOFT_MACHINE_NAME\n"
         "sync.claude_md       false                             MEMLOFT_SYNC_CLAUDE_MD\n"
+        "sync.skills          true                              default\n"
         "checkouts.folders    ~/git, ~/work                     file\n"
         "settings.never_sync  (none)                            default\n"
         "hooks.pull_minutes   15                                default\n"
@@ -113,6 +114,7 @@ def test_config_json(home: Path, capsys: pytest.CaptureFixture[str]) -> None:
             {"key": "repo.url", "value": None, "source": "default"},
             {"key": "machine.name", "value": socket.gethostname(), "source": "default"},
             {"key": "sync.claude_md", "value": True, "source": "default"},
+            {"key": "sync.skills", "value": True, "source": "default"},
             {"key": "checkouts.folders", "value": ["~/café"], "source": "file"},
             {"key": "settings.never_sync", "value": [], "source": "default"},
             {"key": "hooks.pull_minutes", "value": 15, "source": "default"},
@@ -637,6 +639,23 @@ def test_claude_md_is_in_status_diff_and_sync_unless_the_setting_is_off(
     )
     assert main(["sync"]) == 0
     assert capsys.readouterr().out == f"To {URL}:\n  added  ~/.claude  CLAUDE.md\n"
+
+
+def test_skills_are_synced_unless_the_setting_is_off(
+    home: Path, memory_repo: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    release = home / ".claude" / "skills" / "release" / "SKILL.md"
+    release.parent.mkdir(parents=True)
+    release.write_bytes(b"tag it\n")
+    monkeypatch.setenv("MEMLOFT_SYNC_SKILLS", "false")
+    assert main(["init", URL, "--no-hooks"]) == 0
+    assert "skills" not in capsys.readouterr().out
+    monkeypatch.delenv("MEMLOFT_SYNC_SKILLS")
+    assert main(["sync"]) == 0
+    assert capsys.readouterr().out == f"To {URL}:\n  added  ~/.claude  skills/release/SKILL.md\n"
+    (release.parent / "run.sh").write_bytes(b"make\n")
+    assert main(["sync"]) == 0
+    assert "warning: ~/.claude/skills/release isn't synced: it has more files than" in capsys.readouterr().err
 
 
 def run_hook(event: str, monkeypatch: pytest.MonkeyPatch, home: Path, *options: str, session: str = "one") -> int:

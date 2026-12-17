@@ -17,7 +17,7 @@ REPOS = "claude-code/repos"
 # Where the files directly in ~/.claude go
 REPO_HOME = "claude-code/home"
 
-LOOK_ALIKE = "another note's name differs only in upper and lower case or in how accents are stored"
+LOOK_ALIKE = "another file's name differs only in upper and lower case or in how accents are stored"
 
 # In a folder while a sync brings its files back. Left there, it says that the sync was cut short.
 RESTORING = ".memloft-restoring"

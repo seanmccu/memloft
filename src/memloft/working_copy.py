@@ -136,12 +136,13 @@ class WorkingCopy:
         """The memory repo's last commit, as of the last fetch."""
         return git(self.path, "rev-parse", "--verify", UPSTREAM)
 
-    def stored(self, folders: Iterable[str]) -> dict[str, dict[str, bytes | None]]:
+    def stored(self, folders: Iterable[str], trees: Iterable[str] = ()) -> dict[str, dict[str, bytes | None]]:
         """What the memory repo held at the last fetch: the files directly in each folder, None for one that isn't a
-        regular file.
+        regular file. Of each of the trees, the files in folders inside it too, by their path in it.
 
         It reads git's own record, not the files in the working copy, which a sync may be changing."""
-        wanted = {folder: dict[str, bytes | None]() for folder in folders}
+        trees = list(trees)
+        wanted = {folder: dict[str, bytes | None]() for folder in (*folders, *trees)}
         blobs: list[tuple[str, str, str]] = []
         for line in _run(self.path, ["ls-tree", "-r", "-z", UPSTREAM, "--", f"{FOLDER}/"]).split(b"\0"):
             if not line:
@@ -149,6 +150,9 @@ class WorkingCopy:
             about, _, path = line.decode("utf-8", "surrogateescape").partition("\t")
             mode, _, blob = about.split(" ")
             folder, _, name = path.rpartition("/")
+            for tree in trees:
+                if path.startswith(f"{tree}/"):
+                    folder, name = tree, path.removeprefix(f"{tree}/")
             if folder not in wanted:
                 continue
             if mode.startswith("100"):

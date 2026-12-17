@@ -246,8 +246,8 @@ def test_claude_hears_of_each_note_once_as_it_is_now() -> None:
     assert said and "differs: new: a.md; changed: B.md; deleted: c.md." in said
 
 
-def test_claude_hears_of_the_users_instructions_but_not_of_settings_files() -> None:
-    settings = [File(None, "settings.json"), File(APP, ".claude/settings.local.json")]
+def test_claude_hears_of_the_users_instructions_but_not_of_settings_files_or_skills() -> None:
+    settings = [File(None, "settings.json"), File(APP, ".claude/settings.local.json"), File(None, "skills/a/SKILL.md")]
     assert describe(Arrival(i, file, Kind.CHANGED) for i, file in enumerate(settings)) is None
     every = [*settings, File(None, "CLAUDE.md"), File(APP, "CLAUDE.local.md")]
     said = describe(Arrival(i, file, Kind.CHANGED) for i, file in enumerate(every))
@@ -290,6 +290,9 @@ def test_the_fingerprint_changes_with_the_notes_only(tmp_path: Path) -> None:
     os.utime(note, ns=(about.st_atime_ns, about.st_mtime_ns + 1_000_000_000))
     marks.append(fingerprint(tmp_path))
     note.rename(memory / "test.md")
+    marks.append(fingerprint(tmp_path))
+    (tmp_path / "skills" / "release").mkdir(parents=True)
+    (tmp_path / "skills" / "release" / "SKILL.md").write_text("one")
     marks.append(fingerprint(tmp_path))
     assert len(set(marks)) == len(marks)
     (memory / "MEMORY.md").write_text("index")

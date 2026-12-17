@@ -12,7 +12,7 @@ USER = Path.cwd().anchor + "home"  # a full path on every system
 DEFAULTS = {
     "repo": {"url": ""},
     "machine": {"name": ""},
-    "sync": {"claude_md": True},
+    "sync": {"claude_md": True, "skills": True},
     "checkouts": {"folders": []},
     "settings": {"never_sync": []},
     "hooks": {"pull_minutes": 15},
@@ -57,6 +57,7 @@ def test_the_file_wins_over_the_defaults_one_key_at_a_time() -> None:
         "repo.url": Source.FILE,
         "machine.name": Source.DEFAULT,
         "sync.claude_md": Source.DEFAULT,
+        "sync.skills": Source.DEFAULT,
         "checkouts.folders": Source.DEFAULT,
         "settings.never_sync": Source.DEFAULT,
         "hooks.pull_minutes": Source.DEFAULT,
@@ -89,6 +90,12 @@ def test_claude_md_is_synced_unless_a_setting_says_no() -> None:
     assert not settled(off).sync_claude_md
     assert not settled(environ={"MEMLOFT_SYNC_CLAUDE_MD": "false"}).sync_claude_md
     assert settled(off, {"MEMLOFT_SYNC_CLAUDE_MD": "true"}).sync_claude_md
+
+
+def test_skills_are_synced_unless_a_setting_says_no() -> None:
+    off = settled({"sync": {"skills": False}})
+    assert settled().sync_skills
+    assert (off.sync_skills, off.sync_claude_md) == (False, True)
 
 
 @pytest.mark.parametrize("value", ["false", 0, []])
@@ -180,6 +187,7 @@ def test_load_without_a_config_gives_the_packages_defaults_and_creates_nothing(t
         "repo.url": None,
         "machine.name": socket.gethostname(),
         "sync.claude_md": True,
+        "sync.skills": True,
         "checkouts.folders": [],
         "settings.never_sync": [],
         "hooks.pull_minutes": 15,

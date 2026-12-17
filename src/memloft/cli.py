@@ -336,7 +336,13 @@ def consolidate_memories(home: Home, settings: Settings, *, quiet: bool) -> int:
 
 def scope_of(settings: Settings, projects: Projects) -> Scope:
     checkouts = {key: [projects.checkouts[folder] for folder in folders] for key, folders in projects.found.items()}
-    return Scope(projects.found, settings.sync_claude_md, checkouts, settings.never_sync)
+    return Scope(
+        projects.found,
+        claude_md=settings.sync_claude_md,
+        skills=settings.sync_skills,
+        checkouts=checkouts,
+        never_sync=settings.never_sync,
+    )
 
 
 def install_hooks(home: Home, config: Path | None, *, quiet: bool) -> None:

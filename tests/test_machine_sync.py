@@ -14,6 +14,7 @@ from typing import Any
 
 import pytest
 from conftest import URL
+from test_skills import contents, link, put
 
 from memloft import consolidate, files, machine_sync, report, setup
 from memloft.git import GitError
@@ -23,6 +24,7 @@ from memloft.machine_sync import Change, File, Kind, NotReady, Outlook, Report, 
 from memloft.notes import gather, project_folder, repo_folder
 from memloft.projects import Projects
 from memloft.proposals import CLAUDE_MD
+from memloft.skills import LINK, MORE_FILES
 from memloft.sync import Side
 from memloft.versions import conflict_name
 from memloft.working_copy import WorkingCopy, git
@@ -378,6 +380,81 @@ def test_claude_md_comes_back_when_claude_codes_folder_was_started_over(first: M
     first.sync()
     assert first.claude_md == {"CLAUDE.md": "be brief"}
     assert first.notes() == {"build.md": "make"}
+
+
+def skill(name: str) -> File:
+    return File(None, f"skills/{name}/SKILL.md")
+
+
+def test_skills_reach_the_other_machine(first: Machine, second: Machine) -> None:
+    for name in ("release", "review"):
+        put(first.home.claude, f"skills/{name}/SKILL.md", b"one\r\n")
+        sent = (Change(skill(name), Kind.ADDED, Side.MACHINE),)
+        assert first.state().waiting == first.sync().changes == sent
+        assert last_message(first) == f"Sync skills/{name}/SKILL.md"
+    edits = second.look_ahead().edits
+    assert [(edit.file, edit.after) for edit in edits] == [
+        (skill("release"), b"one\r\n"),
+        (skill("review"), b"one\r\n"),
+    ]
+    arrives = tuple(Change(skill(name), Kind.ADDED, Side.REPO) for name in ("release", "review"))
+    assert second.state().waiting == second.sync().changes == arrives
+    skills = second.home.claude / "skills"
+    assert contents(skills) == {"release/SKILL.md": b"one\r\n", "review/SKILL.md": b"one\r\n"}
+
+    shutil.rmtree(skills / "release")
+    put(skills, "review/SKILL.md", b"two")
+    second.sync()
+    assert last_message(second) == "Sync 2 skills"
+    put(first.home.claude, "skills/review/SKILL.md", b"three")
+    assert first.look_ahead().conflicts == first.sync().conflicts == first.state().conflicts == (skill("review"),)
+    assert first.state().waiting == ()
+
+
+def test_a_skill_that_isnt_synced_is_named_before_and_by_the_sync(first: Machine, second: Machine) -> None:
+    put(first.home.claude, "skills/release/SKILL.md", b"run run.sh")
+    put(first.home.claude, "skills/release/run.sh", b"make")
+    left_out = {File(None, "skills/release"): MORE_FILES}
+    assert first.state().left_out == first.look_ahead().left_out == first.sync().left_out == left_out
+    # Also when it is in the memory repo like that
+    copy = machine_sync.open_repo(first.home, URL)
+    folder = "claude-code/home/skills/release"
+    copy.commit({f"{folder}/SKILL.md": b"run run.sh", f"{folder}/bin/run.sh": b"make"}, "A skill", "pc")
+    copy.push(private)
+    assert second.look_ahead().left_out == second.sync().left_out == second.state().left_out == left_out
+    assert not (second.home.claude / "skills").exists()
+
+
+def test_a_skills_folder_that_is_a_link_is_left_alone(first: Machine, second: Machine, tmp_path: Path) -> None:
+    put(first.home.claude, "skills/release/SKILL.md", b"one")
+    first.sync()
+    second.sync()
+    shutil.rmtree(second.home.claude / "skills")
+    dotfiles = tmp_path / "dotfiles"
+    put(dotfiles, "mine/SKILL.md", b"mine")
+    link(second.home.claude / "skills", dotfiles)
+    left_out = {File(None, "skills"): LINK}
+    assert second.state().left_out == second.look_ahead().left_out == second.sync().left_out == left_out
+    assert second.state().waiting == ()
+    assert contents(dotfiles) == {"mine/SKILL.md": b"mine"}
+    assert first.sync().changes == ()
+
+
+def test_skills_stay_if_they_arent_to_be_synced(first: Machine) -> None:
+    put(first.home.claude, "skills/release/SKILL.md", b"one")
+    first.scope = replace(first.scope, skills=False)
+    assert (first.state().waiting, first.look_ahead().edits, first.sync().changes) == ((), (), ())
+
+
+def test_a_skill_renamed_to_other_upper_and_lower_case_is_never_lost(first: Machine, second: Machine) -> None:
+    put(first.home.claude, "skills/release/SKILL.md", b"one")
+    first.sync()
+    second.sync()
+    (first.home.claude / "skills/release").rename(first.home.claude / "skills/Release")
+    for machine in (first, second, first, second):
+        machine.sync()
+        (found,) = contents(machine.home.claude / "skills").items()
+        assert (found[0].casefold(), found[1]) == ("release/skill.md", b"one")
 
 
 def test_what_another_checkout_here_gets_isnt_waiting_in_the_repo(first: Machine, tmp_path: Path) -> None:
