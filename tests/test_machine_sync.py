@@ -110,6 +110,63 @@ def test_a_change_on_one_machine_reaches_the_other(remote: Path, first: Machine,
         assert second.notes() == first.notes() == ({} if text is None else {"build.md": text})
 
 
+def test_a_rename_that_only_changes_upper_and_lower_case_reaches_the_other(
+    remote: Path, first: Machine, second: Machine
+) -> None:
+    # Where the two names are the same file, as on Windows and macOS, git doesn't see the rename by itself
+    first.put("build-é.md", "make")
+    first.put("test.md", "pytest")
+    first.sync()
+    second.sync()
+    for machine, other, old, new in (
+        (first, second, "build-é.md", "Build-é.md"),
+        (second, first, "Build-é.md", "Build-É.md"),
+        (first, second, "Build-É.md", "BUILD-É.md"),
+    ):
+        (machine.memory() / old).rename(machine.memory() / new)
+        renamed = [(note(new), Kind.ADDED), (note(old), Kind.DELETED)]
+        assert sorted((c.file.path, c.kind) for c in machine.sync().changes) == sorted((f.path, k) for f, k in renamed)
+        after = commits(remote)
+        for each in (other, machine, other):
+            each.sync()
+            assert each.notes() == {new: "make", "test.md": "pytest"}
+            assert each.state().waiting == ()
+        assert commits(remote) == after
+
+
+def test_a_rename_an_older_memloft_missed_still_arrives(
+    first: Machine, second: Machine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    first.put("build.md", "make")
+    first.sync()
+    second.sync()
+    (first.memory() / "build.md").rename(first.memory() / "Build.md")
+    with monkeypatch.context() as m:
+        m.setattr(WorkingCopy, "_forget_old_case", lambda _: None)
+        first.sync()
+    for machine in (first, second, first):
+        machine.sync()
+        assert machine.notes() == {"Build.md": "make"}
+        assert machine.state().waiting == ()
+
+
+def test_two_notes_in_the_memory_repo_that_differ_only_in_case_both_stay(remote: Path, first: Machine) -> None:
+    first.put("build.md", "make")
+    first.sync()
+    copy = machine_sync.open_repo(first.home, URL)
+    folder = f"claude-code/repos/{APP}/memory"
+    blob = git(copy.path, "rev-parse", f"HEAD:{folder}/build.md")
+    git(copy.path, "update-index", "--add", "--cacheinfo", f"100644,{blob},{folder}/Build.md")
+    identity = ("-c", "user.name=a", "-c", "user.email=a@b", "-c", "commit.gpgSign=false")
+    git(copy.path, *identity, "commit", "--quiet", "-m", "As a case-sensitive system can")
+    copy.push(private)
+    first.put("test.md", "pytest")
+    first.sync()
+    listed = ["git", f"--git-dir={remote}", "ls-tree", "--name-only", "trunk", f"{folder}/"]
+    names = subprocess.run(listed, check=True, capture_output=True, encoding="utf-8").stdout.split()
+    assert names == [f"{folder}/{name}" for name in ("Build.md", "build.md", "test.md")]
+
+
 def test_paths_over_260_characters_sync(first: Machine, second: Machine) -> None:
     # Windows refuses these by default, and Claude Code writes them anyway. Where the limit is turned off, this passes
     # without memloft doing anything for it
