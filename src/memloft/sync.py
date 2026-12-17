@@ -23,6 +23,7 @@ from memloft.notes import (
     REPO_HOME,
     RESTORING,
     Snapshot,
+    folded,
     is_claude_md,
     look_alikes,
     memory_place,
@@ -205,8 +206,16 @@ def sync_files(
 
     Returns the manifest to save once the push went through."""
     places = {Side.MACHINE: folder, Side.REPO: repo / pair.repo}
+    here, there = _read_files(folder, permits, started_over), read(places[Side.REPO], "", permits)
+    return sync_snapshots(places, pair, here, there, manifest)
+
+
+def sync_snapshots(
+    places: Mapping[Side, Path], pair: Pair, here: Snapshot, there: Snapshot, manifest: Manifest
+) -> tuple[Manifest, Result]:
+    """Sync two folders, given what was read from them on this machine and in the memory repo."""
     last = manifest.entries(pair)
-    todo = plan(_read_files(folder, permits, started_over), read(places[Side.REPO], "", permits), last)
+    todo = plan(here, there, last)
     entries, done, busy = apply(todo, places, last)
     conflicts = tuple(sorted(waiting_conflicts(entries)))
     return manifest.updated(pair, entries), Result(done, conflicts, todo.left_out, tuple(sorted(busy)))
@@ -252,7 +261,10 @@ def plan(machine: Snapshot, repo: Snapshot, last: Entries) -> Plan:
     left_out = {**repo.left_out, **machine.left_out}
     names = sorted((machine.notes.keys() | repo.notes.keys() | last.keys()) - left_out.keys())
     steps = {name: _step(name, machine, repo, last, left_out) for name in names}
-    for name in look_alikes({name for step in steps.values() for name in step.entries}):
+    alike = look_alikes({name for step in steps.values() for name in step.entries})
+    # Under another spelling too: a file isn't deleted for one that doesn't arrive
+    same = {folded(name) for name in alike}
+    for name in alike | {name for name in steps if folded(name) in same}:
         left_out[name] = LOOK_ALIKE
         steps.pop(name, None)
     brought_back = {write.name for step in steps.values() for write in step.writes if write.side is Side.MACHINE}
@@ -366,7 +378,8 @@ def _carry_out(write: Write, folder: Path) -> bool:
     path = folder / write.name
     if not files.replace_unchanged(path, write.before, write.after):
         return False
-    if write.after is None and path.parent != folder:  # a skill's folder goes with its last file
+    if write.after is None:  # a folder in it goes with its last file
         with suppress(OSError):
-            path.parent.rmdir()
+            for parent in path.parents[: write.name.count("/")]:
+                parent.rmdir()
     return True

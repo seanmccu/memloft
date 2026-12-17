@@ -639,7 +639,7 @@ def test_claude_md_is_in_status_diff_and_sync_unless_the_setting_is_off(
     assert capsys.readouterr().out == f"To {URL}:\n  added  ~/.claude  CLAUDE.md\n"
 
 
-def test_skills_are_synced_unless_the_setting_is_off(
+def test_skills_and_rules_are_synced_unless_the_setting_is_off(
     home: Path, memory_repo: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     release = home / ".claude" / "skills" / "release" / "SKILL.md"
@@ -651,6 +651,15 @@ def test_skills_are_synced_unless_the_setting_is_off(
     monkeypatch.delenv("MEMLOFT_SYNC_INSTRUCTIONS")
     assert main(["sync"]) == 0
     assert capsys.readouterr().out == f"To {URL}:\n  added  ~/.claude  skills/release/SKILL.md\n"
+    style = home / ".claude" / "rules" / "style.md"
+    style.parent.mkdir()
+    style.write_bytes(b"be brief\n")
+    monkeypatch.setenv("MEMLOFT_SYNC_INSTRUCTIONS", "false")
+    assert main(["sync"]) == 0
+    assert capsys.readouterr().out == "Nothing to sync.\n"
+    monkeypatch.delenv("MEMLOFT_SYNC_INSTRUCTIONS")
+    assert main(["sync"]) == 0
+    assert capsys.readouterr().out == f"To {URL}:\n  added  ~/.claude  rules/style.md\n"
     (release.parent / "run.sh").write_bytes(b"make\n")
     assert main(["sync"]) == 0
     assert "warning: ~/.claude/skills/release isn't synced: it has more files than" in capsys.readouterr().err
@@ -893,7 +902,7 @@ def test_consolidate_says_what_came_of_it(
     assert main(["consolidate"]) == 0
     out = capsys.readouterr().out
     assert says in out
-    assert ("Asking Claude Code about github.com/you/app, your CLAUDE.md." in out) == bool(done.tasks)
+    assert ("Asking Claude Code about github.com/you/app, your CLAUDE.md and rules." in out) == bool(done.tasks)
     assert ("left claude-code/home/CLAUDE.md as it is, so it stays" in out) == bool(done.tasks)
     assert main(["consolidate", "--quiet"]) == 0
     assert capsys.readouterr() == ("", "")

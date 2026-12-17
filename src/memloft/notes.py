@@ -5,7 +5,7 @@ import os
 import posixpath
 import re
 import unicodedata
-from collections import Counter
+from collections import defaultdict
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -151,13 +151,23 @@ def sort_out(
 
 
 def look_alikes(names: Iterable[str]) -> set[str]:
-    """The names only some systems tell apart. On the rest, their files would overwrite each other."""
+    """The names only some systems tell apart, or with a folder in them whose name is like that. On the rest, their
+    files would overwrite each other, or end up in one folder."""
     names = set(names)
-    same = Counter(_folded(name) for name in names)
-    return {name for name in names if same[_folded(name)] > 1}
+    spellings: defaultdict[str, set[str]] = defaultdict(set)
+    for name in names:
+        for path in (name, *folders_of(name)):
+            spellings[folded(path)].add(path)
+    return {name for name in names if any(len(spellings[folded(path)]) > 1 for path in (name, *folders_of(name)))}
 
 
-def _folded(name: str) -> str:
+def folders_of(name: str) -> list[str]:
+    """The folders a file is in: a and a/b for a/b/c.md."""
+    return [name[:at] for at, letter in enumerate(name) if letter == "/"]
+
+
+def folded(name: str) -> str:
+    """The same for two names that Windows or macOS doesn't tell apart."""
     return unicodedata.normalize("NFC", unicodedata.normalize("NFC", name).casefold())
 
 

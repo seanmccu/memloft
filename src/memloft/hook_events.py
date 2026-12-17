@@ -15,6 +15,8 @@ from memloft.home import Home
 from memloft.hook_state import Arrival, State
 from memloft.machine_sync import SKILL_FILES, File, Kind, NotReady, Report
 from memloft.manifest import ManifestError
+from memloft.rules import RULES
+from memloft.trees import walk
 
 # Claude Code cuts a hook's answer at 10,000 characters, and MEMORY.md lists every note anyway
 MOST_NAMES = 50
@@ -92,7 +94,11 @@ def fingerprint(claude: Path) -> str:
     """Changes when a synced file in ~/.claude is added, changed or deleted. It only looks at sizes and times,
     which takes a few milliseconds, so it can run after every turn."""
     found = hashlib.sha256()
-    for path in sorted({path for pattern in PATTERNS for path in claude.glob(pattern)}):
+    paths = {path for pattern in PATTERNS if "**" not in pattern for path in claude.glob(pattern)}
+    rules = claude / RULES.pair.machine
+    if rules.is_dir():
+        paths |= {rules / name for name, _ in walk(rules)}
+    for path in sorted(paths):
         name = path.relative_to(claude).as_posix()
         if allowed(name):
             try:
@@ -171,8 +177,8 @@ def describe(arrivals: Iterable[Arrival]) -> str | None:
             more = f" and {len(names) - MOST_NAMES} more" if len(names) > MOST_NAMES else ""
             parts.append(f"{word}: {', '.join(_most(names))}{more}")
     return (
-        "memloft synced the user's memories, so the MEMORY.md or CLAUDE.md loaded in this conversation may be out of "
-        f"date. What differs: {'; '.join(parts)}. A name alone is a note in this project's memory folder. "
+        "memloft synced the user's memories, so the MEMORY.md, CLAUDE.md or rules loaded in this conversation may be "
+        f"out of date. What differs: {'; '.join(parts)}. A name alone is a note in this project's memory folder. "
         "Read the files that matter to the task."
     )
 

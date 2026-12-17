@@ -24,8 +24,9 @@ from memloft.machine_sync import Change, File, Kind, NotReady, Outlook, Report, 
 from memloft.notes import gather, project_folder, repo_folder
 from memloft.projects import Projects
 from memloft.proposals import CLAUDE_MD
-from memloft.skills import LINK, MORE_FILES
+from memloft.skills import MORE_FILES
 from memloft.sync import Side
+from memloft.trees import LINK
 from memloft.versions import conflict_name
 from memloft.working_copy import WorkingCopy, git
 
@@ -497,8 +498,43 @@ def test_a_skills_folder_that_is_a_link_is_left_alone(first: Machine, second: Ma
     assert first.sync().changes == ()
 
 
+def test_rules_reach_the_other_machine(first: Machine, second: Machine) -> None:
+    style, git_rule = File(None, "rules/code/style.md"), File(None, "rules/git.md")
+    put(first.home.claude, style.path, b"one\r\n")
+    sent = (Change(style, Kind.ADDED, Side.MACHINE),)
+    assert first.state().waiting == first.sync().changes == sent
+    assert last_message(first) == "Sync rules/code/style.md"
+    assert [(edit.file, edit.after) for edit in second.look_ahead().edits] == [(style, b"one\r\n")]
+    assert second.state().waiting == second.sync().changes == (Change(style, Kind.ADDED, Side.REPO),)
+    assert contents(second.home.claude / "rules") == {"code/style.md": b"one\r\n"}
+
+    put(second.home.claude, style.path, b"two")
+    put(second.home.claude, git_rule.path, b"two")
+    put(second.home.claude, "CLAUDE.md", b"two")
+    put(second.home.claude, skill("release").path, b"two")
+    second.sync()
+    assert last_message(second) == "Sync CLAUDE.md, 2 rules and skills/release/SKILL.md"
+    put(first.home.claude, style.path, b"three")
+    assert first.look_ahead().conflicts == first.sync().conflicts == first.state().conflicts == (style,)
+    assert first.state().waiting == ()
+
+
+def test_a_rules_folder_that_is_a_link_is_left_alone(first: Machine, second: Machine, tmp_path: Path) -> None:
+    put(first.home.claude, "rules/style.md", b"one")
+    first.sync()
+    dotfiles = tmp_path / "dotfiles"
+    put(dotfiles, "mine.md", b"mine")
+    second.home.claude.mkdir(exist_ok=True)
+    link(second.home.claude / "rules", dotfiles)
+    left_out = {File(None, "rules"): LINK}
+    assert second.state().left_out == second.look_ahead().left_out == second.sync().left_out == left_out
+    assert contents(dotfiles) == {"mine.md": b"mine"}
+    assert first.sync().changes == ()
+
+
 def test_the_users_instructions_stay_if_they_arent_to_be_synced(first: Machine) -> None:
     put(first.home.claude, "CLAUDE.md", b"one")
+    put(first.home.claude, "rules/style.md", b"one")
     put(first.home.claude, "skills/release/SKILL.md", b"one")
     first.scope = replace(first.scope, instructions=False)
     assert (first.state().waiting, first.look_ahead().edits, first.sync().changes) == ((), (), ())
@@ -883,7 +919,7 @@ def consolidated(machine: Machine, changes: dict[str, str]) -> tuple[int, list[s
 
 
 @pytest.mark.parametrize("proposes", [False, True], ids=["no changes", "another change"])
-@pytest.mark.parametrize("what", ["note", "CLAUDE.md", "CLAUDE.local.md", "skill"])
+@pytest.mark.parametrize("what", ["note", "CLAUDE.md", "CLAUDE.local.md", "skill", "rule"])
 def test_what_one_side_deleted_stays_for_good_once_consolidation_keeps_it(
     remote: Path, second: Machine, tmp_path: Path, what: str, proposes: bool
 ) -> None:
@@ -904,6 +940,11 @@ def test_what_one_side_deleted_stays_for_good_once_consolidation_keeps_it(
             "claude-code/home/skills/release/SKILL.md",
             second.home.claude / "skills/release/SKILL.md",
             skill("release"),
+        ),
+        "rule": (
+            "claude-code/home/rules/code/style.md",
+            second.home.claude / "rules/code/style.md",
+            File(None, "rules/code/style.md"),
         ),
     }[what]
     here.parent.mkdir(parents=True, exist_ok=True)
