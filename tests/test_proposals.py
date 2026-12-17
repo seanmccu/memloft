@@ -49,6 +49,8 @@ def problem(files: dict[str, bytes], *changes: dict[str, Any], claude_md: bool =
         ("claude-code/repos/github.com/you/memory/memory/a.md", "github.com/you/memory"),
         (CLAUDE_MD, ""),
         ("claude-code/home/CLAUDE.conflict-0123456789ab.md", ""),
+        ("claude-code/home/rules/code/style.md", ""),
+        ("claude-code/home/rules/notes.txt", None),
         ("claude-code/home/settings.json", None),
         (SKILL, "skills"),
         (SKILL_CONFLICT, "skills"),
@@ -94,6 +96,26 @@ def test_a_question_about_skills_has_only_those_in_conflict() -> None:
     assert "Tag it." in question and "Publish it." in question and "are skills, not notes" in question
     assert "Read the diff." not in question and "Be brief." not in question and "Run make" not in question
     assert "it wasn't shown this file" in done.failed["skills"]
+
+
+def test_a_question_about_rules_has_claude_md_and_only_the_rules_in_conflict() -> None:
+    rules = "claude-code/home/rules"
+    second = f"{rules}/style.conflict-0123456789ab.md"
+    files = {f"{rules}/style.md": b"Use tabs.\n", second: b"Use spaces.\n", f"{rules}/git.md": b"Rebase.\n"}
+    files |= {CLAUDE_MD: b"Be brief.\n", f"{APP}/build.md": BUILD}
+    (task,) = find_tasks(files)
+    assert task == Task("", conflicts=(second,))
+    asked: list[str] = []
+
+    def ask(question: str) -> Any:
+        asked.append(question)
+        return {"changes": []}
+
+    consolidate(files, [task], ask, claude_md=True)
+    (question,) = asked
+    assert all(text in question for text in ("Use tabs.", "Use spaces.", "Be brief.", "rules for every project, like"))
+    assert "Rebase." not in question and "Run make" not in question
+    assert "a new file has to be a note" in problem(files, change(f"{rules}/new.md", "Run make."))
 
 
 def test_a_note_cant_become_a_skill() -> None:

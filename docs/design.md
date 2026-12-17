@@ -31,14 +31,18 @@ Only files that belong to the user. Files committed in a project are never synce
 | Where | Files |
 |---|---|
 | Each checkout | `CLAUDE.local.md`, `.claude/settings.local.json` |
-| Home folder | `~/.claude/CLAUDE.md`, `~/.claude/settings.json`, the `SKILL.md` of each of the user's [skills](#skills) in `~/.claude/skills/`, each project's auto memory (`~/.claude/projects/<folder>/memory/`) |
+| Home folder | `~/.claude/CLAUDE.md`, `~/.claude/settings.json`, the user's [rules](#rules) in `~/.claude/rules/`, the `SKILL.md` of each of the user's [skills](#skills) in `~/.claude/skills/`, each project's auto memory (`~/.claude/projects/<folder>/memory/`) |
 
 Transcripts are never synced.
 
-**`~/.claude/CLAUDE.md` is synced by default,** and a setting turns that off for users whose dotfiles tool already
-manages it. The user writes this file, not Claude, but it is where rules that apply to every project belong, and
-consolidation needs it to promote a note into such a rule. It syncs as one file, by the [same rules as a
-note](#how-a-sync-compares). If it is a link, as some dotfiles tools make it, memloft leaves it alone and says so.
+**`~/.claude/CLAUDE.md` is synced by default.** The user writes this file, not Claude, but it is where rules that apply
+to every project belong, and consolidation needs it to promote a note into such a rule. It syncs as one file, by the
+[same rules as a note](#how-a-sync-compares). If it is a link, as some dotfiles tools make it, memloft leaves it alone
+and says so.
+
+**One setting, `sync.instructions`, turns `CLAUDE.md`, rules and skills off together,** for users whose dotfiles tool
+copies them instead of linking them, or who don't want them in the memory repo. A setting for each was the alternative,
+but they would all be turned off for the same reason.
 
 **`CLAUDE.local.md` and `settings.local.json` sync between a project's checkouts,** matched by git remote as its memory
 is. `CLAUDE.local.md` syncs by the [same rules as a note](#how-a-sync-compares), and `settings.local.json` [merges key
@@ -50,11 +54,26 @@ by key](#settings-files-merge-key-by-key). A checkout is the project's, not meml
   it to the checkout's own `.git/info/exclude`, which git never commits.
 - **Only main checkouts get them,** not worktrees.
 
+### Rules
+
+A personal rule is an `.md` file in `~/.claude/rules`, or in a folder in it. Rules do the same job as `CLAUDE.md`, split
+into files, so they sync by the [same rules as a note](#how-a-sync-compares). memloft takes the files that [Claude Code
+loads](#8-which-rules-are-loaded), in folders of any depth. A rule can be called `MEMORY.md`: it isn't an index here.
+
+- **The second version from a conflict is next to the rule,** as for a note. Claude Code loads it as a rule too, so
+  until the conflict is settled, Claude reads both. They can contradict each other, but neither machine's change is
+  lost. Keeping it where Claude Code doesn't look was the alternative: then this machine's change would stop working.
+- **Nothing is read or written through a link.** A rule that is a link is left alone on both sides, and so is every rule
+  in a folder that is one, under any spelling of its name that Windows or macOS takes for the same. If `~/.claude/rules`
+  itself is a link, none of the rules are synced.
+- **Two folders whose names look alike,** such as `work` and `Work`, are left out with all that is in them, since some
+  systems would make them one. Renaming a folder from one to the other works.
+
 ### Skills
 
 A personal skill is a folder in `~/.claude/skills`, with a `SKILL.md` and any other files its steps need. memloft syncs
-the skills that are only a `SKILL.md`, by the [same rules as a note](#how-a-sync-compares). It does so by default, with a
-setting that turns it off, as for `CLAUDE.md`.
+the skills that are only a `SKILL.md`, by the [same rules as a note](#how-a-sync-compares). It does so by default, with the
+same setting as `CLAUDE.md`.
 
 **A skill with other files isn't synced.** Half of one could be worse than none, since its steps could call a script that
 isn't there. Syncing whole skills would need more: a sync runs by itself, so a script would reach every machine without
@@ -171,14 +190,14 @@ Some rules are there only so that nothing is lost:
   until all of them are there. If the sync is cut short in between, the folder isn't empty any more, and without the
   marker the files still missing would look deleted. While it's there, a sync doesn't use the manifest for this folder:
   it brings back whatever is missing, and where the two sides differ it keeps both versions. So a note deleted in that
-  short time comes back too. The same goes for `~/.claude`, its `skills` folder and checkouts, where `CLAUDE.md`,
-  each `SKILL.md` and `CLAUDE.local.md` can have second versions.
+  short time comes back too. The same goes for `~/.claude`, its `rules` and `skills` folders and checkouts, where
+  `CLAUDE.md`, each rule, each `SKILL.md` and `CLAUDE.local.md` can have second versions.
 - **A missing `~/.claude/CLAUDE.md` comes back** if `~/.claude` is gone, or if every note ever synced is gone from it
   too: then the folder was deleted, and Claude Code may have made it again. Otherwise the user deleted the file, and it
   is deleted everywhere; the memory repo's history still has it.
-- **Missing skills come back** in the same two cases, and if `~/.claude/skills` is gone. Deleting every skill one by one
-  leaves that folder, and memloft never deletes it, so the two can be told apart. When memloft deletes a skill's last
-  file, it deletes the skill's folder too, if it is empty.
+- **Missing rules and skills come back** in the same two cases, and if `~/.claude/rules` or `~/.claude/skills` is gone.
+  Deleting every file one by one leaves that folder, and memloft never deletes it, so the two can be told apart. When
+  memloft deletes the last file of a folder in one of them, it deletes that folder too, if it is empty.
 - **A missing `CLAUDE.local.md` or `settings.local.json` always comes back.** `git clean` and a new clone take them
   away too, and memloft can't tell those from a deletion. To be rid of one everywhere, empty it, or delete it from the
   memory repo.
@@ -213,7 +232,7 @@ has only values that are in the repo too, so no secrets.
 `memloft consolidate` asks Claude Code one question for each project that has something to settle:
 
 - **conflicts:** second versions in the memory repo, of notes, `CLAUDE.local.md`, `~/.claude/CLAUDE.md` and the user's
-  skills, which get one question together;
+  rules, which get one question together, and the user's skills, which get another;
 - **notes one side deleted and the other changed,** and those other files in the same case. Only the manifest of the
   machine that found them knows. If Claude leaves the note as it is, it stays, and memloft takes the flag off in that
   manifest: it isn't a conflict any more, and the next consolidation doesn't ask about it. If the note changed since
@@ -292,6 +311,8 @@ claude-code/
   home/
     CLAUDE.md
     settings.json
+    rules/
+      <name>.md
     skills/
       <name>/
         SKILL.md
@@ -395,6 +416,7 @@ docs, so check them again when Claude Code changes in a way that touches memory.
 | 5. Do worktrees share the main checkout's memory? | Yes, reads and writes (2.1.325, 2.1.345) | Yes, reads and writes (2.1.345) | Yes, reads and writes (2.1.347) |
 | 6. Are unknown frontmatter fields kept? | Yes, but their shape can change (2.1.345) | Yes, but Claude Code moves them under `metadata:` (2.1.345) | Yes, but their shape can change (2.1.347) |
 | 7. Does a session see a skill that arrives? | Yes, if `~/.claude/skills` was there when it started (2.1.325) | Not checked | Not checked |
+| 8. Which files in `~/.claude/rules` are loaded? | Every `.md` file, in folders too (2.1.325) | Not checked | Not checked |
 
 **Where it was checked:** with the Claude Code versions in the table.
 
@@ -566,3 +588,20 @@ Claude Code writes for each message lists the skills it knows, also when it isn'
 [Claude Code's docs](https://code.claude.com/docs/en/skills) say that it watches the skill folders and takes up changes in
 the current session. They don't mention a folder that is missing at the start. So on a machine that had no skills, the
 sessions that were open when the first ones arrived have to be started again.
+
+### 8. Which rules are loaded
+
+Checked on Windows (2.1.325) in print mode, with a config folder made for it (`CLAUDE_CONFIG_DIR`). The transcript lists
+each file loaded when the session starts:
+
+| In `rules/` | Loaded |
+|---|---|
+| `style.md`, `deep/er/x.md`, `.hidden/h.md`, `MEMORY.md` | yes |
+| `style.conflict-1f0c5a7e9b21.md`, the second version of a conflict | yes |
+| a file in a folder that is a junction | yes |
+| `note.txt`, `up.MD` | no |
+| a rule with `paths:` in its frontmatter | not at the start |
+
+[Claude Code's docs](https://code.claude.com/docs/en/memory) say that a rule with `paths:` is loaded once Claude works
+on a file that matches. Whether an open session sees a rule that changes wasn't checked, so memloft's hooks name the
+rules that arrived, as they do for `CLAUDE.md`.

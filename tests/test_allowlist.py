@@ -12,6 +12,11 @@ from memloft.allowlist import allowed
         "CLAUDE.conflict-1f0c5a7e9b21.md",
         "skills/release/SKILL.md",
         "skills/release/SKILL.conflict-1f0c5a7e9b21.md",
+        "rules/style.md",
+        "rules/style.conflict-1f0c5a7e9b21.md",
+        "rules/code/python/style.md",
+        "rules/memory.md",
+        "rules/code/MEMORY.md",
     ],
 )
 def test_what_is_synced_is_allowed(path: str) -> None:
@@ -31,6 +36,11 @@ def test_what_is_synced_is_allowed(path: str) -> None:
         "skills/release/notes.md",
         "skills/release/scripts/run.sh",
         "skills/synced/release/SKILL.md",
+        "rules",
+        "rules/notes.txt",
+        "rules/style.MD",  # Claude Code doesn't load it either
+        "rules/../CLAUDE.md",
+        "deeper/rules/style.md",
         "projects/CLAUDE.md",
         "history.jsonl",
         "projects/app/0a1b2c.jsonl",

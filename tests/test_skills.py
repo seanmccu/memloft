@@ -12,8 +12,9 @@ import pytest
 
 from memloft import files
 from memloft.manifest import Manifest
-from memloft.skills import LINK, MORE_FILES, SKILLS, is_a_link, preview_skills, sync_skills
+from memloft.skills import MORE_FILES, SKILLS
 from memloft.sync import Result, sync_project
+from memloft.trees import LINK, is_a_link
 from memloft.versions import conflict_name
 
 PROJECT = "github.com/you/app"
@@ -35,7 +36,7 @@ class Machine:
         put(self.folder, name, text)
 
     def sync(self) -> Result:
-        manifest, result = sync_skills(self.claude, self.repo, self.manifest)
+        manifest, result = SKILLS.sync(self.claude, self.repo, self.manifest)
         self.manifest, _ = sync_project(self.claude / "projects", self.repo, PROJECT, ["app"], manifest)
         return result
 
@@ -67,7 +68,7 @@ def repo(tmp_path: Path) -> Path:
 
 @pytest.fixture
 def stored(repo: Path) -> Path:
-    return repo / SKILLS.repo
+    return repo / SKILLS.pair.repo
 
 
 @pytest.fixture
@@ -312,7 +313,7 @@ def test_a_preview_says_what_the_sync_then_does(seed: int, one: Machine, two: Ma
         for machine in (one, two):
             change_some(machine)
             here, there = machine.skills(), contents(stored)
-            seen = preview_skills(machine.claude, dict(there), machine.manifest)
+            seen = SKILLS.preview(machine.claude, dict(there), machine.manifest)
             assert (machine.skills(), contents(stored)) == (here, there)
             result = machine.sync()
             for edits, held, after in (

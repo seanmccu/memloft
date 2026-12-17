@@ -1,15 +1,15 @@
 """Sync this whole machine, or work out what a sync would do: memloft sync, status and diff.
 
-sync.py compares one project's notes, or CLAUDE.md, skills.py the skills, claude_settings.py a settings file, and
-personal.py the user's own files in a project's checkouts. This adds everything around them: the lock, git, every
-project, and the record of the last sync."""
+sync.py compares one project's notes, or CLAUDE.md, trees.py the rules and the skills, claude_settings.py a settings
+file, and personal.py the user's own files in a project's checkouts. This adds everything around them: the lock, git,
+every project, and the record of the last sync."""
 
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from enum import StrEnum
 
-from memloft import claude_settings, index, lock, manifest, personal, skills
+from memloft import claude_settings, index, lock, manifest, personal, trees
 from memloft.allowlist import INDEX
 from memloft.claude_settings import LINK, SETTINGS, stored_text, sync_settings
 from memloft.git import GitError
@@ -17,7 +17,8 @@ from memloft.home import Home
 from memloft.manifest import Manifest
 from memloft.notes import REPO_HOME, is_claude_md, memory_place, project_folder, repo_folder, sort_out
 from memloft.personal import checkout_conflicts, preview_checkouts, sync_checkouts
-from memloft.skills import SKILLS, is_a_link, preview_skills, sync_skills
+from memloft.rules import RULES
+from memloft.skills import SKILLS
 from memloft.sync import (
     HOME,
     Preview,
@@ -31,13 +32,15 @@ from memloft.sync import (
     sync_project,
     waiting_conflicts,
 )
+from memloft.trees import is_a_link
 from memloft.versions import original_name
 from memloft.working_copy import WorkingCopy
 
 # Where a project's notes are, as docs/cli.md writes it
 NOTES = "memory/"
-# And where the skills are
-SKILL_FILES = f"{SKILLS.machine}/"
+# The folders in ~/.claude where the user keeps rules and skills
+TREES = (RULES, SKILLS)
+RULE_FILES, SKILL_FILES = (f"{tree.pair.machine}/" for tree in TREES)
 
 # How often to start again because another machine pushed in the meantime
 ATTEMPTS = 5
@@ -48,8 +51,7 @@ class Scope:
     """What to sync."""
 
     projects: Mapping[str, Sequence[str]]  # each project's key, and its folders in ~/.claude/projects
-    claude_md: bool = True  # whether ~/.claude/CLAUDE.md is synced
-    skills: bool = True  # whether ~/.claude/skills is synced
+    instructions: bool = True  # whether the user's CLAUDE.md, rules and skills in ~/.claude are synced
     checkouts: Mapping[str, Sequence[str]] = field(default_factory=dict)  # the paths of each project's checkouts
     never_sync: Sequence[str] = ()  # the keys in settings files that stay on this machine
 
@@ -248,14 +250,16 @@ def _merge(home: Home, copy: WorkingCopy, scope: Scope, last: Manifest) -> tuple
     """Sync every file with the working copy."""
     results: list[tuple[str | None, str, Result | personal.Result]] = []
     # First, since the notes a sync brings back would hide that ~/.claude was started over
-    if scope.claude_md:
+    if scope.instructions:
         last, result = sync_claude_md(home.claude, copy.files, last)
         results.append((None, "", result))
-    if scope.skills and is_a_link(home.claude / SKILLS.machine):
-        results.append((None, "", Result((), (), {SKILLS.machine: skills.LINK}, ())))
-    elif scope.skills:
-        last, result = sync_skills(home.claude, copy.files, last)
-        results.append((None, SKILL_FILES, result))
+        for tree in TREES:
+            name = tree.pair.machine
+            if is_a_link(home.claude / name):
+                results.append((None, "", Result((), (), {name: trees.LINK}, ())))
+            else:
+                last, result = tree.sync(home.claude, copy.files, last)
+                results.append((None, f"{name}/", result))
     last, result = _sync_settings(home, copy, scope, last)
     results.append((None, "", result))
     for project, folders in scope.projects.items():
@@ -294,10 +298,11 @@ def _keep_flags(earlier: Manifest, new: Manifest) -> Manifest:
 def _message(report: Report) -> str:
     sent = [change.file for change in report.changes if change.origin is Side.MACHINE]
     at_home = {original_name(file.path) for file in sent if file.project is None}
-    sent_skills = sorted(path for path in at_home if path.startswith(SKILL_FILES))
-    parts = sorted(at_home.difference(sent_skills))
-    if sent_skills:
-        parts.append(sent_skills[0] if len(sent_skills) == 1 else f"{len(sent_skills)} skills")
+    parts = sorted(path for path in at_home if not path.startswith((RULE_FILES, SKILL_FILES)))
+    for what, folder in (("rules", RULE_FILES), ("skills", SKILL_FILES)):
+        found = [path for path in at_home if path.startswith(folder)]
+        if found:
+            parts.append(found[0] if len(found) == 1 else f"{len(found)} {what}")
     for what, are_notes in (("the notes", True), ("the personal files", False)):
         projects = sorted({f.project for f in sent if f.project and f.path.startswith(NOTES) is are_notes})
         if projects:
@@ -308,15 +313,17 @@ def _message(report: Report) -> str:
 def _previews(home: Home, copy: WorkingCopy, scope: Scope, last: Manifest) -> _Previews:
     """What a sync would do."""
     places = [REPO_HOME, *map(repo_folder, scope.projects), *map(project_folder, scope.checkouts)]
-    stored = copy.stored(places, trees=[SKILLS.repo])
+    stored = copy.stored(places, trees=[tree.pair.repo for tree in TREES])
     previews = _Previews([], [], {})
-    if scope.claude_md:
+    if scope.instructions:
         claude_md = preview_claude_md(home.claude, sort_out(stored[REPO_HOME], "", is_claude_md), last)
         previews.files.append((None, "", claude_md))
-    if scope.skills and is_a_link(home.claude / SKILLS.machine):
-        previews.left_out[File(None, SKILLS.machine)] = skills.LINK
-    elif scope.skills:
-        previews.files.append((None, SKILL_FILES, preview_skills(home.claude, stored[SKILLS.repo], last)))
+        for tree in TREES:
+            name = tree.pair.machine
+            if is_a_link(home.claude / name):
+                previews.left_out[File(None, name)] = trees.LINK
+            else:
+                previews.files.append((None, f"{name}/", tree.preview(home.claude, stored[tree.pair.repo], last)))
     settings = _preview_settings(home, stored[REPO_HOME], scope, last)
     previews.settings.append((File(None, SETTINGS.machine), settings))
     for project, folders in scope.projects.items():
@@ -390,9 +397,12 @@ def _settings_kind(edit: claude_settings.Edit) -> Kind:
 
 def _conflicts(scope: Scope, last: Manifest) -> tuple[File, ...]:
     """Every conflict the manifest knows of."""
-    found = [File(None, name) for name in waiting_conflicts(last.entries(HOME))] if scope.claude_md else []
-    if scope.skills:
-        found += [File(None, SKILL_FILES + name) for name in waiting_conflicts(last.entries(SKILLS))]
+    found: list[File] = []
+    if scope.instructions:
+        found += [File(None, name) for name in waiting_conflicts(last.entries(HOME))]
+        for tree in TREES:
+            names = waiting_conflicts(last.entries(tree.pair))
+            found += [File(None, f"{tree.pair.machine}/{name}") for name in names]
     for project, folders in scope.projects.items():
         found += [File(project, NOTES + name) for name in project_conflicts(project, folders, last)]
     for project, checkouts in scope.checkouts.items():

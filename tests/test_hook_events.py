@@ -6,6 +6,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 import pytest
+from test_skills import link
 
 from memloft import hook_state
 from memloft.git import GitError
@@ -119,10 +120,11 @@ def test_a_session_isnt_told_about_other_projects_or_what_came_before_it(machine
     assert machine.event("SessionStart", 16, session="new") == Answer()
 
 
-def test_every_session_is_told_about_claude_md(machine: Machine) -> None:
-    machine.result = Report((Change(File(None, "CLAUDE.md"), Kind.CHANGED, Side.REPO),), (), {}, ())
+@pytest.mark.parametrize("path", ["CLAUDE.md", "rules/code/style.md"])
+def test_every_session_is_told_about_the_users_instructions(machine: Machine, path: str) -> None:
+    machine.result = Report((Change(File(None, path), Kind.CHANGED, Side.REPO),), (), {}, ())
     said = machine.event("SessionStart", folder=OTHER).for_claude
-    assert said and "changed: ~/.claude/CLAUDE.md." in said
+    assert said and f"changed: ~/.claude/{path}." in said
 
 
 def test_notes_this_machine_sent_arent_news(machine: Machine) -> None:
@@ -294,6 +296,10 @@ def test_the_fingerprint_changes_with_the_notes_only(tmp_path: Path) -> None:
     (tmp_path / "skills" / "release").mkdir(parents=True)
     (tmp_path / "skills" / "release" / "SKILL.md").write_text("one")
     marks.append(fingerprint(tmp_path))
+    (tmp_path / "rules" / "code").mkdir(parents=True)
+    (tmp_path / "rules" / "code" / "style.md").write_text("one")
+    marks.append(fingerprint(tmp_path))
+    link(tmp_path / "rules" / "loop", tmp_path / "rules")  # it isn't followed, or this would never end
     assert len(set(marks)) == len(marks)
     (memory / "MEMORY.md").write_text("index")
     (memory.parent / "session.jsonl").write_text("{}")
