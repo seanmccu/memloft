@@ -35,10 +35,14 @@ Only files that belong to the user. Files committed in a project are never synce
 
 Transcripts are never synced.
 
-**`~/.claude/CLAUDE.md` is synced by default,** and a setting turns that off for users whose dotfiles tool already
-manages it. The user writes this file, not Claude, but it is where rules that apply to every project belong, and
-consolidation needs it to promote a note into such a rule. It syncs as one file, by the [same rules as a
-note](#how-a-sync-compares). If it is a link, as some dotfiles tools make it, memloft leaves it alone and says so.
+**`~/.claude/CLAUDE.md` is synced by default.** The user writes this file, not Claude, but it is where rules that apply
+to every project belong, and consolidation needs it to promote a note into such a rule. It syncs as one file, by the
+[same rules as a note](#how-a-sync-compares). If it is a link, as some dotfiles tools make it, memloft leaves it alone
+and says so.
+
+**One setting, `sync.instructions`, turns `CLAUDE.md` and skills off together,** for users whose dotfiles tool copies
+them instead of linking them, or who don't want them in the memory repo. A setting for each was the alternative, but
+they would all be turned off for the same reason.
 
 **`CLAUDE.local.md` and `settings.local.json` sync between a project's checkouts,** matched by git remote as its memory
 is. `CLAUDE.local.md` syncs by the [same rules as a note](#how-a-sync-compares), and `settings.local.json` [merges key
@@ -53,8 +57,8 @@ by key](#settings-files-merge-key-by-key). A checkout is the project's, not meml
 ### Skills
 
 A personal skill is a folder in `~/.claude/skills`, with a `SKILL.md` and any other files its steps need. memloft syncs
-the skills that are only a `SKILL.md`, by the [same rules as a note](#how-a-sync-compares). It does so by default, with a
-setting that turns it off, as for `CLAUDE.md`.
+the skills that are only a `SKILL.md`, by the [same rules as a note](#how-a-sync-compares). It does so by default, with the
+same setting as `CLAUDE.md`.
 
 **A skill with other files isn't synced.** Half of one could be worse than none, since its steps could call a script that
 isn't there. Syncing whole skills would need more: a sync runs by itself, so a script would reach every machine without

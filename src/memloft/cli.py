@@ -185,7 +185,7 @@ def init(home: Home, settings: Settings, url: str, config: Path | None, *, hooks
 
     def collect() -> Notes:
         notes = gather(home.claude_projects, projects.found)
-        return with_claude_md(notes, home.claude) if settings.sync_claude_md else notes
+        return with_claude_md(notes, home.claude) if settings.sync_instructions else notes
 
     notes = setup.init(
         home,
@@ -313,8 +313,7 @@ def consolidate_memories(home: Home, settings: Settings, *, quiet: bool) -> int:
         home,
         machine_sync.open_repo(home, settings.repo_url).url(),
         machine=settings.machine_name,
-        claude_md=settings.sync_claude_md,
-        skills=settings.sync_skills,
+        instructions=settings.sync_instructions,
         why_not_private=why_not_private,
         ask=ask,
         pull_requests=github,
@@ -339,8 +338,7 @@ def scope_of(settings: Settings, projects: Projects) -> Scope:
     checkouts = {key: [projects.checkouts[folder] for folder in folders] for key, folders in projects.found.items()}
     return Scope(
         projects.found,
-        claude_md=settings.sync_claude_md,
-        skills=settings.sync_skills,
+        instructions=settings.sync_instructions,
         checkouts=checkouts,
         never_sync=settings.never_sync,
     )
