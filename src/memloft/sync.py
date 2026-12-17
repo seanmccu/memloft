@@ -24,6 +24,7 @@ from memloft.notes import (
     RESTORING,
     Snapshot,
     folded,
+    folders_of,
     is_claude_md,
     look_alikes,
     memory_place,
@@ -376,6 +377,8 @@ def _writes_a_file(step: Step) -> bool:
 def _carry_out(write: Write, folder: Path) -> bool:
     """False if the file isn't what it was when the plan was made."""
     path = folder / write.name
+    if write.after is not None:
+        _spell_folders(folder, write.name)
     if not files.replace_unchanged(path, write.before, write.after):
         return False
     if write.after is None:  # a folder in it goes with its last file
@@ -383,3 +386,17 @@ def _carry_out(write: Write, folder: Path) -> bool:
             for parent in path.parents[: write.name.count("/")]:
                 parent.rmdir()
     return True
+
+
+def _spell_folders(folder: Path, name: str) -> None:
+    """Where upper and lower case are the same, a folder that other files kept from being deleted still has its old
+    spelling. Give it the one in name, or the next sync would take that for a rename back."""
+    for inside in folders_of(name):
+        path = folder / inside
+        if not path.is_dir():
+            return
+        spellings = {entry.name for entry in path.parent.iterdir()}
+        if path.name not in spellings:
+            old = next((entry for entry in spellings if folded(entry) == folded(path.name)), path.name)
+            with suppress(OSError):  # a program has it open: then a later sync does it
+                (path.parent / old).rename(path)

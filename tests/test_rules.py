@@ -191,6 +191,21 @@ def test_a_folder_renamed_to_other_upper_and_lower_case_reaches_the_other_machin
         assert machine.rules() == contents(stored) == {"Work/a.md": b"first", "Work/b.md": b"first"}
 
 
+def test_a_folder_is_renamed_too_if_other_files_in_it_stay(one: Machine, two: Machine, tmp_path: Path) -> None:
+    (tmp_path / "Case").mkdir()
+    if not (tmp_path / "case").exists():
+        pytest.skip("work and Work are two folders here")
+    in_step(one, two, "work/code/a.md")
+    for machine in (one, two):
+        machine.put("work/code/.DS_Store")
+    (one.folder / "work").rename(one.folder / "Work")
+    (one.folder / "Work" / "code").rename(one.folder / "Work" / "Code")
+    for machine in (one, two, one, two):
+        machine.sync()
+        assert machine.rules() == {"Work/Code/a.md": b"first", "Work/Code/.DS_Store": b""}
+    assert one.sync().writes == two.sync().writes == ()
+
+
 def test_two_spellings_of_a_folder_dont_end_up_in_one(one: Machine, two: Machine, stored: Path) -> None:
     one.put("work/a.md", b"one")
     two.put("Work/b.md", b"two")
