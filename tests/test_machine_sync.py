@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from conftest import URL
+from conftest import LATER, URL
 from test_skills import contents, link, put
 
 from memloft import consolidate, files, machine_sync, report, setup
@@ -881,6 +881,95 @@ def test_looking_ahead_at_settings_and_personal_files_says_what_the_sync_then_do
     assert re.search("opus|haiku|dark|light", log) and SECRET not in log
 
 
+def test_an_agent_that_is_off_is_left_alone_and_then_goes_on_from_the_last_sync(
+    remote: Path, first: Machine, second: Machine
+) -> None:
+    names = ("both", "here", "there", "gone-here", "gone-there", "same")
+    for name in names:
+        first.put(f"{name}.md", "old")
+    put(first.home.claude, "CLAUDE.md", b"old\n")
+    put(first.home.claude, "rules/style.md", b"old\n")
+    put(first.home.claude, "skills/release/SKILL.md", b"old\n")
+    put(first.home.claude, "settings.json", b'{"model": "opus"}\n')
+    first.sync()
+    second.sync()
+
+    # While it is off on the second machine, both go on
+    on, second.scope = second.scope, replace(second.scope, agents=())
+    for machine, texts in (
+        (first, {"both": "first", "there": "new", "gone-there": None}),
+        (second, {"both": "second", "here": "new", "gone-here": None}),
+    ):
+        for name, text in texts.items():
+            machine.put(f"{name}.md", text)
+    put(second.home.claude, "CLAUDE.md", b"new\n")
+    (second.home.claude / "rules/style.md").unlink()
+    put(second.home.claude, "settings.json", b'{"model": "haiku"}\n')
+    first.sync()
+    here, there = contents(second.home.claude), commits(remote)
+    for _ in range(2):
+        state, outlook = second.state(), second.look_ahead()
+        assert (state.waiting, state.conflicts, state.own_values, state.left_out) == ((), (), (), {})
+        assert (outlook.edits, outlook.settings, outlook.conflicts) == ((), (), ())
+        assert second.sync() == Report((), (), {}, ())
+    assert contents(second.home.claude) == here and commits(remote) == there
+
+    second.scope = on
+    assert len(second.sync().conflicts) == 1
+    first.sync()
+    merged = {"both.md": "first", conflict_name("both.md", b"second"): "second"}
+    merged |= {"here.md": "new", "there.md": "new", "same.md": "old"}
+    assert second.notes() == first.notes() == merged
+    for machine in (first, second):
+        assert machine.claude_md == {"CLAUDE.md": "new\n"}
+        assert not (machine.home.claude / "rules/style.md").exists()
+        assert contents(machine.home.claude / "skills") == {"release/SKILL.md": b"old\n"}
+        assert json.loads((machine.home.claude / "settings.json").read_bytes()) == {"model": "haiku"}
+
+
+def test_folders_a_later_memloft_adds_stay_as_they_are(
+    remote: Path, first: Machine, second: Machine, tmp_path: Path
+) -> None:
+    def stored() -> dict[str, bytes]:
+        other.pull()
+        return {name: text for name, text in contents(other.path).items() if name in LATER}
+
+    later = WorkingCopy(tmp_path / "later")
+    later.clone(URL)
+    later.commit(LATER, "Add what a later memloft knows", "later")
+    later.push(private)
+    other = WorkingCopy(tmp_path / "other")
+    other.clone(URL)
+
+    put(first.home.claude, "CLAUDE.md", b"be brief\n")
+    put(first.home.claude, "rules/style.md", b"use tabs\n")
+    put(first.home.claude, "skills/release/SKILL.md", b"tag it\n")
+    put(first.home.claude, "settings.json", b'{"model": "opus"}\n')
+    first.put("build.md", "make")
+    first.put("test.md", "pytest")
+    for machine in (first, second, first):
+        assert not machine.sync().left_out
+        assert stored() == LATER
+    # A conflict, and then everything the two know of the project deleted
+    first.put("build.md", "ninja")
+    second.put("build.md", "bazel")
+    first.sync()
+    assert len(second.sync().conflicts) == 1
+    assert stored() == LATER
+    for name in second.notes():
+        second.put(name, None)
+    second.sync()
+    first.sync()
+    assert first.notes() == second.notes() == {}
+    assert stored() == LATER
+
+    for machine in (first, second):
+        state = machine.state()
+        assert (state.waiting, state.conflicts, state.left_out) == ((), (), {})
+        here = contents(machine.home.claude)
+        assert not [name for name, text in here.items() if b"later" in text]
+
+
 class NoPullRequests:
     """The memory repo's host without gh: nothing says which pull requests are open, and none can be opened."""
 
@@ -905,6 +994,7 @@ def consolidated(machine: Machine, changes: dict[str, str]) -> tuple[int, list[s
             machine.home,
             URL,
             machine="pc",
+            agents=["claude-code"],
             instructions=True,
             why_not_private=private,
             ask=lambda: ask,

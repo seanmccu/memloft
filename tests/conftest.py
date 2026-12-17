@@ -5,6 +5,27 @@ import pytest
 
 URL = "https://example.com/you/memories.git"
 
+# What a later memloft could keep in the memory repo, by the rules in docs/design.md ("Adding to the layout"). This one
+# knows none of it. The second versions and the notes that are the same are what it would act on if it did.
+LATER = {
+    path: b"from a later memloft\r\n" + path.encode() + b"\n"
+    for path in (
+        "codex/home/AGENTS.md",
+        "codex/home/AGENTS.conflict-0123456789ab.md",
+        "codex/repos/github.com/you/app/memory/build.md",
+        "codex/repos/github.com/you/app/memory/build.conflict-0123456789ab.md",
+        "agents/home/skills/release/SKILL.md",
+        "agents/home/skills/release/run.sh",
+        "claude-code/home/agent-memory/reviewer/MEMORY.md",
+        "claude-code/home/agent-memory/reviewer/style.md",
+        "claude-code/home/agent-memory/reviewer/style.conflict-0123456789ab.md",
+        "claude-code/repos/github.com/you/app/agent-memory-local/reviewer/build.md",
+        "claude-code/repos/github.com/you/app/instances/reviewer/notes/build.md",
+        "claude-code/repos/github.com/you/app/instances/reviewer/notes/build.conflict-0123456789ab.md",
+        "claude-code/repos/github.com/you/app/instances/reviewer/settings.json",
+    )
+} | {f"{agent}/.gitattributes": b"* -text\n" for agent in ("codex", "agents")}
+
 
 @pytest.fixture
 def remote(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:

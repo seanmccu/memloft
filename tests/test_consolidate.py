@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from conftest import URL
+from conftest import LATER, URL
 
 from memloft import manifest, setup
 from memloft.consolidate import LONGEST_TEXT, ConsolidateError, Done, name_of, run, text
@@ -19,6 +19,7 @@ from memloft.manifest import Entry, Manifest, Pair
 from memloft.notes import REPO_HOME, Notes
 from memloft.proposals import CLAUDE_MD, Ask, AskError, Change, Proposals, Task
 from memloft.versions import digest
+from memloft.working_copy import WorkingCopy
 
 MEMORY = "claude-code/repos/github.com/you/app/memory"
 NOTE, SECOND = f"{MEMORY}/build.md", f"{MEMORY}/build.conflict-0123456789ab.md"
@@ -79,6 +80,7 @@ def consolidate(
     host: Host | None = None,
     *,
     public: bool = False,
+    agents: tuple[str, ...] = ("claude-code",),
     instructions: bool = True,
     keeping: Callable[[list[str]], None] = lambda _: None,
 ) -> tuple[Done, list[str], list[Task]]:
@@ -99,6 +101,7 @@ def consolidate(
         home,
         URL,
         machine="laptop-7",
+        agents=agents,
         instructions=instructions,
         why_not_private=lambda _: "it is public" if public else None,
         ask=asker,
@@ -227,6 +230,11 @@ def test_a_newer_conflict_than_the_one_claude_saw_stays(remote: Path, tmp_path: 
     assert flags(home) == {"build.md": True}
 
 
+def test_nothing_of_an_agent_that_is_off_is_read(remote: Path, home: Home) -> None:
+    assert consolidate(home, agents=()) == (Done(None, 0, Proposals()), [], [])
+    assert branches(remote) == ["trunk"]
+
+
 def test_claude_md_stays_out_of_it_if_it_isnt_synced(remote: Path, home: Home) -> None:
     _, asked, _ = consolidate(home, instructions=False)
     assert "Be brief." not in asked[0] and CLAUDE_MD not in asked[0]
@@ -267,6 +275,17 @@ def test_a_rules_conflict_is_settled_unless_rules_arent_synced(remote: Path, tmp
     assert len(asked) == 1 and [name_of(task.project) for task in announced] == ["your CLAUDE.md and rules"]
     assert in_remote(remote, "show", f"{BRANCH}:{rule}") == "Use tabs. Be brief.\n"
     assert in_remote(remote, "diff", "--name-status", "trunk", BRANCH).split() == ["D", second, "M", rule]
+
+
+def test_folders_a_later_memloft_adds_are_not_read(remote: Path, tmp_path: Path) -> None:
+    home = set_up(tmp_path, LATER)
+    assert consolidate(home)[0] == Done(None, 0, Proposals())
+    WorkingCopy(home.repo).commit(FILES, "Add a conflict", "laptop-7")
+    WorkingCopy(home.repo).push(lambda _: None)
+    done, asked, tasks = consolidate(home)
+    assert done.link and tasks == [Task("github.com/you/app", conflicts=(SECOND,))]
+    assert len(asked) == 1 and "later" not in asked[0] and "instances" not in asked[0]
+    assert in_remote(remote, "diff", "--name-only", "trunk", BRANCH).split() == [SECOND, NOTE]
 
 
 def test_an_open_consolidation_stops_it(remote: Path, home: Home) -> None:

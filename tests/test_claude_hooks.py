@@ -6,7 +6,8 @@ from typing import Any
 
 import pytest
 
-from memloft.claude_hooks import TIMEOUTS, HooksError, command, install, installed, remove
+from memloft.agents import CLAUDE_CODE
+from memloft.claude_hooks import HooksError, command, install, installed, remove
 
 RUN = "memloft hooks run"
 # A user's own settings, with hooks on an event memloft uses too
@@ -48,10 +49,10 @@ def test_install_adds_a_hook_for_each_event_and_changes_nothing_else(file: Path)
     write(file, THEIRS)
     assert install(file, RUN)
     doc = json.loads(file.read_bytes())
-    for event, timeout in TIMEOUTS.items():
+    for event, timeout in CLAUDE_CODE.hooks.items():
         ours = {"hooks": [{"type": "command", "command": RUN, "timeout": timeout}]}
         assert doc["hooks"].pop(event) == [*THEIRS["hooks"].get(event, []), ours]
-    others = {event: groups for event, groups in THEIRS["hooks"].items() if event not in TIMEOUTS}
+    others = {event: groups for event, groups in THEIRS["hooks"].items() if event not in CLAUDE_CODE.hooks}
     assert doc == {**THEIRS, "hooks": others}
 
 
@@ -81,7 +82,7 @@ def test_installing_with_another_settings_file_replaces_the_hooks(file: Path) ->
     hooks = json.loads(file.read_bytes())["hooks"]
     assert [h["command"] for groups in hooks.values() for g in groups for h in g["hooks"]] == [
         f"{RUN} --config /other.toml"
-    ] * len(TIMEOUTS)
+    ] * len(CLAUDE_CODE.hooks)
 
 
 def test_remove_leaves_a_hook_in_the_same_group_and_finds_every_spelling(file: Path) -> None:
@@ -104,7 +105,7 @@ def test_remove_without_hooks_changes_nothing(file: Path) -> None:
 def test_installed_says_which_hooks_are_there(file: Path) -> None:
     assert set(installed(file).values()) == {False}
     install(file, RUN)
-    assert installed(file) == dict.fromkeys(TIMEOUTS, True)
+    assert installed(file) == dict.fromkeys(CLAUDE_CODE.hooks, True)
     doc = json.loads(file.read_bytes())
     del doc["hooks"]["Stop"]
     write(file, doc)

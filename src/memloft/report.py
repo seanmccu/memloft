@@ -1,11 +1,12 @@
 """What the commands print, as text for people or JSON for scripts. Returns it; cli.py prints it."""
 
 import json
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from difflib import unified_diff
 from itertools import groupby
 from pathlib import Path
 
+from memloft.agents import AGENTS, CLAUDE_CODE
 from memloft.machine_sync import Change, Edit, File, Outlook, Report, Setting, SettingsEdit, State, place
 from memloft.projects import Projects, Reason
 from memloft.sync import Side
@@ -30,12 +31,16 @@ def sync_text(report: Report, url: str) -> str:
     )
 
 
-def status_text(projects: Projects, machine: str, state: State | None) -> str:
+def status_text(projects: Projects, machine: str, state: State | None, agents: Collection[str]) -> str:
+    """agents names those that are on."""
     blocks = []
     if state is None:
         blocks.append("Memory repo: none. Set this machine up with memloft init or memloft join.")
     else:
         blocks.append(f"Memory repo: {state.url}\nMachine: {machine}\nLast sync: {state.last_sync or 'none'}")
+    off = [agent.name for agent in AGENTS if agent.name not in agents]
+    if off:
+        blocks.append(f"Off, since sync.agents doesn't name it: {', '.join(off)}. memloft leaves its files alone.")
     found = [(key, folder) for key, folders in projects.found.items() for folder in folders]
     blocks.append(_table("Projects on this machine", found))
     if projects.skipped:
@@ -100,8 +105,14 @@ def diff_text(outlook: Outlook, projects: Projects) -> str:
     return _blocks(blocks)
 
 
-def hooks_text(file: Path, events: Mapping[str, bool]) -> str:
+def hooks_text(agent: str, file: Path, events: Mapping[str, bool], agents: Collection[str]) -> str:
+    """agents names those that are on."""
     missing = [event for event, there in events.items() if not there]
+    if agent not in agents:
+        off = f"Automatic sync is off: sync.agents doesn't name {agent}."
+        if len(missing) == len(events):
+            return off
+        return f"{off} memloft's hooks are still in {file}, and do nothing. memloft hooks remove takes them out."
     if not missing:
         return f"Automatic sync is on: memloft's hooks are in {file}."
     if len(missing) == len(events):
@@ -112,16 +123,15 @@ def hooks_text(file: Path, events: Mapping[str, bool]) -> str:
     )
 
 
-def hooks_json(file: Path, events: Mapping[str, bool]) -> str:
+def hooks_json(agent: str, file: Path, events: Mapping[str, bool]) -> str:
     """What memloft hooks status --json prints. Its fields are part of the interface (docs/cli.md)."""
-    return json.dumps(
-        {
-            "file": str(file),
-            "installed": all(events.values()),
-            "hooks": [{"event": event, "installed": there} for event, there in events.items()],
-        },
-        indent=2,
-    )
+    hooks = {
+        "agent": agent,
+        "file": str(file),
+        "installed": all(events.values()),
+        "hooks": [{"event": event, "installed": there} for event, there in events.items()],
+    }
+    return json.dumps({"agents": [hooks]}, indent=2)
 
 
 def _keys(edit: SettingsEdit) -> list[str]:
@@ -152,7 +162,7 @@ def _rows(changes: Iterable[Change], origin: Side) -> list[tuple[str, ...]]:
 
 
 def _owner(file: File) -> str:
-    return "~/.claude" if file.project is None else file.project
+    return CLAUDE_CODE.shown if file.project is None else file.project
 
 
 def _by_place(left_out: Mapping[File, str]) -> list[tuple[File, str]]:
@@ -160,7 +170,8 @@ def _by_place(left_out: Mapping[File, str]) -> list[tuple[File, str]]:
 
 
 def _file(file: File) -> dict[str, str | None]:
-    return {"project": file.project, "file": file.path}
+    """A file in the home folder has its full place: another agent can have a CLAUDE.md or a skill of the same name."""
+    return {"project": file.project, "file": str(file) if file.project is None else file.path}
 
 
 def _setting(setting: Setting) -> dict[str, str | None]:

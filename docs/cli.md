@@ -7,6 +7,9 @@ in the same pull request. Why memloft works the way it does is in [design.md](de
 From 0.1.0 on, renaming or removing anything here, or changing what it means, is a breaking change. Adding a command,
 an option, a setting or a JSON field isn't.
 
+Support for another agent isn't one either. memloft leaves an agent's files alone until the user turns that agent on.
+From then on, the commands that work on Claude Code's files work on that agent's files too.
+
 ## Commands
 
 | Command | What it does | What it changes |
@@ -205,10 +208,10 @@ It works before `init` or `join` too. It then lists the projects it finds, and `
     {"project": "github.com/you/app", "file": "memory/test-setup.md"}
   ],
   "own_values": [
-    {"project": null, "file": "settings.json", "key": "permissions.defaultMode"}
+    {"project": null, "file": "~/.claude/settings.json", "key": "permissions.defaultMode"}
   ],
   "held_back": [
-    {"project": null, "file": "settings.json", "key": "env"}
+    {"project": null, "file": "~/.claude/settings.json", "key": "env"}
   ],
   "left_out": [
     {"project": "github.com/you/app", "file": "memory/shared.md", "reason": "not a regular file"}
@@ -228,10 +231,13 @@ It works before `init` or `join` too. It then lists the projects it finds, and `
 | `held_back` | each settings `key` whose value stays on this machine because it is or could be a secret: `env` for the whole `env` block, the list's key for an item in a list, such as `permissions.allow`, or the whole setting a secret is in, such as `statusLine`; never the value |
 | `left_out` | each file memloft doesn't sync, on this machine or in the memory repo, and the `reason`, in words for people that can change |
 
-In the last five, `project` is the project's key, or `null` for a file in the home folder. `file` is the path inside
-the project (`memory/<note>.md`, `CLAUDE.local.md`, `.claude/settings.local.json`) or inside `~/.claude`
-(`CLAUDE.md`, `settings.json`, `rules/<name>.md`, `skills/<name>/SKILL.md`), always with `/`. In `left_out`, a skill is
-its folder, `skills/<name>`, and `rules` or `skills` is all of them, when that folder is a link.
+In the last five, `project` is the project's key, or `null` for a file in the home folder. `file` is always written with
+`/`:
+
+- **In a project,** it is the path inside it: `memory/<note>.md`, `CLAUDE.local.md` or `.claude/settings.local.json`.
+- **In the home folder,** it is the full place, starting with `~/`: `~/.claude/CLAUDE.md`, `~/.claude/settings.json`,
+  `~/.claude/rules/<name>.md` or `~/.claude/skills/<name>/SKILL.md`. In `left_out`, a skill is its folder,
+  `~/.claude/skills/<name>`, and `~/.claude/rules` or `~/.claude/skills` is all of them, when that folder is a link.
 
 ### diff
 
@@ -329,20 +335,27 @@ Says whether memloft's hooks are installed on this machine. It exits with 0 eith
 
 ```json
 {
-  "file": "/home/you/.claude/settings.json",
-  "installed": false,
-  "hooks": [
-    {"event": "SessionStart", "installed": true},
-    {"event": "Stop", "installed": false}
+  "agents": [
+    {
+      "agent": "claude-code",
+      "file": "/home/you/.claude/settings.json",
+      "installed": false,
+      "hooks": [
+        {"event": "SessionStart", "installed": true},
+        {"event": "Stop", "installed": false}
+      ]
+    }
   ]
 }
 ```
 
 | Field | What it holds |
 |---|---|
-| `file` | the Claude Code settings file that was read |
+| `agents` | one entry for each agent memloft knows. For now that is only Claude Code |
+| `agent` | the agent's name: `claude-code` |
+| `file` | the agent's settings file that was read |
 | `installed` | `true` only if every hook is there; if some are missing, `memloft hooks install` adds them |
-| `hooks` | each Claude Code `event` memloft uses, and whether its hook is there |
+| `hooks` | each `event` of the agent that memloft uses, and whether its hook is there |
 
 ### hooks run
 
@@ -352,7 +365,8 @@ memloft hooks run
 
 The command the installed hooks call. Claude Code runs it and passes the event on standard input; it isn't for use by
 hand. It is part of the interface because it is written into users' `settings.json`: a new version of memloft has to
-keep working with the hooks an older one installed.
+keep working with the hooks an older one installed. So without an agent's name, it always means Claude Code, also once
+memloft has hooks for other agents.
 
 | Event | When | What it does |
 |---|---|---|
@@ -386,6 +400,7 @@ memloft reads settings from three places. A later one wins:
 | `repo.url` | `MEMLOFT_REPO_URL` | none | the memory repo; `init` and `join` write it |
 | `machine.name` | `MEMLOFT_MACHINE_NAME` | the computer's host name | what this machine is called in `status` and in the memory repo's history |
 | `checkouts.folders` | `MEMLOFT_CHECKOUTS_FOLDERS` | empty | folders to search for checkouts Claude Code hasn't opened on this machine yet, up to four levels down, so their memories are there when it does |
+| `sync.agents` | `MEMLOFT_SYNC_AGENTS` | `claude-code` | the coding agents whose files are synced; `claude-code` is the only one memloft knows. One that isn't in the list is [left alone](#turning-an-agent-off) |
 | `sync.instructions` | `MEMLOFT_SYNC_INSTRUCTIONS` | `true` | whether the instructions the user writes for every project are synced: `~/.claude/CLAUDE.md`, the rules in `~/.claude/rules` and the skills in `~/.claude/skills`; `false` if something else, such as a dotfiles tool, already manages them |
 | `settings.never_sync` | `MEMLOFT_SETTINGS_NEVER_SYNC` | empty | keys in `settings.json` and `settings.local.json` that stay on this machine, such as `permissions.defaultMode`; a key covers everything under it |
 
@@ -401,9 +416,23 @@ folders = ["~/git", "~/work"]
   one setting. A list is separated the way `PATH` is: `;` on Windows, `:` elsewhere. `true` and `false` are written
   that way. An empty variable counts as not set.
 - **Paths** can start with `~`.
-- **A key memloft doesn't know,** or a folder in `checkouts.folders` that doesn't exist, is a warning, and memloft
-  carries on. A value of the wrong type is an error.
+- **A key memloft doesn't know,** an agent it doesn't know in `sync.agents`, or a folder in `checkouts.folders` that
+  doesn't exist, is a warning, and memloft carries on. A value of the wrong type is an error.
 - **The settings file is this machine's own.** It is never synced.
+
+### Turning an agent off
+
+An agent that isn't in `sync.agents` is off on this machine. `agents = []` under `[sync]` in the settings file turns
+every one off. The other machines have a setting of their own.
+
+- **Its files stay as they are,** on this machine and in the memory repo. Nothing counts as deleted. `status`, `diff` and
+  `consolidate` leave them out too, and with Claude Code off, `status` lists no projects.
+- **Once it is on again,** the next sync goes on from the last one. What either side changed or deleted in between
+  arrives then, or is a conflict.
+- **`hooks install`,** also as a part of `init` and `join`, adds hooks only for agents that are on. For one that is off,
+  it says so in a warning.
+- **Hooks that are installed already** do nothing while the agent is off. `hooks status` still lists them: in its JSON,
+  `installed` only says whether the hooks are there. `hooks remove` takes them out.
 
 ## Leaving
 

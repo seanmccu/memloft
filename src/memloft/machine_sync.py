@@ -4,12 +4,13 @@ sync.py compares one project's notes, or CLAUDE.md, trees.py the rules and the s
 file, and personal.py the user's own files in a project's checkouts. This adds everything around them: the lock, git,
 every project, and the record of the last sync."""
 
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from enum import StrEnum
 
 from memloft import claude_settings, index, lock, manifest, personal, trees
+from memloft.agents import CLAUDE_CODE
 from memloft.allowlist import INDEX
 from memloft.claude_settings import LINK, SETTINGS, stored_text, sync_settings
 from memloft.git import GitError
@@ -54,6 +55,8 @@ class Scope:
     instructions: bool = True  # whether the user's CLAUDE.md, rules and skills in ~/.claude are synced
     checkouts: Mapping[str, Sequence[str]] = field(default_factory=dict)  # the paths of each project's checkouts
     never_sync: Sequence[str] = ()  # the keys in settings files that stay on this machine
+    # The names of those that are on. All of the above is Claude Code's: if it is off, none of it counts
+    agents: Collection[str] = (CLAUDE_CODE.name,)
 
 
 class NotReady(Exception):
@@ -74,7 +77,7 @@ class File:
     path: str  # inside the project or ~/.claude, as docs/cli.md writes it: memory/<note>.md
 
     def __str__(self) -> str:
-        return f"~/.claude/{self.path}" if self.project is None else f"{self.project}: {self.path}"
+        return f"{CLAUDE_CODE.shown}/{self.path}" if self.project is None else f"{self.project}: {self.path}"
 
 
 @dataclass(frozen=True)
@@ -247,7 +250,10 @@ def look_ahead(home: Home, copy: WorkingCopy, scope: Scope, waiting: Callable[[]
 
 
 def _merge(home: Home, copy: WorkingCopy, scope: Scope, last: Manifest) -> tuple[Manifest, Report]:
-    """Sync every file with the working copy."""
+    """Sync every file with the working copy. The manifest keeps what it has of an agent that is off, so that the first
+    sync once it is on again goes on from there."""
+    if CLAUDE_CODE.name not in scope.agents:
+        return last, Report((), (), {}, ())
     results: list[tuple[str | None, str, Result | personal.Result]] = []
     # First, since the notes a sync brings back would hide that ~/.claude was started over
     if scope.instructions:
@@ -312,6 +318,8 @@ def _message(report: Report) -> str:
 
 def _previews(home: Home, copy: WorkingCopy, scope: Scope, last: Manifest) -> _Previews:
     """What a sync would do."""
+    if CLAUDE_CODE.name not in scope.agents:
+        return _Previews([], [], {})
     places = [REPO_HOME, *map(repo_folder, scope.projects), *map(project_folder, scope.checkouts)]
     stored = copy.stored(places, trees=[tree.pair.repo for tree in TREES])
     previews = _Previews([], [], {})
@@ -396,7 +404,9 @@ def _settings_kind(edit: claude_settings.Edit) -> Kind:
 
 
 def _conflicts(scope: Scope, last: Manifest) -> tuple[File, ...]:
-    """Every conflict the manifest knows of."""
+    """Every conflict the manifest knows of, but for those of an agent that is off."""
+    if CLAUDE_CODE.name not in scope.agents:
+        return ()
     found: list[File] = []
     if scope.instructions:
         found += [File(None, name) for name in waiting_conflicts(last.entries(HOME))]

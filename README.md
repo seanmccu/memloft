@@ -135,6 +135,7 @@ or with a memory repo on another host, it pushes a branch and you open the pull 
 |---|---|---|---|
 | `repo.url` | `MEMLOFT_REPO_URL` | none | the URL of your memory repo, the private git repo memloft syncs through |
 | `machine.name` | `MEMLOFT_MACHINE_NAME` | the computer's host name | what this machine is called in `memloft status` and in the memory repo's history |
+| `sync.agents` | `MEMLOFT_SYNC_AGENTS` | `claude-code` | the coding agents whose files are synced. `claude-code` is the only one memloft knows for now. Without it in the list, memloft [leaves Claude Code's files alone](docs/cli.md#turning-an-agent-off) |
 | `sync.instructions` | `MEMLOFT_SYNC_INSTRUCTIONS` | `true` | whether the instructions you write for every project are synced: `~/.claude/CLAUDE.md`, your rules in `~/.claude/rules` and your skills in `~/.claude/skills`; `false` if something else, such as a dotfiles tool, already manages them |
 | `checkouts.folders` | `MEMLOFT_CHECKOUTS_FOLDERS` | none | folders to search for checkouts Claude Code hasn't opened on this machine yet |
 | `settings.never_sync` | `MEMLOFT_SETTINGS_NEVER_SYNC` | none | keys in Claude Code's `settings.json` and `settings.local.json` that stay on this machine, such as `permissions.defaultMode`; a key covers everything under it. |
@@ -154,7 +155,7 @@ memloft reads the defaults that ship with it first, then this file, then the env
 - A folder is a full path, or starts with `~/`.
 - In an environment variable, a list is separated the way `PATH` is: `;` on Windows, `:` elsewhere. `true` and
   `false` are written that way. An empty variable counts as not set.
-- A setting memloft doesn't know is a warning. A value of the wrong type is an error.
+- A setting or an agent memloft doesn't know is a warning. A value of the wrong type is an error.
 
 `memloft config` shows every setting, its value, and where the value came from; `--json` prints the same for scripts.
 `--config FILE` reads another settings file.

@@ -44,6 +44,12 @@ and says so.
 copies them instead of linking them, or who don't want them in the memory repo. A setting for each was the alternative,
 but they would all be turned off for the same reason.
 
+**The user turns each agent on,** with the setting `sync.agents`. Its default is only `claude-code`, so an update that
+can sync another agent doesn't upload files the user never agreed to. memloft leaves the files of an agent that is off
+alone on both sides, and keeps what the manifest has of them. So turning it off doesn't look like deleting everything,
+and once it is on again, the next sync goes on from the last one. Its hooks do nothing either. They don't even note that
+they looked, since what changed in the meantime would then wait for another change.
+
 **`CLAUDE.local.md` and `settings.local.json` sync between a project's checkouts,** matched by git remote as its memory
 is. `CLAUDE.local.md` syncs by the [same rules as a note](#how-a-sync-compares), and `settings.local.json` [merges key
 by key](#settings-files-merge-key-by-key). A checkout is the project's, not memloft's, so:
@@ -330,10 +336,25 @@ claude-code/
   `.gitattributes` keeps git from changing their line endings.
 - **`MEMORY.md` is not stored,** since each machine rebuilds it from the notes.
 - **The settings files are stored without the values held back** as secrets.
-- The folder per agent leaves room for other agents without moving anything.
+- The folder per agent leaves room for other agents without moving anything. See [Adding to the
+  layout](#adding-to-the-layout).
 - **The history names the machine, not the user:** each commit's author is `machine.name` with the address
   `memloft@localhost`. So memloft works where git has no name and email set, and a host that blocks pushes showing a
   private email doesn't block it.
+
+### Adding to the layout
+
+The user's machines don't all update at the same time, so an older memloft syncs through a memory repo that a newer one
+added to. It leaves what it doesn't know as it is: a sync doesn't change it, `memloft status` doesn't list it, and
+`memloft consolidate` doesn't read it. To keep it that way:
+
+- **A new agent gets a folder of its own** next to `claude-code/`, with its own `.gitattributes`, added in the same
+  commit as the folder. Without it, git could change the line endings of the files in there.
+- **New kinds of files in a project** go in a new folder next to its `memory/`. At no depth in there may a folder be
+  called `memory`, or a file `CLAUDE.local.md`: `consolidate` in 0.1.0 would take them for a project's own. So a name
+  the user chooses, such as a subagent's, can't be used for a folder as it is.
+- **A change that an older memloft can't ignore** raises the version in `memloft.json`. An older one then stops and says
+  to update.
 
 ### Telling whether the repo is private
 
