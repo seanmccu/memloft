@@ -424,6 +424,7 @@ def test_sync_status_and_diff(home: Path, memory_repo: Path, capsys: pytest.Capt
         "conflicts": [],
         "own_values": [],
         "held_back": [],
+        "left_out": [],
     }
 
     assert main(["diff"]) == 0
@@ -548,6 +549,30 @@ def test_status_for_people(home: Path, memory_repo: Path, capsys: pytest.Capture
     )
 
 
+def test_status_names_the_files_that_arent_synced(
+    home: Path, memory_repo: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    add_checkout(home, "app", {"build.md": "make"})
+    main(["init", URL, "--no-hooks"])
+    (memory(home, "app") / "shared.md").mkdir()
+    (home / ".claude" / "settings.json").write_text("[]")
+    capsys.readouterr()
+
+    assert main(["status"]) == 0
+    assert capsys.readouterr().out.endswith(
+        "Files that aren't synced:\n"
+        "  ~/.claude           settings.json     it isn't valid JSON with an object in it\n"
+        "  github.com/you/app  memory/shared.md  not a regular file\n"
+    )
+    assert main(["status", "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)["left_out"] == [
+        {"project": None, "file": "settings.json", "reason": "it isn't valid JSON with an object in it"},
+        {"project": "github.com/you/app", "file": "memory/shared.md", "reason": "not a regular file"},
+    ]
+    assert main(["status", "--quiet"]) == 0
+    assert "memory/shared.md" in capsys.readouterr().err
+
+
 def test_a_conflict_makes_every_command_exit_with_3_and_quiet_prints_only_that(
     home: Path, memory_repo: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -569,7 +594,7 @@ def test_status_json_before_this_machine_is_set_up(home: Path, capsys: pytest.Ca
     shown = json.loads(capsys.readouterr().out)
     assert shown.pop("machine") == socket.gethostname()
     assert shown == {"repo": None} | {
-        key: [] for key in ("projects", "skipped", "waiting", "conflicts", "own_values", "held_back")
+        key: [] for key in ("projects", "skipped", "waiting", "conflicts", "own_values", "held_back", "left_out")
     }
 
 

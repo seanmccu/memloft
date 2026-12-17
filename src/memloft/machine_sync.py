@@ -106,6 +106,7 @@ class State:
     conflicts: tuple[File, ...]
     own_values: tuple[Setting, ...] = ()  # both sides changed it, and this machine keeps its value
     held_back: tuple[Setting, ...] = ()  # it is or could be a secret, so it stays on this machine
+    left_out: Mapping[File, str] = field(default_factory=dict)  # files memloft won't sync, and why
 
 
 @dataclass(frozen=True)
@@ -220,6 +221,7 @@ def state(home: Home, copy: WorkingCopy, scope: Scope) -> State:
         _conflicts(scope, last),
         tuple(Setting(file, key) for file, preview in previews.settings for key in preview.own_values),
         tuple(Setting(file, key) for file, preview in previews.settings for key in preview.held_back),
+        previews.left_out,
     )
 
 
@@ -375,11 +377,16 @@ def _conflicts(scope: Scope, last: Manifest) -> tuple[File, ...]:
         found += [File(project, NOTES + name) for name in project_conflicts(project, folders, last)]
     for project, checkouts in scope.checkouts.items():
         found += [File(project, name) for name in checkout_conflicts(project, checkouts, last)]
-    return tuple(sorted(found, key=lambda file: (file.project or "", file.path)))
+    return tuple(sorted(found, key=place))
+
+
+def place(file: File) -> tuple[str, str]:
+    """What files are put in order by."""
+    return file.project or "", file.path
 
 
 def _in_order(changes: Iterable[Change]) -> tuple[Change, ...]:
-    return tuple(sorted(changes, key=lambda c: (c.file.project or "", c.file.path, c.origin, c.kind)))
+    return tuple(sorted(changes, key=lambda c: (*place(c.file), c.origin, c.kind)))
 
 
 def _change(project: str | None, prefix: str, write: Write) -> Change:

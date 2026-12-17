@@ -279,6 +279,7 @@ def status(home: Home, settings: Settings, *, quiet: bool, as_json: bool) -> int
     elif not quiet:
         print(report.status_text(projects, settings.machine_name, state))
     elif state:
+        _warn_left_out(state.left_out)
         _say_conflicts(state.conflicts)
     return 3 if state and state.conflicts else 0
 

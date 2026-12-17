@@ -42,8 +42,8 @@ memloft sync       # pull, merge and push everything now
 
 - **`sync`** gives each side what changed on the other since the last sync, and rebuilds each project's `MEMORY.md`
   from its notes. If the memory repo can't be reached, nothing changes and the next sync finishes the work.
-- **`status`** lists each project and its folders, and the folders that aren't synced and why. It doesn't use the
-  network, so it knows the memory repo as of the last `sync` or `diff`. `--json` prints the same for scripts.
+- **`status`** lists each project and its folders, and the folders and files that aren't synced and why. It doesn't use
+  the network, so it knows the memory repo as of the last `sync` or `diff`. `--json` prints the same for scripts.
 - **`diff`** looks at the memory repo as it is now.
 
 **A conflict loses nothing.** When two machines changed the same note, the repo's version keeps the name and this
