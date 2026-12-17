@@ -514,9 +514,9 @@ def test_settings_are_shown_by_key_and_secrets_never(
     assert main(["status", "--json"]) == 0
     as_json = capsys.readouterr().out
     found = json.loads(as_json)
-    assert found["own_values"] == [{"project": None, "file": "settings.json", "key": "model"}]
+    assert found["own_values"] == [{"project": None, "file": "~/.claude/settings.json", "key": "model"}]
     assert found["held_back"] == [
-        {"project": None, "file": "settings.json", "key": "apiKeyHelper"},
+        {"project": None, "file": "~/.claude/settings.json", "key": "apiKeyHelper"},
         {"project": "github.com/you/app", "file": ".claude/settings.local.json", "key": "env"},
     ]
     assert main(["sync"]) == 0
@@ -563,7 +563,7 @@ def test_status_names_the_files_that_arent_synced(
     )
     assert main(["status", "--json"]) == 0
     assert json.loads(capsys.readouterr().out)["left_out"] == [
-        {"project": None, "file": "settings.json", "reason": "it isn't valid JSON with an object in it"},
+        {"project": None, "file": "~/.claude/settings.json", "reason": "it isn't valid JSON with an object in it"},
         {"project": "github.com/you/app", "file": "memory/shared.md", "reason": "not a regular file"},
     ]
     assert main(["status", "--quiet"]) == 0
@@ -626,7 +626,7 @@ def test_claude_md_is_in_status_diff_and_sync_unless_the_setting_is_off(
     monkeypatch.delenv("MEMLOFT_SYNC_INSTRUCTIONS")
     assert main(["status", "--json"]) == 0
     assert json.loads(capsys.readouterr().out)["waiting"] == [
-        {"project": None, "file": "CLAUDE.md", "change": "added", "from": "machine"}
+        {"project": None, "file": "~/.claude/CLAUDE.md", "change": "added", "from": "machine"}
     ]
     assert main(["diff"]) == 0
     assert capsys.readouterr().out == (
@@ -678,11 +678,8 @@ def test_hooks_install_status_and_remove(home: Path, capsys: pytest.CaptureFixtu
         return json.loads(capsys.readouterr().out)
 
     def shown(there: bool) -> object:
-        return {
-            "file": str(file),
-            "installed": there,
-            "hooks": [{"event": event, "installed": there} for event in events],
-        }
+        hooks = [{"event": event, "installed": there} for event in events]
+        return {"agents": [{"agent": "claude-code", "file": str(file), "installed": there, "hooks": hooks}]}
 
     assert status() == shown(False)
     assert main(["hooks", "install"]) == 0

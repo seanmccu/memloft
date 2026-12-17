@@ -37,7 +37,7 @@ from memloft.proposals import ANSWER, Ask, AskError, Task
 from memloft.remote import why_not_private
 from memloft.settings import Setting, Settings, SettingsError, Source, env_name, load
 from memloft.sync import Side
-from memloft.working_copy import WorkingCopy
+from memloft.working_copy import FOLDER, WorkingCopy
 
 DESCRIPTION = (
     "Back up the memories Claude Code keeps, sync them across your machines through a private git repo of your own, "
@@ -364,7 +364,7 @@ def remove_hooks(home: Home, *, quiet: bool) -> None:
 def hooks_status(home: Home, *, quiet: bool, as_json: bool) -> None:
     events = claude_hooks.installed(home.claude_settings)
     if as_json:
-        print(report.hooks_json(home.claude_settings, events))
+        print(report.hooks_json(FOLDER, home.claude_settings, events))
     elif not quiet:
         print(report.hooks_text(home.claude_settings, events))
 

@@ -112,16 +112,15 @@ def hooks_text(file: Path, events: Mapping[str, bool]) -> str:
     )
 
 
-def hooks_json(file: Path, events: Mapping[str, bool]) -> str:
+def hooks_json(agent: str, file: Path, events: Mapping[str, bool]) -> str:
     """What memloft hooks status --json prints. Its fields are part of the interface (docs/cli.md)."""
-    return json.dumps(
-        {
-            "file": str(file),
-            "installed": all(events.values()),
-            "hooks": [{"event": event, "installed": there} for event, there in events.items()],
-        },
-        indent=2,
-    )
+    hooks = {
+        "agent": agent,
+        "file": str(file),
+        "installed": all(events.values()),
+        "hooks": [{"event": event, "installed": there} for event, there in events.items()],
+    }
+    return json.dumps({"agents": [hooks]}, indent=2)
 
 
 def _keys(edit: SettingsEdit) -> list[str]:
@@ -160,7 +159,8 @@ def _by_place(left_out: Mapping[File, str]) -> list[tuple[File, str]]:
 
 
 def _file(file: File) -> dict[str, str | None]:
-    return {"project": file.project, "file": file.path}
+    """A file in the home folder has its full place: another agent can have a CLAUDE.md or a skill of the same name."""
+    return {"project": file.project, "file": str(file) if file.project is None else file.path}
 
 
 def _setting(setting: Setting) -> dict[str, str | None]:

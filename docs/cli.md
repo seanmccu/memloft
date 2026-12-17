@@ -7,6 +7,9 @@ in the same pull request. Why memloft works the way it does is in [design.md](de
 From 0.1.0 on, renaming or removing anything here, or changing what it means, is a breaking change. Adding a command,
 an option, a setting or a JSON field isn't.
 
+Support for another agent isn't one either. memloft leaves an agent's files alone until the user turns that agent on.
+From then on, the commands that work on Claude Code's files work on that agent's files too.
+
 ## Commands
 
 | Command | What it does | What it changes |
@@ -205,10 +208,10 @@ It works before `init` or `join` too. It then lists the projects it finds, and `
     {"project": "github.com/you/app", "file": "memory/test-setup.md"}
   ],
   "own_values": [
-    {"project": null, "file": "settings.json", "key": "permissions.defaultMode"}
+    {"project": null, "file": "~/.claude/settings.json", "key": "permissions.defaultMode"}
   ],
   "held_back": [
-    {"project": null, "file": "settings.json", "key": "env"}
+    {"project": null, "file": "~/.claude/settings.json", "key": "env"}
   ],
   "left_out": [
     {"project": "github.com/you/app", "file": "memory/shared.md", "reason": "not a regular file"}
@@ -228,10 +231,13 @@ It works before `init` or `join` too. It then lists the projects it finds, and `
 | `held_back` | each settings `key` whose value stays on this machine because it is or could be a secret: `env` for the whole `env` block, the list's key for an item in a list, such as `permissions.allow`, or the whole setting a secret is in, such as `statusLine`; never the value |
 | `left_out` | each file memloft doesn't sync, on this machine or in the memory repo, and the `reason`, in words for people that can change |
 
-In the last five, `project` is the project's key, or `null` for a file in the home folder. `file` is the path inside
-the project (`memory/<note>.md`, `CLAUDE.local.md`, `.claude/settings.local.json`) or inside `~/.claude`
-(`CLAUDE.md`, `settings.json`, `rules/<name>.md`, `skills/<name>/SKILL.md`), always with `/`. In `left_out`, a skill is
-its folder, `skills/<name>`, and `rules` or `skills` is all of them, when that folder is a link.
+In the last five, `project` is the project's key, or `null` for a file in the home folder. `file` is always written with
+`/`:
+
+- **In a project,** it is the path inside it: `memory/<note>.md`, `CLAUDE.local.md` or `.claude/settings.local.json`.
+- **In the home folder,** it is the full place, starting with `~/`: `~/.claude/CLAUDE.md`, `~/.claude/settings.json`,
+  `~/.claude/rules/<name>.md` or `~/.claude/skills/<name>/SKILL.md`. In `left_out`, a skill is its folder,
+  `~/.claude/skills/<name>`, and `~/.claude/rules` or `~/.claude/skills` is all of them, when that folder is a link.
 
 ### diff
 
@@ -329,20 +335,27 @@ Says whether memloft's hooks are installed on this machine. It exits with 0 eith
 
 ```json
 {
-  "file": "/home/you/.claude/settings.json",
-  "installed": false,
-  "hooks": [
-    {"event": "SessionStart", "installed": true},
-    {"event": "Stop", "installed": false}
+  "agents": [
+    {
+      "agent": "claude-code",
+      "file": "/home/you/.claude/settings.json",
+      "installed": false,
+      "hooks": [
+        {"event": "SessionStart", "installed": true},
+        {"event": "Stop", "installed": false}
+      ]
+    }
   ]
 }
 ```
 
 | Field | What it holds |
 |---|---|
-| `file` | the Claude Code settings file that was read |
+| `agents` | one entry for each agent memloft knows. For now that is only Claude Code |
+| `agent` | the agent's name: `claude-code` |
+| `file` | the agent's settings file that was read |
 | `installed` | `true` only if every hook is there; if some are missing, `memloft hooks install` adds them |
-| `hooks` | each Claude Code `event` memloft uses, and whether its hook is there |
+| `hooks` | each `event` of the agent that memloft uses, and whether its hook is there |
 
 ### hooks run
 
@@ -352,7 +365,8 @@ memloft hooks run
 
 The command the installed hooks call. Claude Code runs it and passes the event on standard input; it isn't for use by
 hand. It is part of the interface because it is written into users' `settings.json`: a new version of memloft has to
-keep working with the hooks an older one installed.
+keep working with the hooks an older one installed. So without an agent's name, it always means Claude Code, also once
+memloft has hooks for other agents.
 
 | Event | When | What it does |
 |---|---|---|
