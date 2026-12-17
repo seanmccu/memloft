@@ -279,6 +279,7 @@ def status(home: Home, settings: Settings, *, quiet: bool, as_json: bool) -> int
     elif not quiet:
         print(report.status_text(projects, settings.machine_name, state))
     elif state:
+        _warn_left_out(state.left_out)
         _say_conflicts(state.conflicts)
     return 3 if state and state.conflicts else 0
 
@@ -313,6 +314,7 @@ def consolidate_memories(home: Home, settings: Settings, *, quiet: bool) -> int:
         machine_sync.open_repo(home, settings.repo_url).url(),
         machine=settings.machine_name,
         claude_md=settings.sync_claude_md,
+        skills=settings.sync_skills,
         why_not_private=why_not_private,
         ask=ask,
         pull_requests=github,
@@ -335,7 +337,13 @@ def consolidate_memories(home: Home, settings: Settings, *, quiet: bool) -> int:
 
 def scope_of(settings: Settings, projects: Projects) -> Scope:
     checkouts = {key: [projects.checkouts[folder] for folder in folders] for key, folders in projects.found.items()}
-    return Scope(projects.found, settings.sync_claude_md, checkouts, settings.never_sync)
+    return Scope(
+        projects.found,
+        claude_md=settings.sync_claude_md,
+        skills=settings.sync_skills,
+        checkouts=checkouts,
+        never_sync=settings.never_sync,
+    )
 
 
 def install_hooks(home: Home, config: Path | None, *, quiet: bool) -> None:

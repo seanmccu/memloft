@@ -31,7 +31,7 @@ Only files that belong to the user. Files committed in a project are never synce
 | Where | Files |
 |---|---|
 | Each checkout | `CLAUDE.local.md`, `.claude/settings.local.json` |
-| Home folder | `~/.claude/CLAUDE.md`, `~/.claude/settings.json`, each project's auto memory (`~/.claude/projects/<folder>/memory/`) |
+| Home folder | `~/.claude/CLAUDE.md`, `~/.claude/settings.json`, the `SKILL.md` of each of the user's [skills](#skills) in `~/.claude/skills/`, each project's auto memory (`~/.claude/projects/<folder>/memory/`) |
 
 Transcripts are never synced.
 
@@ -49,6 +49,28 @@ by key](#settings-files-merge-key-by-key). A checkout is the project's, not meml
   second version of a conflict, could be committed by the next `git add`. If nothing ignores it yet, memloft first adds
   it to the checkout's own `.git/info/exclude`, which git never commits.
 - **Only main checkouts get them,** not worktrees.
+
+### Skills
+
+A personal skill is a folder in `~/.claude/skills`, with a `SKILL.md` and any other files its steps need. memloft syncs
+the skills that are only a `SKILL.md`, by the [same rules as a note](#how-a-sync-compares). It does so by default, with a
+setting that turns it off, as for `CLAUDE.md`.
+
+**A skill with other files isn't synced.** Half of one could be worse than none, since its steps could call a script that
+isn't there. Syncing whole skills would need more: a sync runs by itself, so a script would reach every machine without
+anybody looking at it; a script can hold a secret; and a folder would have to arrive and be deleted as one.
+
+- **It is left alone as a whole,** on both sides, and so is a skill that is a link. Nothing is written in its folder, not
+  even the second version from a conflict. The same goes for one that has other files in the memory repo.
+- **Once it is only a `SKILL.md` again,** it is compared with the last time it synced, so a change or deletion made
+  elsewhere in the meantime arrives then, or is a conflict.
+- **Files nobody put there don't count:** `.DS_Store`, `Thumbs.db`, `desktop.ini`, and what a memloft that was cut off
+  left.
+- **On Windows, a junction is a link too.** Python reports one as an ordinary folder.
+- **If `~/.claude/skills` itself is a link,** none of the skills are synced.
+
+**A folder without a `SKILL.md` isn't a skill,** so memloft neither syncs nor reports it. Claude Code keeps folders of its
+own there: `synced/`, for skills it downloads, and `.trash/`.
 
 ### Secrets in settings files
 
@@ -149,11 +171,14 @@ Some rules are there only so that nothing is lost:
   until all of them are there. If the sync is cut short in between, the folder isn't empty any more, and without the
   marker the files still missing would look deleted. While it's there, a sync doesn't use the manifest for this folder:
   it brings back whatever is missing, and where the two sides differ it keeps both versions. So a note deleted in that
-  short time comes back too. The same goes for `~/.claude` and for checkouts, where `CLAUDE.md` and `CLAUDE.local.md`
-  can have second versions.
+  short time comes back too. The same goes for `~/.claude`, its `skills` folder and checkouts, where `CLAUDE.md`,
+  each `SKILL.md` and `CLAUDE.local.md` can have second versions.
 - **A missing `~/.claude/CLAUDE.md` comes back** if `~/.claude` is gone, or if every note ever synced is gone from it
   too: then the folder was deleted, and Claude Code may have made it again. Otherwise the user deleted the file, and it
   is deleted everywhere; the memory repo's history still has it.
+- **Missing skills come back** in the same two cases, and if `~/.claude/skills` is gone. Deleting every skill one by one
+  leaves that folder, and memloft never deletes it, so the two can be told apart. When memloft deletes a skill's last
+  file, it deletes the skill's folder too, if it is empty.
 - **A missing `CLAUDE.local.md` or `settings.local.json` always comes back.** `git clean` and a new clone take them
   away too, and memloft can't tell those from a deletion. To be rid of one everywhere, empty it, or delete it from the
   memory repo.
@@ -187,8 +212,9 @@ has only values that are in the repo too, so no secrets.
 
 `memloft consolidate` asks Claude Code one question for each project that has something to settle:
 
-- **conflicts:** second versions in the memory repo, of notes, `CLAUDE.local.md` and `~/.claude/CLAUDE.md`;
-- **notes one side deleted and the other changed,** and those two files in the same case. Only the manifest of the
+- **conflicts:** second versions in the memory repo, of notes, `CLAUDE.local.md`, `~/.claude/CLAUDE.md` and the user's
+  skills, which get one question together;
+- **notes one side deleted and the other changed,** and those other files in the same case. Only the manifest of the
   machine that found them knows. If Claude leaves the note as it is, it stays, and memloft takes the flag off in that
   manifest: it isn't a conflict any more, and the next consolidation doesn't ask about it. If the note changed since
   Claude was shown it, the flag stays;
@@ -201,7 +227,7 @@ words, but Claude sees all of a project's notes once it is asked about any of th
 
 **Claude Code runs without tools.** memloft puts the project's notes and the user's `CLAUDE.md` in the question, with
 only the names of the other projects, and takes back a list of changes: a path, the file's new contents or its deletion,
-and a reason. So a note that holds instructions, whoever wrote them, can't make Claude read a file or run a command on
+and a reason. A question about skills holds only the ones to settle. So a note that holds instructions, whoever wrote them, can't make Claude read a file or run a command on
 the machine. It runs in an empty folder, without the user's hooks and instructions (`--safe-mode`) and without a
 transcript, so it leaves nothing in `~/.claude` and doesn't set off memloft's own hooks. Letting Claude edit the files
 itself was the alternative: it would need a shell to delete a note, and permissions to keep it inside the folder.
@@ -266,6 +292,9 @@ claude-code/
   home/
     CLAUDE.md
     settings.json
+    skills/
+      <name>/
+        SKILL.md
   repos/
     github.com/<owner>/<name>/
       CLAUDE.local.md
@@ -346,7 +375,8 @@ the notes that arrived since. One pull serves every session on the machine, and 
 nothing can be said: an answer to `Stop` would make Claude go on working. So memloft keeps a list of what arrived, and
 each session's place in it, and tells a session at its next message. It names the files and doesn't repeat what is in
 them. If the list is lost, a session finds the notes at its next compaction. Settings files aren't named: they can hold
-secrets, and Claude Code applies them itself.
+secrets, and Claude Code applies them itself. Neither are skills, since [a session sees
+those](#7-skills-that-arrive-in-a-session) by itself.
 
 **The hooks call `memloft` by name,** not by its full path: the line means the same in sh, Git Bash and PowerShell, and
 it keeps working when an update moves the program.
@@ -364,6 +394,7 @@ docs, so check them again when Claude Code changes in a way that touches memory.
 | 4. How is a path turned into a folder name? | See below (2.1.325) | See below (2.1.345) | See below (2.1.347) |
 | 5. Do worktrees share the main checkout's memory? | Yes, reads and writes (2.1.325, 2.1.345) | Yes, reads and writes (2.1.345) | Yes, reads and writes (2.1.347) |
 | 6. Are unknown frontmatter fields kept? | Yes, but their shape can change (2.1.345) | Yes, but Claude Code moves them under `metadata:` (2.1.345) | Yes, but their shape can change (2.1.347) |
+| 7. Does a session see a skill that arrives? | Yes, if `~/.claude/skills` was there when it started (2.1.325) | Not checked | Not checked |
 
 **Where it was checked:** with the Claude Code versions in the table.
 
@@ -518,3 +549,20 @@ So a field of memloft's own would survive Claude's rewrites, but not always in t
 is why memloft keeps nothing of its own in a note, and reads only `name` and `description`, which Claude Code needs
 too. It leaves `originSessionId` and `modified` out when it compares two copies of a note, or every write would look
 like a conflict. The model's part is behavior from four samples, not a guarantee.
+
+### 7. Skills that arrive in a session
+
+A session sees a skill that was added while it runs, if `~/.claude/skills` existed when the session started. If the folder
+didn't exist, the session doesn't see any skill added later, not even one that its own `SessionStart` hook added.
+
+Checked on Windows (2.1.325) in print mode, with two messages to one session and a skill added in between. The first line
+Claude Code writes for each message lists the skills it knows, also when it isn't signed in:
+
+| When the session started | Added by the hook | Added between the messages |
+|---|---|---|
+| `skills` held one skill | listed at the second message | listed at the second message |
+| there was no `skills` folder | never listed | never listed |
+
+[Claude Code's docs](https://code.claude.com/docs/en/skills) say that it watches the skill folders and takes up changes in
+the current session. They don't mention a folder that is missing at the start. So on a machine that had no skills, the
+sessions that were open when the first ones arrived have to be started again.

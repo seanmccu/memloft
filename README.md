@@ -9,9 +9,9 @@ It's for people who use Claude Code on more than one computer, or in more than o
 The design is in [docs/design.md](docs/design.md), and the commands, options and settings it is built to are in
 [docs/cli.md](docs/cli.md).
 
-**Status:** being built, not released yet. So far memloft syncs each project's memory notes, your `~/.claude/CLAUDE.md`
-and `settings.json`, and each checkout's `CLAUDE.local.md` and `.claude/settings.local.json`, by itself while you use
-Claude Code and when you run `memloft sync`. It has Claude Code consolidate the memories when you run
+**Status:** being built, not released yet. So far memloft syncs each project's memory notes, your `~/.claude/CLAUDE.md`,
+`settings.json` and [skills](#skills), and each checkout's `CLAUDE.local.md` and `.claude/settings.local.json`, by itself
+while you use Claude Code and when you run `memloft sync`. It has Claude Code consolidate the memories when you run
 `memloft consolidate`. The work is tracked in this repo's issues.
 
 ## Setting up a machine
@@ -24,9 +24,10 @@ memloft join <repo-url>     # on every other machine
 ```
 
 `init` uploads, for every project `memloft status` lists, the notes and your own `CLAUDE.local.md` and
-`.claude/settings.local.json`, so look there first. It also uploads `~/.claude/settings.json`, and `~/.claude/CLAUDE.md`
-unless `sync.claude_md` is `false`. Secrets in the settings files stay on the machine. Git has to be able to push to the
-repo already. memloft refuses a public repo, and one it can't tell is private.
+`.claude/settings.local.json`, so look there first. It also uploads `~/.claude/settings.json`, `~/.claude/CLAUDE.md`
+unless `sync.claude_md` is `false`, and your [skills](#skills) unless `sync.skills` is `false`. Secrets in the settings
+files stay on the machine. Git has to be able to push to the repo already. memloft refuses a public repo, and one it
+can't tell is private.
 
 `join` brings what is in the repo to this machine and sends what is on this machine to the repo.
 
@@ -42,8 +43,8 @@ memloft sync       # pull, merge and push everything now
 
 - **`sync`** gives each side what changed on the other since the last sync, and rebuilds each project's `MEMORY.md`
   from its notes. If the memory repo can't be reached, nothing changes and the next sync finishes the work.
-- **`status`** lists each project and its folders, and the folders that aren't synced and why. It doesn't use the
-  network, so it knows the memory repo as of the last `sync` or `diff`. `--json` prints the same for scripts.
+- **`status`** lists each project and its folders, and the folders and files that aren't synced and why. It doesn't use
+  the network, so it knows the memory repo as of the last `sync` or `diff`. `--json` prints the same for scripts.
 - **`diff`** looks at the memory repo as it is now.
 
 **A conflict loses nothing.** When two machines changed the same note, the repo's version keeps the name and this
@@ -62,6 +63,17 @@ When a memory is true on one machine only, start its description with "Only on <
 **Settings files merge setting by setting.** If two machines changed the same one, each keeps its own value. `status`
 lists those, and the settings that stay on this machine because they could be a secret. No command prints a value.
 
+### Skills
+
+memloft syncs your own skills, the ones in `~/.claude/skills`, as long as a skill is only a `SKILL.md`. One with scripts
+or other files stays on its machine, because its steps could need them, and so does one that is a link. `status` names
+both.
+
+A session that is open sees a skill that arrives, with one exception: if the machine had no `~/.claude/skills` folder
+when the session started, restart it.
+
+### Exit codes
+
 All three commands exit with 0 when all is well, 1 on an error, and 3 while a conflict waits (`diff`: if a sync would
 leave one). `--quiet` prints only problems. [docs/cli.md](docs/cli.md) has the details.
 
@@ -69,7 +81,7 @@ leave one). `--quiet` prints only problems. [docs/cli.md](docs/cli.md) has the d
 
 memloft syncs from Claude Code's own hooks, so there is nothing to keep running:
 
-- **After every turn,** it pushes if a note or your `CLAUDE.md` changed.
+- **After every turn,** it pushes if a note, your `CLAUDE.md` or a skill changed.
 - **When a session starts, resumes or was compacted,** it pulls.
 - **When you send a message,** it pulls if the last pull was at least 15 minutes ago (`hooks.pull_minutes`), and tells
   Claude which notes are new.
@@ -93,9 +105,9 @@ memloft consolidate
 
 A sync never decides what a note means. A note two machines changed is kept twice, and notes that say the same thing
 pile up. `memloft consolidate` has Claude Code settle those, and opens a pull request in your memory repo with what it
-proposes: conflicts settled, duplicates merged, notes moved to the project they are about, and rules that apply
-everywhere moved to your `~/.claude/CLAUDE.md`. Each change comes with a reason. Nothing reaches a machine until you
-merge the pull request and that machine syncs.
+proposes: conflicts settled, also in your skills, duplicates merged, notes moved to the project they are about, and
+rules that apply everywhere moved to your `~/.claude/CLAUDE.md`. Each change comes with a reason. Nothing reaches a
+machine until you merge the pull request and that machine syncs.
 
 **Run it when:**
 
@@ -116,6 +128,7 @@ or with a memory repo on another host, it pushes a branch and you open the pull 
 | `repo.url` | `MEMLOFT_REPO_URL` | none | the URL of your memory repo, the private git repo memloft syncs through |
 | `machine.name` | `MEMLOFT_MACHINE_NAME` | the computer's host name | what this machine is called in `memloft status` and in the memory repo's history |
 | `sync.claude_md` | `MEMLOFT_SYNC_CLAUDE_MD` | `true` | whether `~/.claude/CLAUDE.md` is synced; `false` if a dotfiles tool already manages it |
+| `sync.skills` | `MEMLOFT_SYNC_SKILLS` | `true` | whether your skills in `~/.claude/skills` are synced; `false` if something else already manages them |
 | `checkouts.folders` | `MEMLOFT_CHECKOUTS_FOLDERS` | none | folders to search for checkouts Claude Code hasn't opened on this machine yet |
 | `settings.never_sync` | `MEMLOFT_SETTINGS_NEVER_SYNC` | none | keys in Claude Code's `settings.json` and `settings.local.json` that stay on this machine, such as `permissions.defaultMode`; a key covers everything under it. |
 | `hooks.pull_minutes` | `MEMLOFT_HOOKS_PULL_MINUTES` | 15 | the shortest time, in minutes, between pulls while a session is in use |

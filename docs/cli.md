@@ -99,13 +99,13 @@ Sets up the first machine. The repo has to exist already and be private; it can 
 1. clones it into `~/.memloft`;
 2. adds memloft's layout, this machine's memories and the user's `~/.claude/CLAUDE.md` to the repo, and pushes;
 3. writes `repo.url` to `~/.memloft/config.toml`, or to the file `--config` names, which can be a new one;
-4. runs a first [`sync`](#sync), which sends the settings files and each checkout's `CLAUDE.local.md` too, and records
-   what later syncs compare with;
+4. runs a first [`sync`](#sync), which sends the settings files, the user's skills and each checkout's `CLAUDE.local.md`
+   too, and records what later syncs compare with;
 5. installs the hooks, as [`hooks install`](#hooks-install) does, unless given `--no-hooks`. If it can't, the machine
    is still set up: it says what to fix and exits with 1.
 
-This uploads memories and settings, without the [secrets](design.md#secrets-in-settings-files) in them. To see first
-which projects memloft finds on this machine, run `memloft status`, which works before `init`.
+This uploads memories, skills and settings, without the [secrets](design.md#secrets-in-settings-files) in the settings.
+To see first which projects memloft finds on this machine, run `memloft status`, which works before `init`.
 
 `<repo-url>` is an HTTPS or SSH URL git can already clone and push to; memloft uses git's own sign-in. It refuses a
 URL with a password or token in it, since the URL is saved in the settings and shown by `memloft config`. That includes
@@ -153,6 +153,10 @@ description has to say which machine it is about.
 repo's version, since it only loads `CLAUDE.md`: move what is still needed from `CLAUDE.conflict-<hash>.md` into it,
 then delete that file.
 
+The user's skills sync the same way too, unless `sync.skills` is `false`: the `SKILL.md` of each folder in
+`~/.claude/skills`. A skill that [has other files or is a link](design.md#skills) stays as it is on both sides, with a
+warning that names its folder.
+
 Each checkout's `CLAUDE.local.md` syncs the same way too, with the project's other checkouts, except that deleting it
 doesn't count: it comes back, since `git clean` or a new clone can take it away. Empty it instead. A file memloft creates
 in a checkout is added to its `.git/info/exclude`, so that git doesn't offer to commit it.
@@ -174,8 +178,9 @@ with that too and tries again.
 memloft status [--json]
 ```
 
-Shows the memory repo, the last sync, each project on this machine, what waits to sync, and the conflicts. It doesn't
-use the network: what waits in the repo is as of the last time memloft fetched it. `memloft diff` looks now.
+Shows the memory repo, the last sync, each project on this machine, what waits to sync, the conflicts, and the files
+memloft [doesn't sync](design.md#how-a-sync-compares), each with the reason. It doesn't use the network: what waits in
+the repo is as of the last time memloft fetched it. `memloft diff` looks now.
 
 It works before `init` or `join` too. It then lists the projects it finds, and `repo` is `null`.
 
@@ -200,6 +205,9 @@ It works before `init` or `join` too. It then lists the projects it finds, and `
   ],
   "held_back": [
     {"project": null, "file": "settings.json", "key": "env"}
+  ],
+  "left_out": [
+    {"project": "github.com/you/app", "file": "memory/shared.md", "reason": "not a regular file"}
   ]
 }
 ```
@@ -214,10 +222,12 @@ It works before `init` or `join` too. It then lists the projects it finds, and `
 | `conflicts` | each file with two versions waiting for consolidation, or kept though one side deleted it, as of the last sync |
 | `own_values` | each settings `key` where this machine keeps its own value because both sides changed it; never the value, which could be private |
 | `held_back` | each settings `key` whose value stays on this machine because it is or could be a secret: `env` for the whole `env` block, the list's key for an item in a list, such as `permissions.allow`, or the whole setting a secret is in, such as `statusLine`; never the value |
+| `left_out` | each file memloft doesn't sync, on this machine or in the memory repo, and the `reason`, in words for people that can change |
 
-In the last four, `project` is the project's key, or `null` for a file in the home folder. `file` is the path inside
+In the last five, `project` is the project's key, or `null` for a file in the home folder. `file` is the path inside
 the project (`memory/<note>.md`, `CLAUDE.local.md`, `.claude/settings.local.json`) or inside `~/.claude`
-(`CLAUDE.md`, `settings.json`), always with `/`.
+(`CLAUDE.md`, `settings.json`, `skills/<name>/SKILL.md`), always with `/`. In `left_out`, a skill is its folder,
+`skills/<name>`, and `skills` is all of them, when that folder is a link.
 
 ### diff
 
@@ -237,10 +247,10 @@ memloft consolidate
 ```
 
 Runs Claude Code on the projects with conflicts or [likely duplicates](design.md#the-semantic-pass). It merges duplicate
-notes, fixes stale facts, settles the conflicts, and proposes moving notes that are filed under the wrong project and
-rules that apply everywhere into `~/.claude/CLAUDE.md` (unless `sync.claude_md` is `false`). The result is a pull request
-in the memory repo, with the reason for each change. Nothing reaches any machine until the user merges it and the
-machine syncs.
+notes, fixes stale facts, settles the conflicts, also in the user's skills (unless `sync.skills` is `false`), and
+proposes moving notes that are filed under the wrong project and rules that apply everywhere into `~/.claude/CLAUDE.md`
+(unless `sync.claude_md` is `false`). The result is a pull request in the memory repo, with the reason for each change.
+Nothing reaches any machine until the user merges it and the machine syncs.
 
 - It uses model time on the user's Claude account, so it only runs when the user runs it, never from a hook.
 - It needs the `claude` command, signed in. Without it, it exits with 1 and says so.
@@ -375,6 +385,7 @@ memloft reads settings from three places. A later one wins:
 | `machine.name` | `MEMLOFT_MACHINE_NAME` | the computer's host name | what this machine is called in `status`, in the memory repo's history, and in notes that are true on one machine |
 | `checkouts.folders` | `MEMLOFT_CHECKOUTS_FOLDERS` | empty | folders to search for checkouts Claude Code hasn't opened on this machine yet, up to four levels down, so their memories are there when it does |
 | `sync.claude_md` | `MEMLOFT_SYNC_CLAUDE_MD` | `true` | whether `~/.claude/CLAUDE.md` is synced; `false` if a dotfiles tool already manages it |
+| `sync.skills` | `MEMLOFT_SYNC_SKILLS` | `true` | whether the user's skills in `~/.claude/skills` are synced; `false` if something else already manages them |
 | `settings.never_sync` | `MEMLOFT_SETTINGS_NEVER_SYNC` | empty | keys in `settings.json` and `settings.local.json` that stay on this machine, such as `permissions.defaultMode`; a key covers everything under it |
 | `hooks.pull_minutes` | `MEMLOFT_HOOKS_PULL_MINUTES` | 15 | the shortest time, in minutes, between pulls while a session is in use |
 

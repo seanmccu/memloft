@@ -13,7 +13,7 @@ from memloft.allowlist import PATTERNS, allowed
 from memloft.git import GitError
 from memloft.home import Home
 from memloft.hook_state import Arrival, State
-from memloft.machine_sync import File, Kind, NotReady, Report
+from memloft.machine_sync import SKILL_FILES, File, Kind, NotReady, Report
 from memloft.manifest import ManifestError
 
 # Claude Code cuts a hook's answer at 10,000 characters, and MEMORY.md lists every note anyway
@@ -154,10 +154,11 @@ def _news(event: Event, home: Home, work: Work, now: float) -> str | None:
 
 def describe(arrivals: Iterable[Arrival]) -> str | None:
     """The line for Claude, with each note once, as it is now. Settings files aren't for it to read: they can hold
-    secrets, and Claude Code applies them itself."""
+    secrets, and Claude Code applies them itself. Nor are skills, since a session takes up changes to those itself."""
     kinds: dict[File, Kind] = {}
     for arrival in arrivals:
-        if not arrival.file.path.endswith(".md"):
+        path = arrival.file.path
+        if not path.endswith(".md") or (arrival.file.project is None and path.startswith(SKILL_FILES)):
             continue
         was_added = kinds.get(arrival.file) is Kind.ADDED
         kinds[arrival.file] = Kind.ADDED if was_added and arrival.kind is Kind.CHANGED else arrival.kind

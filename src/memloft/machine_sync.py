@@ -1,15 +1,15 @@
 """Sync this whole machine, or work out what a sync would do: memloft sync, status and diff.
 
-sync.py compares one project's notes, or CLAUDE.md, claude_settings.py a settings file, and personal.py the user's own
-files in a project's checkouts. This adds everything around them: the lock, git, every project, and the record of the
-last sync."""
+sync.py compares one project's notes, or CLAUDE.md, skills.py the skills, claude_settings.py a settings file, and
+personal.py the user's own files in a project's checkouts. This adds everything around them: the lock, git, every
+project, and the record of the last sync."""
 
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from enum import StrEnum
 
-from memloft import claude_settings, index, lock, manifest, personal
+from memloft import claude_settings, index, lock, manifest, personal, skills
 from memloft.allowlist import INDEX
 from memloft.claude_settings import LINK, SETTINGS, stored_text, sync_settings
 from memloft.git import GitError
@@ -17,6 +17,7 @@ from memloft.home import Home
 from memloft.manifest import Manifest
 from memloft.notes import REPO_HOME, is_claude_md, memory_place, project_folder, repo_folder, sort_out
 from memloft.personal import checkout_conflicts, preview_checkouts, sync_checkouts
+from memloft.skills import SKILLS, is_a_link, preview_skills, sync_skills
 from memloft.sync import (
     HOME,
     Preview,
@@ -35,6 +36,8 @@ from memloft.working_copy import WorkingCopy
 
 # Where a project's notes are, as docs/cli.md writes it
 NOTES = "memory/"
+# And where the skills are
+SKILL_FILES = f"{SKILLS.machine}/"
 
 # How often to start again because another machine pushed in the meantime
 ATTEMPTS = 5
@@ -46,6 +49,7 @@ class Scope:
 
     projects: Mapping[str, Sequence[str]]  # each project's key, and its folders in ~/.claude/projects
     claude_md: bool = True  # whether ~/.claude/CLAUDE.md is synced
+    skills: bool = True  # whether ~/.claude/skills is synced
     checkouts: Mapping[str, Sequence[str]] = field(default_factory=dict)  # the paths of each project's checkouts
     never_sync: Sequence[str] = ()  # the keys in settings files that stay on this machine
 
@@ -106,6 +110,7 @@ class State:
     conflicts: tuple[File, ...]
     own_values: tuple[Setting, ...] = ()  # both sides changed it, and this machine keeps its value
     held_back: tuple[Setting, ...] = ()  # it is or could be a secret, so it stays on this machine
+    left_out: Mapping[File, str] = field(default_factory=dict)  # files memloft won't sync, and why
 
 
 @dataclass(frozen=True)
@@ -220,6 +225,7 @@ def state(home: Home, copy: WorkingCopy, scope: Scope) -> State:
         _conflicts(scope, last),
         tuple(Setting(file, key) for file, preview in previews.settings for key in preview.own_values),
         tuple(Setting(file, key) for file, preview in previews.settings for key in preview.held_back),
+        previews.left_out,
     )
 
 
@@ -245,6 +251,11 @@ def _merge(home: Home, copy: WorkingCopy, scope: Scope, last: Manifest) -> tuple
     if scope.claude_md:
         last, result = sync_claude_md(home.claude, copy.files, last)
         results.append((None, "", result))
+    if scope.skills and is_a_link(home.claude / SKILLS.machine):
+        results.append((None, "", Result((), (), {SKILLS.machine: skills.LINK}, ())))
+    elif scope.skills:
+        last, result = sync_skills(home.claude, copy.files, last)
+        results.append((None, SKILL_FILES, result))
     last, result = _sync_settings(home, copy, scope, last)
     results.append((None, "", result))
     for project, folders in scope.projects.items():
@@ -282,7 +293,11 @@ def _keep_flags(earlier: Manifest, new: Manifest) -> Manifest:
 
 def _message(report: Report) -> str:
     sent = [change.file for change in report.changes if change.origin is Side.MACHINE]
-    parts = sorted({original_name(file.path) for file in sent if file.project is None})
+    at_home = {original_name(file.path) for file in sent if file.project is None}
+    sent_skills = sorted(path for path in at_home if path.startswith(SKILL_FILES))
+    parts = sorted(at_home.difference(sent_skills))
+    if sent_skills:
+        parts.append(sent_skills[0] if len(sent_skills) == 1 else f"{len(sent_skills)} skills")
     for what, are_notes in (("the notes", True), ("the personal files", False)):
         projects = sorted({f.project for f in sent if f.project and f.path.startswith(NOTES) is are_notes})
         if projects:
@@ -292,11 +307,16 @@ def _message(report: Report) -> str:
 
 def _previews(home: Home, copy: WorkingCopy, scope: Scope, last: Manifest) -> _Previews:
     """What a sync would do."""
-    stored = copy.stored([REPO_HOME, *map(repo_folder, scope.projects), *map(project_folder, scope.checkouts)])
+    places = [REPO_HOME, *map(repo_folder, scope.projects), *map(project_folder, scope.checkouts)]
+    stored = copy.stored(places, trees=[SKILLS.repo])
     previews = _Previews([], [], {})
     if scope.claude_md:
         claude_md = preview_claude_md(home.claude, sort_out(stored[REPO_HOME], "", is_claude_md), last)
         previews.files.append((None, "", claude_md))
+    if scope.skills and is_a_link(home.claude / SKILLS.machine):
+        previews.left_out[File(None, SKILLS.machine)] = skills.LINK
+    elif scope.skills:
+        previews.files.append((None, SKILL_FILES, preview_skills(home.claude, stored[SKILLS.repo], last)))
     settings = _preview_settings(home, stored[REPO_HOME], scope, last)
     previews.settings.append((File(None, SETTINGS.machine), settings))
     for project, folders in scope.projects.items():
@@ -371,15 +391,22 @@ def _settings_kind(edit: claude_settings.Edit) -> Kind:
 def _conflicts(scope: Scope, last: Manifest) -> tuple[File, ...]:
     """Every conflict the manifest knows of."""
     found = [File(None, name) for name in waiting_conflicts(last.entries(HOME))] if scope.claude_md else []
+    if scope.skills:
+        found += [File(None, SKILL_FILES + name) for name in waiting_conflicts(last.entries(SKILLS))]
     for project, folders in scope.projects.items():
         found += [File(project, NOTES + name) for name in project_conflicts(project, folders, last)]
     for project, checkouts in scope.checkouts.items():
         found += [File(project, name) for name in checkout_conflicts(project, checkouts, last)]
-    return tuple(sorted(found, key=lambda file: (file.project or "", file.path)))
+    return tuple(sorted(found, key=place))
+
+
+def place(file: File) -> tuple[str, str]:
+    """What files are put in order by."""
+    return file.project or "", file.path
 
 
 def _in_order(changes: Iterable[Change]) -> tuple[Change, ...]:
-    return tuple(sorted(changes, key=lambda c: (c.file.project or "", c.file.path, c.origin, c.kind)))
+    return tuple(sorted(changes, key=lambda c: (*place(c.file), c.origin, c.kind)))
 
 
 def _change(project: str | None, prefix: str, write: Write) -> Change:
