@@ -9,7 +9,8 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 
 from memloft import hook_state
-from memloft.allowlist import PATTERNS, allowed
+from memloft.agents import CLAUDE_CODE
+from memloft.allowlist import allowed
 from memloft.git import GitError
 from memloft.home import Home
 from memloft.machine_sync import SKILL_FILES, Change, File, Kind, NotReady, Report
@@ -26,7 +27,7 @@ FAILURES = (GitError, ManifestError, NotReady, OSError)
 
 @dataclass(frozen=True)
 class Event:
-    name: str  # one of claude_hooks.TIMEOUTS. The caller leaves any other alone
+    name: str  # one of CLAUDE_CODE.hooks. The caller leaves any other alone
     folder: str  # where the session is
 
 
@@ -83,7 +84,7 @@ def fingerprint(claude: Path) -> str:
     """Changes when a synced file in ~/.claude is added, changed or deleted. It only looks at sizes and times,
     which takes a few milliseconds, so it can run after every turn."""
     found = hashlib.sha256()
-    paths = {path for pattern in PATTERNS if "**" not in pattern for path in claude.glob(pattern)}
+    paths = {path for pattern in CLAUDE_CODE.patterns if "**" not in pattern for path in claude.glob(pattern)}
     rules = claude / RULES.pair.machine
     if rules.is_dir():
         paths |= {rules / name for name, _ in walk(rules)}

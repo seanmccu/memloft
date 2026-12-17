@@ -10,6 +10,7 @@ from datetime import UTC, datetime
 from enum import StrEnum
 
 from memloft import claude_settings, index, lock, manifest, personal, trees
+from memloft.agents import CLAUDE_CODE
 from memloft.allowlist import INDEX
 from memloft.claude_settings import LINK, SETTINGS, stored_text, sync_settings
 from memloft.git import GitError
@@ -74,7 +75,7 @@ class File:
     path: str  # inside the project or ~/.claude, as docs/cli.md writes it: memory/<note>.md
 
     def __str__(self) -> str:
-        return f"~/.claude/{self.path}" if self.project is None else f"{self.project}: {self.path}"
+        return f"{CLAUDE_CODE.shown}/{self.path}" if self.project is None else f"{self.project}: {self.path}"
 
 
 @dataclass(frozen=True)
