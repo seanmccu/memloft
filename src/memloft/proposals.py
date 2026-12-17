@@ -14,11 +14,13 @@ from memloft.allowlist import allowed
 from memloft.frontmatter import body, fields
 from memloft.notes import REPO_HOME, REPOS, is_claude_md, look_alikes, memory_place, portable, repo_folder
 from memloft.personal import LOCAL
+from memloft.skills import SKILLS
 from memloft.versions import original_name
 
 CLAUDE_MD = f"{REPO_HOME}/CLAUDE.md"
-# Stands where a project's key does, for the files that belong to no project
+# These stand where a project's key does, for the files that belong to no project. A key always has a / in it
 HOME = ""
+MY_SKILLS = "skills"
 
 # How much of two notes' words has to be the same
 ALIKE = 0.6
@@ -33,7 +35,7 @@ class AskError(Exception):
 
 @dataclass(frozen=True)
 class Task:
-    """What there is to settle in one project, or in the user's own CLAUDE.md."""
+    """What there is to settle in one project, in the user's own CLAUDE.md, or in their skills."""
 
     project: str
     conflicts: tuple[str, ...] = ()  # the second versions
@@ -78,9 +80,10 @@ def consolidate(files: Files, tasks: Collection[Task], ask: Ask, *, claude_md: b
     changes: dict[str, tuple[Change, ...]] = {}
     failed: dict[str, str] = {}
     for task in (left for task in tasks if (left := task.left(now))):
-        shown = _shown(task, now, claude_md)
+        rules = claude_md and task.project != MY_SKILLS  # a skill has nothing for CLAUDE.md
+        shown = _shown(task, now, rules)
         try:
-            proposed = check(ask(prompt(task, now, shown, claude_md=claude_md)), now, shown, claude_md=claude_md)
+            proposed = check(ask(prompt(task, now, shown, claude_md=rules)), now, shown, claude_md=rules)
         except AskError as e:
             failed[task.project] = str(e)
             continue
@@ -95,7 +98,10 @@ def consolidate(files: Files, tasks: Collection[Task], ask: Ask, *, claude_md: b
 
 
 def project_of(path: str) -> str | None:
-    """The project a file belongs to, or HOME. None for a file consolidation leaves alone, such as settings."""
+    """The project a file belongs to, HOME or MY_SKILLS. None for a file consolidation leaves alone, such as
+    settings."""
+    if path.startswith(f"{SKILLS.repo}/"):
+        return MY_SKILLS if allowed(path.removeprefix(f"{REPO_HOME}/")) else None
     folder, name = posixpath.split(path)
     if folder == REPO_HOME:
         return HOME if is_claude_md(name) else None
@@ -165,7 +171,7 @@ def _shown(task: Task, files: Files, claude_md: bool) -> list[str]:
 
 
 def _is_note(path: str) -> bool:
-    return project_of(path) not in (None, HOME) and not _is_local(path)
+    return project_of(path) not in (None, HOME, MY_SKILLS) and not _is_local(path)
 
 
 def _is_local(path: str) -> bool:
@@ -214,7 +220,7 @@ What to do:
 - Correct or delete a statement that another note shows is out of date. Don't judge by anything that isn't in the files.
 - A note that is plainly about another project in the list of projects belongs there: move it. One that is about
   several projects stays where it is.
-{claude_md}
+{more}
 Rules:
 
 - Leave everything else as it is. Don't reword a note that only could be written better. If there is nothing to do, give
@@ -238,6 +244,12 @@ PROMOTE = f"""\
 """
 
 
+SKILL = f"""\
+- The files below are skills, not notes: {SKILLS.repo}/<name>/SKILL.md holds steps the user wrote for Claude Code. Only
+  settle what is listed, and keep the rest of the steps as the user wrote them.
+"""
+
+
 def prompt(task: Task, files: Files, shown: Collection[str], *, claude_md: bool) -> str:
     """Everything Claude Code is told about one task. It has no tools, so what isn't here it can't know."""
     lists = [
@@ -246,7 +258,7 @@ def prompt(task: Task, files: Files, shown: Collection[str], *, claude_md: bool)
         ("Deleted on one machine, changed on another: keep the note or delete it", task.kept),
         ("Likely duplicates", [f"{one} and {other}" for one, other in task.duplicates]),
     ]
-    parts = [INSTRUCTIONS.format(claude_md=PROMOTE if claude_md else "")]
+    parts = [INSTRUCTIONS.format(more=SKILL if task.project == MY_SKILLS else PROMOTE if claude_md else "")]
     parts += [f"{title}:\n" + "".join(f"- {line}\n" for line in lines) for title, lines in lists if lines]
     for path in shown:
         # As JSON text, so that nothing in a file can look like the end of it
@@ -300,7 +312,7 @@ def _problem(path: str, content: str | None, files: Files, shown: Collection[str
 
 
 def _projects(files: Files) -> set[str]:
-    return {project for path in files if (project := project_of(path))}
+    return {project for path in files if (project := project_of(path)) not in (None, HOME, MY_SKILLS)}
 
 
 def _as_it_was_written(content: str, before: bytes | None) -> bytes:

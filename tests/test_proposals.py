@@ -10,6 +10,10 @@ SITE = "claude-code/repos/github.com/you/site/memory"
 CONFLICT = f"{APP}/build.conflict-0123456789ab.md"
 
 
+SKILL = "claude-code/home/skills/release/SKILL.md"
+SKILL_CONFLICT = "claude-code/home/skills/release/SKILL.conflict-0123456789ab.md"
+
+
 def note(name: str, text: str, more: str = "") -> bytes:
     return f"---\nname: {name}\ndescription: {text}\nmetadata:\n  type: project\n{more}---\n\n{text}\n".encode()
 
@@ -46,6 +50,9 @@ def problem(files: dict[str, bytes], *changes: dict[str, Any], claude_md: bool =
         (CLAUDE_MD, ""),
         ("claude-code/home/CLAUDE.conflict-0123456789ab.md", ""),
         ("claude-code/home/settings.json", None),
+        (SKILL, "skills"),
+        (SKILL_CONFLICT, "skills"),
+        ("claude-code/home/skills/release/notes.md", None),
         ("claude-code/repos/github.com/you/app/settings.local.json", None),
         ("claude-code/repos/github.com/you/app/other.md", None),
         (f"{APP}/MEMORY.md", None),
@@ -69,6 +76,31 @@ def test_conflicts_and_kept_notes_are_found_by_project_and_claude_md_comes_first
         Task("github.com/you/app", conflicts=(CONFLICT,)),
         Task("github.com/you/site", kept=(f"{SITE}/lint.md",)),
     ]
+
+
+def test_a_question_about_skills_has_only_those_in_conflict() -> None:
+    review = "claude-code/home/skills/review/SKILL.md"
+    skills = {SKILL: b"Tag it.\n", SKILL_CONFLICT: b"Publish it.\n", review: b"Read the diff.\n"}
+    files = {**FILES, **skills, CLAUDE_MD: b"Be brief.\n"}
+    del files[CONFLICT]
+    asked: list[str] = []
+
+    def ask(question: str) -> Any:
+        asked.append(question)
+        return {"changes": [change(CLAUDE_MD, "Tag it.")]}
+
+    done = consolidate(files, find_tasks(files), ask, claude_md=True)
+    (question,) = asked
+    assert "Tag it." in question and "Publish it." in question and "are skills, not notes" in question
+    assert "Read the diff." not in question and "Be brief." not in question and "Run make" not in question
+    assert "it wasn't shown this file" in done.failed["skills"]
+
+
+def test_a_note_cant_become_a_skill() -> None:
+    files = {**FILES, SKILL: b"Tag it.\n"}
+    new = "claude-code/home/skills/build/SKILL.md"
+    assert "a new file has to be a note" in problem(files, change(new, "Run make."))
+    assert "it wasn't shown this file" in problem(files, change(SKILL, "Run make."))
 
 
 SAME = "Always run the whole test suite before pushing a branch"

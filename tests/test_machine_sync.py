@@ -812,6 +812,7 @@ def consolidated(machine: Machine, changes: dict[str, str]) -> tuple[int, list[s
             URL,
             machine="pc",
             claude_md=True,
+            skills=True,
             why_not_private=private,
             ask=lambda: ask,
             pull_requests=NoPullRequests(),
@@ -825,7 +826,7 @@ def consolidated(machine: Machine, changes: dict[str, str]) -> tuple[int, list[s
 
 
 @pytest.mark.parametrize("proposes", [False, True], ids=["no changes", "another change"])
-@pytest.mark.parametrize("what", ["note", "CLAUDE.md", "CLAUDE.local.md"])
+@pytest.mark.parametrize("what", ["note", "CLAUDE.md", "CLAUDE.local.md", "skill"])
 def test_what_one_side_deleted_stays_for_good_once_consolidation_keeps_it(
     remote: Path, second: Machine, tmp_path: Path, what: str, proposes: bool
 ) -> None:
@@ -842,7 +843,13 @@ def test_what_one_side_deleted_stays_for_good_once_consolidation_keeps_it(
             checkout / "CLAUDE.local.md",
             File(APP, "CLAUDE.local.md"),
         ),
+        "skill": (
+            "claude-code/home/skills/release/SKILL.md",
+            second.home.claude / "skills/release/SKILL.md",
+            skill("release"),
+        ),
     }[what]
+    here.parent.mkdir(parents=True, exist_ok=True)
     here.write_bytes(b"Use tabs.")
     second.sync()
     # As another machine's sync would

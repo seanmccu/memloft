@@ -247,10 +247,10 @@ memloft consolidate
 ```
 
 Runs Claude Code on the projects with conflicts or [likely duplicates](design.md#the-semantic-pass). It merges duplicate
-notes, fixes stale facts, settles the conflicts, and proposes moving notes that are filed under the wrong project and
-rules that apply everywhere into `~/.claude/CLAUDE.md` (unless `sync.claude_md` is `false`). The result is a pull request
-in the memory repo, with the reason for each change. Nothing reaches any machine until the user merges it and the
-machine syncs.
+notes, fixes stale facts, settles the conflicts, also in the user's skills (unless `sync.skills` is `false`), and
+proposes moving notes that are filed under the wrong project and rules that apply everywhere into `~/.claude/CLAUDE.md`
+(unless `sync.claude_md` is `false`). The result is a pull request in the memory repo, with the reason for each change.
+Nothing reaches any machine until the user merges it and the machine syncs.
 
 - It uses model time on the user's Claude account, so it only runs when the user runs it, never from a hook.
 - It needs the `claude` command, signed in. Without it, it exits with 1 and says so.

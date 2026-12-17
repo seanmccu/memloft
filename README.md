@@ -105,9 +105,9 @@ memloft consolidate
 
 A sync never decides what a note means. A note two machines changed is kept twice, and notes that say the same thing
 pile up. `memloft consolidate` has Claude Code settle those, and opens a pull request in your memory repo with what it
-proposes: conflicts settled, duplicates merged, notes moved to the project they are about, and rules that apply
-everywhere moved to your `~/.claude/CLAUDE.md`. Each change comes with a reason. Nothing reaches a machine until you
-merge the pull request and that machine syncs.
+proposes: conflicts settled, also in your skills, duplicates merged, notes moved to the project they are about, and
+rules that apply everywhere moved to your `~/.claude/CLAUDE.md`. Each change comes with a reason. Nothing reaches a
+machine until you merge the pull request and that machine syncs.
 
 **Run it when:**
 

@@ -13,8 +13,7 @@ from memloft import lock, manifest
 from memloft.github import PullRequestError
 from memloft.home import Home
 from memloft.manifest import Manifest, Pair
-from memloft.notes import REPO_HOME
-from memloft.proposals import HOME, Ask, Change, Files, Proposals, Task, consolidate, find_tasks, project_of
+from memloft.proposals import HOME, MY_SKILLS, Ask, Change, Files, Proposals, Task, consolidate, find_tasks, project_of
 from memloft.versions import digest
 from memloft.working_copy import WorkingCopy, real_url
 
@@ -52,6 +51,7 @@ def run(
     *,
     machine: str,
     claude_md: bool,
+    skills: bool,
     why_not_private: Callable[[str], str | None],
     ask: Callable[[], Ask],
     pull_requests: PullRequests,
@@ -61,9 +61,9 @@ def run(
 ) -> Done:
     """Consolidate what is in the memory repo now.
 
-    url is the one this machine is set up with; claude_md says whether the user's CLAUDE.md is synced; ask gives what
-    asks Claude Code, once there is something to ask; starting is told what it is about to be asked; keeping is told
-    which notes stay though one side had deleted them."""
+    url is the one this machine is set up with; claude_md and skills say whether the user's CLAUDE.md and skills are
+    synced; ask gives what asks Claude Code, once there is something to ask; starting is told what it is about to be
+    asked; keeping is told which notes stay though one side had deleted them."""
     real = real_url(url)
     problem = why_not_private(real)
     if problem:
@@ -76,7 +76,7 @@ def run(
             raise ConsolidateError("the memory repo isn't set up yet: run memloft init")
         base = copy.branch()
         _refuse_a_second(copy, real, pull_requests)
-        files = read_files(copy.files, claude_md=claude_md)
+        files = read_files(copy.files, claude_md=claude_md, skills=skills)
         tasks = find_tasks(files, kept_notes(manifest.load(home.manifest, url)))
         if not tasks:
             return Done(None, 0, Proposals())
@@ -126,15 +126,16 @@ def _refuse_a_second(copy: WorkingCopy, url: str, pull_requests: PullRequests) -
             raise ConsolidateError(f"an earlier consolidation is still open: merge or close it first. {link}")
 
 
-def read_files(root: Path, *, claude_md: bool) -> dict[str, bytes]:
+def read_files(root: Path, *, claude_md: bool, skills: bool) -> dict[str, bytes]:
     """The files in the memory repo that consolidation is about, by their path in it."""
     found: dict[str, bytes] = {}
+    skipped = {None, *(() if claude_md else (HOME,)), *(() if skills else (MY_SKILLS,))}
     for path in (root / "claude-code").rglob("*.md"):
         name = path.relative_to(root).as_posix()
         # A link could lead to a file outside the repo
-        if project_of(name) is not None and path.is_file() and not path.is_symlink():
+        if project_of(name) not in skipped and path.is_file() and not path.is_symlink():
             found[name] = path.read_bytes()
-    return found if claude_md else {name: text for name, text in found.items() if not name.startswith(f"{REPO_HOME}/")}
+    return found
 
 
 def kept_notes(last: Manifest) -> set[str]:
@@ -182,7 +183,7 @@ def _settle(home: Home, url: str, kept: Mapping[str, str], keeping: Callable[[li
 
 
 def name_of(project: str) -> str:
-    return "your CLAUDE.md" if project == HOME else project
+    return {HOME: "your CLAUDE.md", MY_SKILLS: "your skills"}.get(project, project)
 
 
 def failures(failed: Mapping[str, str]) -> list[str]:
@@ -197,7 +198,7 @@ def text(proposals: Proposals) -> str:
         "before you merge.",
     ]
     for project, changes in proposals.changes.items():
-        title = "Your CLAUDE.md" if project == HOME else project
+        title = {HOME: "Your CLAUDE.md", MY_SKILLS: "Your skills"}.get(project, project)
         parts.append(f"## {title}\n\n" + "\n".join(_line(change) for change in changes))
     if proposals.failed:
         parts.append("## Not done\n\n" + "\n".join(f"- {line}" for line in failures(proposals.failed)))
