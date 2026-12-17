@@ -314,6 +314,7 @@ def consolidate_memories(home: Home, settings: Settings, *, quiet: bool) -> int:
         machine_sync.open_repo(home, settings.repo_url).url(),
         machine=settings.machine_name,
         claude_md=settings.sync_claude_md,
+        skills=settings.sync_skills,
         why_not_private=why_not_private,
         ask=ask,
         pull_requests=github,

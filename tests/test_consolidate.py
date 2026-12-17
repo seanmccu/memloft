@@ -11,7 +11,7 @@ import pytest
 from conftest import URL
 
 from memloft import manifest, setup
-from memloft.consolidate import LONGEST_TEXT, ConsolidateError, Done, run, text
+from memloft.consolidate import LONGEST_TEXT, ConsolidateError, Done, name_of, run, text
 from memloft.git import GitError
 from memloft.github import PullRequestError
 from memloft.home import Home
@@ -80,6 +80,7 @@ def consolidate(
     *,
     public: bool = False,
     claude_md: bool = True,
+    skills: bool = True,
     keeping: Callable[[list[str]], None] = lambda _: None,
 ) -> tuple[Done, list[str], list[Task]]:
     """Run it. Also returns the questions Claude Code was asked, and the tasks that were announced."""
@@ -100,6 +101,7 @@ def consolidate(
         URL,
         machine="laptop-7",
         claude_md=claude_md,
+        skills=skills,
         why_not_private=lambda _: "it is public" if public else None,
         ask=asker,
         pull_requests=host or Host(),
@@ -230,6 +232,26 @@ def test_a_newer_conflict_than_the_one_claude_saw_stays(remote: Path, tmp_path: 
 def test_claude_md_stays_out_of_it_if_it_isnt_synced(remote: Path, home: Home) -> None:
     _, asked, _ = consolidate(home, claude_md=False)
     assert "Be brief." not in asked[0] and CLAUDE_MD not in asked[0]
+
+
+def test_a_skills_conflict_is_settled_unless_skills_arent_synced(remote: Path, tmp_path: Path) -> None:
+    skill = "claude-code/home/skills/release/SKILL.md"
+    second = "claude-code/home/skills/release/SKILL.conflict-0123456789ab.md"
+    home = set_up(tmp_path, {skill: b"Tag it.\n", second: b"Tag it, then publish.\n"})
+    assert consolidate(home, skills=False)[0].tasks == 0
+    answer = {
+        "changes": [
+            {"path": skill, "content": "Tag it, then publish.", "reason": "The other one only adds a step."},
+            {"path": second, "content": None, "reason": "Merged into SKILL.md."},
+        ]
+    }
+    host = Host()
+    _, asked, announced = consolidate(home, answer, host)
+    assert len(asked) == 1 and [name_of(task.project) for task in announced] == ["your skills"]
+    assert in_remote(remote, "show", f"{BRANCH}:{skill}") == "Tag it, then publish.\n"
+    assert in_remote(remote, "diff", "--name-status", "trunk", BRANCH).split() == ["D", second, "M", skill]
+    ((_, _, about),) = host.created
+    assert "## Your skills\n" in about
 
 
 def test_an_open_consolidation_stops_it(remote: Path, home: Home) -> None:

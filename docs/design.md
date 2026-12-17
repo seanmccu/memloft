@@ -212,8 +212,9 @@ has only values that are in the repo too, so no secrets.
 
 `memloft consolidate` asks Claude Code one question for each project that has something to settle:
 
-- **conflicts:** second versions in the memory repo, of notes, `CLAUDE.local.md` and `~/.claude/CLAUDE.md`;
-- **notes one side deleted and the other changed,** and those two files in the same case. Only the manifest of the
+- **conflicts:** second versions in the memory repo, of notes, `CLAUDE.local.md`, `~/.claude/CLAUDE.md` and the user's
+  skills, which get one question together;
+- **notes one side deleted and the other changed,** and those other files in the same case. Only the manifest of the
   machine that found them knows. If Claude leaves the note as it is, it stays, and memloft takes the flag off in that
   manifest: it isn't a conflict any more, and the next consolidation doesn't ask about it. If the note changed since
   Claude was shown it, the flag stays;
@@ -226,7 +227,7 @@ words, but Claude sees all of a project's notes once it is asked about any of th
 
 **Claude Code runs without tools.** memloft puts the project's notes and the user's `CLAUDE.md` in the question, with
 only the names of the other projects, and takes back a list of changes: a path, the file's new contents or its deletion,
-and a reason. So a note that holds instructions, whoever wrote them, can't make Claude read a file or run a command on
+and a reason. A question about skills holds only the ones to settle. So a note that holds instructions, whoever wrote them, can't make Claude read a file or run a command on
 the machine. It runs in an empty folder, without the user's hooks and instructions (`--safe-mode`) and without a
 transcript, so it leaves nothing in `~/.claude` and doesn't set off memloft's own hooks. Letting Claude edit the files
 itself was the alternative: it would need a shell to delete a note, and permissions to keep it inside the folder.
