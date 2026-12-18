@@ -176,8 +176,8 @@ uv run mypy               # types
 
 CI (`.github/workflows/ci.yml`) runs the same checks on Linux, Windows and macOS, plus a secret scan, on every pull
 request into any branch and on every push to `main`. One job, `memloft: all checks`, passes only when all the others
-do; it's the check `main` requires. Renovate (`renovate.json`) opens daily update PRs for versions at least 14 days
-old.
+do; it's the check `main` requires. Renovate (`renovate.json`) opens weekly update PRs, grouped, for versions at
+least 14 days old.
 
 ## Releases
 
