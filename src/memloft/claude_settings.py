@@ -1,4 +1,4 @@
-"""Sync a Claude Code settings file, settings.json or settings.local.json, key by key.
+"""Sync Claude Code's settings.json, key by key.
 
 Each key is compared three ways, as sync.py does with notes: this machine's value, the repo's, and the one both had at
 the last sync (the manifest). plan() decides and touches nothing; sync_settings() carries it out. Neither runs git.
@@ -9,7 +9,7 @@ settings.never_sync, and memloft's own hooks."""
 import json
 import re
 from collections.abc import Collection, Iterator, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
 from typing import Any, Final
@@ -18,7 +18,7 @@ from memloft import files
 from memloft.agents import CLAUDE_CODE
 from memloft.manifest import Manifest, Pair
 from memloft.secret_values import holds_a_secret, is_secret, names_a_secret
-from memloft.sync import Side, Write, passes
+from memloft.sync import Side, Write
 
 SETTINGS = Pair(CLAUDE_CODE.settings, f"{CLAUDE_CODE.repo_home}/settings.json")
 
@@ -75,20 +75,11 @@ class Edit:
 
 
 @dataclass(frozen=True)
-class Copy:
-    """A settings file on this machine, and the values it had after the last sync."""
-
-    text: bytes | None
-    last: Mapping[str, Any]
-
-
-@dataclass(frozen=True)
 class Preview:
-    """What a sync would do to one settings file in the memory repo and its copies on this machine."""
+    """What a sync would do to a settings file in the memory repo and on this machine."""
 
     repo: Edit | None = None
-    machine: Mapping[str, Edit] = field(default_factory=dict)  # the copies that would change
-    arriving: tuple[Edit, ...] = ()  # what the repo alone changes here, without what the copies get from each other
+    machine: Edit | None = None
     own_values: tuple[str, ...] = ()
     held_back: tuple[str, ...] = ()
     left_out: str | None = None
@@ -121,23 +112,12 @@ def sync_settings(
     return manifest.with_settings(pair, todo.values), Result(todo, tuple(writes))
 
 
-def preview(copies: Mapping[str, Copy], stored: bytes | None, never_sync: Collection[str] = ()) -> Preview:
-    """What sync_settings would do to each copy on this machine of one settings file. stored is the memory repo's."""
-    now, repo = dict(copies), stored
-    plans: dict[str, Plan] = {}
-    for name in passes(list(copies)):
-        todo = plans[name] = plan(now[name].text, repo, now[name].last, never_sync)
-        now[name], repo = Copy(todo.machine, todo.values), todo.repo
-    alone = [_edit(copy.text, plan(copy.text, stored, copy.last, never_sync).machine) for copy in copies.values()]
-    edits = {name: _edit(copy.text, now[name].text) for name, copy in copies.items()}
-    return Preview(
-        _edit(stored, repo),
-        {name: edit for name, edit in edits.items() if edit},
-        tuple(edit for edit in alone if edit),
-        tuple(sorted({key for todo in plans.values() for key in todo.own_values})),
-        tuple(sorted({key for todo in plans.values() for key in todo.held_back})),
-        next((todo.left_out for todo in plans.values() if todo.left_out), None),
-    )
+def preview(
+    machine: bytes | None, repo: bytes | None, last: Mapping[str, Any], never_sync: Collection[str] = ()
+) -> Preview:
+    """What sync_settings would do, given the same as plan."""
+    todo = plan(machine, repo, last, never_sync)
+    return Preview(_edit(repo, todo.repo), _edit(machine, todo.machine), todo.own_values, todo.held_back, todo.left_out)
 
 
 def stored_text(stored: Mapping[str, bytes | None], name: str) -> bytes | None:
@@ -256,16 +236,13 @@ def _separate_own_hooks(doc: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def _edit(before: bytes | None, after: bytes | None) -> Edit | None:
-    """None if no setting changes. The text still can: a key that one checkout deletes and another brings back ends up
-    in another place."""
+    """None if nothing changes."""
     if before == after:
         return None
     old, new = (_separate_own_hooks(parse(text)) for text in (before, after))
     kinds: dict[str, list[str]] = {"added": [], "changed": [], "deleted": []}
     for key, kind in _differences(old, new):
         kinds[kind].append(".".join(key))
-    if not any(kinds.values()):
-        return None
     return Edit(before is None, *(tuple(sorted(keys)) for keys in kinds.values()))
 
 

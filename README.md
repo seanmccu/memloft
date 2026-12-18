@@ -10,9 +10,9 @@ The design is in [docs/design.md](docs/design.md), and the commands, options and
 [docs/cli.md](docs/cli.md).
 
 **Status:** being built, not released yet. So far memloft syncs each project's memory notes, your `~/.claude/CLAUDE.md`,
-[rules](#rules), `settings.json` and [skills](#skills), and each checkout's `CLAUDE.local.md` and
-`.claude/settings.local.json`, by itself while you use Claude Code and when you run `memloft sync`. It has Claude Code
-consolidate the memories when you run `memloft consolidate`. The work is tracked in this repo's issues.
+[rules](#rules), `settings.json` and [skills](#skills), and each checkout's `CLAUDE.local.md`, by itself while you use
+Claude Code and when you run `memloft sync`. It has Claude Code consolidate the memories when you run
+`memloft consolidate`. The work is tracked in this repo's issues.
 
 ## Setting up a machine
 
@@ -23,11 +23,10 @@ memloft init <repo-url>     # on the first machine: sends what it has to the rep
 memloft join <repo-url>     # on every other machine
 ```
 
-`init` uploads, for every project `memloft status` lists, the notes and your own `CLAUDE.local.md` and
-`.claude/settings.local.json`, so look there first. It also uploads `~/.claude/settings.json` and, unless
-`sync.instructions` is `false`, `~/.claude/CLAUDE.md`, your [rules](#rules) and your [skills](#skills). Secrets in the
-settings files stay on the machine. Git has to be able to push to the repo already. memloft refuses a public repo, and
-one it can't tell is private.
+`init` uploads, for every project `memloft status` lists, the notes and your own `CLAUDE.local.md`, so look there
+first. It also uploads `~/.claude/settings.json` and, unless `sync.instructions` is `false`, `~/.claude/CLAUDE.md`,
+your [rules](#rules) and your [skills](#skills). Secrets in `settings.json` stay on the machine. Git has to be able to
+push to the repo already. memloft refuses a public repo, and one it can't tell is private.
 
 `join` brings what is in the repo to this machine and sends what is on this machine to the repo.
 
@@ -60,8 +59,10 @@ To have Claude say which machine it means, add this line to your `~/.claude/CLAU
 When a memory is true on one machine only, start its description with "Only on <hostname>:".
 ```
 
-**Settings files merge setting by setting.** If two machines changed the same one, each keeps its own value. `status`
-lists those, and the settings that stay on this machine because they could be a secret. No command prints a value.
+**`settings.json` merges setting by setting.** If two machines changed the same one, each keeps its own value. `status`
+lists those, and the settings that stay on this machine because they could be a secret. No command prints a value. A
+checkout's `.claude/settings.local.json` isn't synced: what should hold on every machine goes in
+`~/.claude/settings.json`.
 
 ### Rules
 
@@ -138,7 +139,7 @@ or with a memory repo on another host, it pushes a branch and you open the pull 
 | `sync.agents` | `MEMLOFT_SYNC_AGENTS` | `claude-code` | the coding agents whose files are synced. `claude-code` is the only one memloft knows for now. Without it in the list, memloft [leaves Claude Code's files alone](docs/cli.md#turning-an-agent-off) |
 | `sync.instructions` | `MEMLOFT_SYNC_INSTRUCTIONS` | `true` | whether the instructions you write for every project are synced: `~/.claude/CLAUDE.md`, your rules in `~/.claude/rules` and your skills in `~/.claude/skills`; `false` if something else, such as a dotfiles tool, already manages them |
 | `checkouts.folders` | `MEMLOFT_CHECKOUTS_FOLDERS` | none | folders to search for checkouts Claude Code hasn't opened on this machine yet |
-| `settings.never_sync` | `MEMLOFT_SETTINGS_NEVER_SYNC` | none | keys in Claude Code's `settings.json` and `settings.local.json` that stay on this machine, such as `permissions.defaultMode`; a key covers everything under it. |
+| `settings.never_sync` | `MEMLOFT_SETTINGS_NEVER_SYNC` | none | keys in `~/.claude/settings.json` that stay on this machine, such as `permissions.defaultMode`; a key covers everything under it. |
 
 Set them in `~/.memloft/config.toml`, which memloft works without:
 

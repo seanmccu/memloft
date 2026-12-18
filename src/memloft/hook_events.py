@@ -146,8 +146,8 @@ def _failed(home: Home, problem: Exception) -> tuple[str, ...]:
 def describe(changes: Iterable[Change]) -> str | None:
     """The line for Claude, with each note once: a sync that had to merge twice can have changed one twice.
 
-    Settings files aren't for it to read: they can hold secrets, and Claude Code applies them itself. Nor are skills,
-    since a session takes up changes to those itself."""
+    settings.json isn't for it to read: it can hold secrets, and Claude Code applies it itself. Nor are skills, since a
+    session takes up changes to those itself."""
     kinds: dict[File, Kind] = {}
     for change in changes:
         path = change.file.path

@@ -55,9 +55,8 @@ No option turns these off:
 - **Sending anything from `~/.claude` that isn't on the [allowlist](design.md#an-allowlist).** The one other thing
   memloft reads there is the folders recorded in session transcripts, to find each project's checkout. They stay on the
   machine.
-- **Sending any other file from a checkout** than `CLAUDE.local.md` and `.claude/settings.local.json`, or one of these
-  where the project has it committed.
-- **Sending a [secret in a settings file](design.md#secrets-in-settings-files),** or printing one. Those values stay on
+- **Sending any other file from a checkout** than `CLAUDE.local.md`, or that one where the project has it committed.
+- **Sending a [secret in `settings.json`](design.md#secrets-in-settingsjson),** or printing one. Those values stay on
   the machine.
 
 memloft never stops to ask a question, so it can't hang in a hook or a script. Where it would need an answer, it
@@ -102,12 +101,12 @@ Sets up the first machine. The repo has to exist already and be private; it can 
 1. clones it into `~/.memloft`;
 2. adds memloft's layout, this machine's memories and the user's `~/.claude/CLAUDE.md` to the repo, and pushes;
 3. writes `repo.url` to `~/.memloft/config.toml`, or to the file `--config` names, which can be a new one;
-4. runs a first [`sync`](#sync), which sends the settings files, the user's rules and skills, and each checkout's
+4. runs a first [`sync`](#sync), which sends `settings.json`, the user's rules and skills, and each checkout's
    `CLAUDE.local.md` too, and records what later syncs compare with;
 5. installs the hooks, as [`hooks install`](#hooks-install) does, unless given `--no-hooks`. If it can't, the machine
    is still set up: it says what to fix and exits with 1.
 
-This uploads memories, rules, skills and settings, without the [secrets](design.md#secrets-in-settings-files) in the
+This uploads memories, rules, skills and settings, without the [secrets](design.md#secrets-in-settingsjson) in the
 settings. To see first which projects memloft finds on this machine, run `memloft status`, which works before `init`.
 
 `<repo-url>` is an HTTPS or SSH URL git can already clone and push to; memloft uses git's own sign-in. It refuses a
@@ -168,9 +167,10 @@ Each checkout's `CLAUDE.local.md` syncs the same way too, with the project's oth
 doesn't count: it comes back, since `git clean` or a new clone can take it away. Empty it instead. A file memloft creates
 in a checkout is added to its `.git/info/exclude`, so that git doesn't offer to commit it.
 
-`settings.json` and `settings.local.json` merge key by key, and lists in them item by item. A key both sides changed
-isn't a conflict: each machine keeps its own value, and `status` lists the key. To take the memory repo's value instead,
-delete the key and sync. Values held back as secrets aren't merged: `status` lists their keys too.
+`~/.claude/settings.json` merges key by key, and lists in it item by item. A key both sides changed isn't a
+conflict: each machine keeps its own value, and `status` lists the key. To take the memory repo's value instead, delete
+the key and sync. Values held back as secrets aren't merged: `status` lists their keys too. A checkout's
+`.claude/settings.local.json` [isn't synced](design.md#what-is-synced).
 
 It prints each file it moved and in which direction, and names every conflict that waits. Each project's `MEMORY.md` is
 [rebuilt from its notes](design.md#memorymd-is-rebuilt-never-merged).
@@ -234,7 +234,7 @@ It works before `init` or `join` too. It then lists the projects it finds, and `
 In the last five, `project` is the project's key, or `null` for a file in the home folder. `file` is always written with
 `/`:
 
-- **In a project,** it is the path inside it: `memory/<note>.md`, `CLAUDE.local.md` or `.claude/settings.local.json`.
+- **In a project,** it is the path inside it: `memory/<note>.md` or `CLAUDE.local.md`.
 - **In the home folder,** it is the full place, starting with `~/`: `~/.claude/CLAUDE.md`, `~/.claude/settings.json`,
   `~/.claude/rules/<name>.md` or `~/.claude/skills/<name>/SKILL.md`. In `left_out`, a skill is its folder,
   `~/.claude/skills/<name>`, and `~/.claude/rules` or `~/.claude/skills` is all of them, when that folder is a link.
@@ -402,7 +402,7 @@ memloft reads settings from three places. A later one wins:
 | `checkouts.folders` | `MEMLOFT_CHECKOUTS_FOLDERS` | empty | folders to search for checkouts Claude Code hasn't opened on this machine yet, up to four levels down, so their memories are there when it does |
 | `sync.agents` | `MEMLOFT_SYNC_AGENTS` | `claude-code` | the coding agents whose files are synced; `claude-code` is the only one memloft knows. One that isn't in the list is [left alone](#turning-an-agent-off) |
 | `sync.instructions` | `MEMLOFT_SYNC_INSTRUCTIONS` | `true` | whether the instructions the user writes for every project are synced: `~/.claude/CLAUDE.md`, the rules in `~/.claude/rules` and the skills in `~/.claude/skills`; `false` if something else, such as a dotfiles tool, already manages them |
-| `settings.never_sync` | `MEMLOFT_SETTINGS_NEVER_SYNC` | empty | keys in `settings.json` and `settings.local.json` that stay on this machine, such as `permissions.defaultMode`; a key covers everything under it |
+| `settings.never_sync` | `MEMLOFT_SETTINGS_NEVER_SYNC` | empty | keys in `~/.claude/settings.json` that stay on this machine, such as `permissions.defaultMode`; a key covers everything under it |
 
 ```toml
 [repo]
