@@ -636,7 +636,6 @@ def test_a_layout_from_a_newer_memloft_stops_it(first: Machine, second: Machine)
 
 HOME_SETTINGS = File(None, "settings.json")
 LOCAL = File(APP, "CLAUDE.local.md")
-LOCAL_SETTINGS = File(APP, ".claude/settings.local.json")
 SECRET = "sk-" + "a1B2c3D4" * 5  # put together here, so that no secret scan takes these tests for a leak
 
 
@@ -729,22 +728,21 @@ def test_settings_survive_another_machine_pushing_at_the_same_time(first: Machin
     assert get_json(first.home.claude / "settings.json") == get_json(second.home.claude / "settings.json") == both
 
 
-def test_a_projects_personal_files_reach_its_checkout_on_another_machine(first: Machine, second: Machine) -> None:
+def test_a_projects_claude_local_md_reaches_its_checkout_on_another_machine(first: Machine, second: Machine) -> None:
     (here,), (there,) = add_checkouts(first, "work"), add_checkouts(second, "elsewhere")
     (here / "CLAUDE.local.md").write_bytes(b"mine")
-    put_json(here / ".claude/settings.local.json", {"model": "opus", "env": {"KEY": SECRET}})
-    changes = [Change(LOCAL_SETTINGS, Kind.ADDED, Side.MACHINE), Change(LOCAL, Kind.ADDED, Side.MACHINE)]
-    assert first.state().waiting == tuple(changes)
-    assert first.state().held_back == (Setting(LOCAL_SETTINGS, "env"),)
-    assert first.sync().changes == tuple(changes)
+    put_json(here / ".claude/settings.local.json", {"model": "opus"})
+    change = Change(LOCAL, Kind.ADDED, Side.MACHINE)
+    assert first.state().waiting == (change,)
+    assert first.sync().changes == (change,)
     assert last_message(first) == f"Sync the personal files of {APP}"
     assert first.state().waiting == ()
 
     assert [edit.folder for edit in second.look_ahead().edits] == [str(there.resolve())]
-    assert second.state().waiting == tuple(replace(change, origin=Side.REPO) for change in changes)
+    assert second.state().waiting == (replace(change, origin=Side.REPO),)
     second.sync()
     assert (there / "CLAUDE.local.md").read_bytes() == b"mine"
-    assert get_json(there / ".claude/settings.local.json") == {"model": "opus"}
+    assert not (there / ".claude").exists()
 
 
 def test_a_conflict_in_a_checkouts_file_waits(first: Machine, second: Machine) -> None:
@@ -760,12 +758,10 @@ def test_what_isnt_synced_is_named_before_and_by_the_sync(first: Machine) -> Non
     (path,) = add_checkouts(first, "work")
     (path / "CLAUDE.local.md").write_bytes(b"the project's")
     subprocess.run(["git", "-C", str(path), "add", "--force", "CLAUDE.local.md"], check=True, env=without_git_dir())
-    put_json(path / ".claude/settings.local.json", {})
-    (path / ".claude/settings.local.json").write_text("{")
     (first.home.claude / "settings.json").parent.mkdir(exist_ok=True)
     (first.home.claude / "settings.json").write_text("[]")
     left_out = first.look_ahead().left_out
-    assert left_out.keys() == {HOME_SETTINGS, LOCAL, LOCAL_SETTINGS}
+    assert left_out.keys() == {HOME_SETTINGS, LOCAL}
     assert first.sync().left_out == left_out
     assert first.state().waiting == ()
 
@@ -824,12 +820,8 @@ def test_looking_ahead_at_settings_and_personal_files_says_what_the_sync_then_do
     checkouts = {id(first): add_checkouts(first, "one"), id(second): add_checkouts(second, "one", "two", "three")}
 
     def change_some(machine: Machine) -> None:
-        for path in (
-            machine.home.claude / "settings.json",
-            *(checkout / ".claude/settings.local.json" for checkout in checkouts[id(machine)]),
-        ):
-            if pick.random() < 0.6:
-                put_json(path, some_settings(pick))
+        if pick.random() < 0.6:
+            put_json(machine.home.claude / "settings.json", some_settings(pick))
         for checkout in checkouts[id(machine)]:
             if pick.random() < 0.5:
                 (checkout / "CLAUDE.local.md").write_bytes(pick.choice([b"1\n", b"2\n", b"3\n"]))
@@ -848,11 +840,9 @@ def test_looking_ahead_at_settings_and_personal_files_says_what_the_sync_then_do
     places: dict[tuple[File, str | None], Path] = {
         (HOME_SETTINGS, None): stored / "home/settings.json",
         (HOME_SETTINGS, ""): second.home.claude / "settings.json",
-        (LOCAL_SETTINGS, None): stored / "repos" / APP / "settings.local.json",
     }
     texts = {None: stored / "repos" / APP}
     for checkout in checkouts[id(second)]:
-        places[LOCAL_SETTINGS, str(checkout.resolve())] = checkout / ".claude/settings.local.json"
         texts[str(checkout.resolve())] = checkout  # type: ignore[index]
 
     def local_files() -> dict[tuple[str | None, str], bytes]:

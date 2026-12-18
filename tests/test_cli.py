@@ -473,14 +473,13 @@ def test_settings_are_shown_by_key_and_secrets_never(
     other = use_home(home / "other", monkeypatch)
     add_checkout(other, "app", {})
     (other / ".claude" / "settings.json").write_text(json.dumps({"model": "haiku", "apiKeyHelper": secret}))
-    (other / "app" / ".claude").mkdir()
-    (other / "app" / ".claude" / "settings.local.json").write_text(json.dumps({"theme": "dark", "env": {"A": secret}}))
     assert main(["join", URL]) == 0
     use_home(home, monkeypatch)
     settings.write_text(json.dumps({"model": "opus", "theme": "light", "env": {"KEY": secret}}))
     assert main(["sync"]) == 0
     use_home(other, monkeypatch)
-    (other / "app" / ".claude" / "settings.local.json").write_text(json.dumps({"env": {"A": secret}}))
+    theirs = {"model": "haiku", "apiKeyHelper": secret, "language": "french"}
+    (other / ".claude" / "settings.json").write_text(json.dumps(theirs))
     shown = capsys.readouterr().out
 
     assert main(["diff"]) == 0
@@ -488,8 +487,8 @@ def test_settings_are_shown_by_key_and_secrets_never(
     assert out == (
         "In the memory repo:\n"
         "\n"
-        "changed: github.com/you/app  .claude/settings.local.json\n"
-        "  deleted: theme\n"
+        "changed: ~/.claude  settings.json\n"
+        "  added: language\n"
         "\n"
         "On this machine:\n"
         "\n"
@@ -500,7 +499,7 @@ def test_settings_are_shown_by_key_and_secrets_never(
     text = capsys.readouterr().out
     assert text.endswith(
         "Waiting to go to the memory repo:\n"
-        "  changed  github.com/you/app  .claude/settings.local.json\n"
+        "  changed  ~/.claude  settings.json\n"
         "\n"
         "Waiting to come to this machine:\n"
         "  changed  ~/.claude  settings.json\n"
@@ -511,17 +510,13 @@ def test_settings_are_shown_by_key_and_secrets_never(
         "  ~/.claude  settings.json  model\n"
         "\n"
         "Kept on this machine, since it could be a secret:\n"
-        "  ~/.claude           settings.json                apiKeyHelper\n"
-        "  github.com/you/app  .claude/settings.local.json  env\n"
+        "  ~/.claude  settings.json  apiKeyHelper\n"
     )
     assert main(["status", "--json"]) == 0
     as_json = capsys.readouterr().out
     found = json.loads(as_json)
     assert found["own_values"] == [{"project": None, "file": "~/.claude/settings.json", "key": "model"}]
-    assert found["held_back"] == [
-        {"project": None, "file": "~/.claude/settings.json", "key": "apiKeyHelper"},
-        {"project": "github.com/you/app", "file": ".claude/settings.local.json", "key": "env"},
-    ]
+    assert found["held_back"] == [{"project": None, "file": "~/.claude/settings.json", "key": "apiKeyHelper"}]
     assert main(["sync"]) == 0
     synced = capsys.readouterr().out
     assert secret not in shown + out + text + as_json + synced

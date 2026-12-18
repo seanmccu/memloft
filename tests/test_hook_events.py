@@ -207,8 +207,8 @@ def test_claude_hears_of_each_note_once_as_it_is_now() -> None:
     assert said and "differs: new: a.md; changed: B.md; deleted: c.md." in said
 
 
-def test_claude_hears_of_the_users_instructions_but_not_of_settings_files_or_skills() -> None:
-    settings = [File(None, "settings.json"), File(APP, ".claude/settings.local.json"), File(None, "skills/a/SKILL.md")]
+def test_claude_hears_of_the_users_instructions_but_not_of_settings_or_skills() -> None:
+    settings = [File(None, "settings.json"), File(None, "skills/a/SKILL.md")]
     assert describe(Change(file, Kind.CHANGED, Side.REPO) for file in settings) is None
     every = [*settings, File(None, "CLAUDE.md"), File(APP, "CLAUDE.local.md")]
     said = describe(Change(file, Kind.CHANGED, Side.REPO) for file in every)

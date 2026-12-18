@@ -1,8 +1,8 @@
 """Sync this whole machine, or work out what a sync would do: memloft sync, status and diff.
 
 sync.py compares one project's notes, or CLAUDE.md, trees.py the rules and the skills, claude_settings.py a settings
-file, and personal.py the user's own files in a project's checkouts. This adds everything around them: the lock, git,
-every project, and the record of the last sync."""
+file, and personal.py the user's own CLAUDE.local.md in a project's checkouts. This adds everything around them: the
+lock, git, every project, and the record of the last sync."""
 
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
@@ -80,6 +80,9 @@ class File:
         return f"{CLAUDE_CODE.shown}/{self.path}" if self.project is None else f"{self.project}: {self.path}"
 
 
+HOME_SETTINGS = File(None, SETTINGS.machine)
+
+
 @dataclass(frozen=True)
 class Change:
     file: File
@@ -149,7 +152,7 @@ class SettingsEdit:
 @dataclass(frozen=True)
 class _Previews:
     files: list[tuple[str | None, str, Preview]]  # the project, and what goes before the names to make File.path
-    settings: list[tuple[File, claude_settings.Preview]]
+    settings: claude_settings.Preview
     left_out: dict[File, str]
 
 
@@ -219,17 +222,17 @@ def state(home: Home, copy: WorkingCopy, scope: Scope) -> State:
     last = manifest.load(home.manifest, copy.url())
     previews = _previews(home, copy, scope, last)
     waiting = {change for preview in previews.files for change in _waiting(*preview)}
-    for file, preview in previews.settings:
-        waiting |= {Change(file, _settings_kind(edit), Side.REPO) for edit in preview.arriving}
-        if preview.repo:
-            waiting.add(Change(file, _settings_kind(preview.repo), Side.MACHINE))
+    settings = previews.settings
+    for edit, origin in ((settings.machine, Side.REPO), (settings.repo, Side.MACHINE)):
+        if edit:
+            waiting.add(Change(HOME_SETTINGS, _settings_kind(edit), origin))
     return State(
         last.repo_url,
         last.last_sync,
         _in_order(waiting),
         _conflicts(scope, last),
-        tuple(Setting(file, key) for file, preview in previews.settings for key in preview.own_values),
-        tuple(Setting(file, key) for file, preview in previews.settings for key in preview.held_back),
+        tuple(Setting(HOME_SETTINGS, key) for key in settings.own_values),
+        tuple(Setting(HOME_SETTINGS, key) for key in settings.held_back),
         previews.left_out,
     )
 
@@ -243,7 +246,7 @@ def look_ahead(home: Home, copy: WorkingCopy, scope: Scope, waiting: Callable[[]
         edits = [edit for preview in previews.files for edit in _edits(home, *preview)]
     return Outlook(
         tuple(edits),
-        tuple(edit for file, preview in previews.settings for edit in _settings_edits(file, preview)),
+        _settings_edits(previews.settings),
         tuple(File(project, prefix + name) for project, prefix, p in previews.files for name in p.conflicts),
         previews.left_out,
     )
@@ -272,7 +275,7 @@ def _merge(home: Home, copy: WorkingCopy, scope: Scope, last: Manifest) -> tuple
         last, result = sync_project(home.claude_projects, copy.files, project, folders, last)
         results.append((project, NOTES, result))
     for project, checkouts in scope.checkouts.items():
-        last, done = sync_checkouts(copy.files, project, checkouts, last, scope.never_sync)
+        last, done = sync_checkouts(copy.files, project, checkouts, last)
         results.append((project, "", done))
     return last, Report(
         tuple(_change(project, prefix, write) for project, prefix, result in results for write in result.writes),
@@ -319,10 +322,10 @@ def _message(report: Report) -> str:
 def _previews(home: Home, copy: WorkingCopy, scope: Scope, last: Manifest) -> _Previews:
     """What a sync would do."""
     if CLAUDE_CODE.name not in scope.agents:
-        return _Previews([], [], {})
+        return _Previews([], claude_settings.Preview(), {})
     places = [REPO_HOME, *map(repo_folder, scope.projects), *map(project_folder, scope.checkouts)]
     stored = copy.stored(places, trees=[tree.pair.repo for tree in TREES])
-    previews = _Previews([], [], {})
+    previews = _Previews([], _preview_settings(home, stored[REPO_HOME], scope, last), {})
     if scope.instructions:
         claude_md = preview_claude_md(home.claude, sort_out(stored[REPO_HOME], "", is_claude_md), last)
         previews.files.append((None, "", claude_md))
@@ -332,20 +335,18 @@ def _previews(home: Home, copy: WorkingCopy, scope: Scope, last: Manifest) -> _P
                 previews.left_out[File(None, name)] = trees.LINK
             else:
                 previews.files.append((None, f"{name}/", tree.preview(home.claude, stored[tree.pair.repo], last)))
-    settings = _preview_settings(home, stored[REPO_HOME], scope, last)
-    previews.settings.append((File(None, SETTINGS.machine), settings))
     for project, folders in scope.projects.items():
         # The allowlist is the same for each of the folders
         notes = sort_out(stored[repo_folder(project)], memory_place(folders[0]))
         previews.files.append((project, NOTES, preview_project(home.claude_projects, notes, project, folders, last)))
     for project, checkouts in scope.checkouts.items():
-        found = preview_checkouts(stored[project_folder(project)], project, checkouts, last, scope.never_sync)
-        previews.files.append((project, "", found.local))
-        previews.settings.append((File(project, personal.SETTINGS), found.settings))
+        found = preview_checkouts(stored[project_folder(project)], project, checkouts, last)
+        previews.files.append((project, "", found.files))
         previews.left_out.update({File(project, name): why for name, why in found.left_out.items()})
     for owner, prefix, files in previews.files:
         previews.left_out.update({File(owner, prefix + name): why for name, why in files.left_out.items()})
-    previews.left_out.update({file: preview.left_out for file, preview in previews.settings if preview.left_out})
+    if previews.settings.left_out:
+        previews.left_out[HOME_SETTINGS] = previews.settings.left_out
     return previews
 
 
@@ -355,8 +356,9 @@ def _preview_settings(
     path = home.claude / SETTINGS.machine
     if path.is_symlink():
         return claude_settings.Preview(left_out=LINK)
-    here = claude_settings.Copy(path.read_bytes() if path.exists() else None, last.settings_values(SETTINGS))
-    return claude_settings.preview({"": here}, stored_text(stored, SETTINGS.machine), scope.never_sync)
+    here = path.read_bytes() if path.exists() else None
+    there = stored_text(stored, SETTINGS.machine)
+    return claude_settings.preview(here, there, last.settings_values(SETTINGS), scope.never_sync)
 
 
 def _waiting(project: str | None, prefix: str, preview: Preview) -> set[Change]:
@@ -393,9 +395,9 @@ def _edits(home: Home, project: str | None, prefix: str, preview: Preview) -> li
     return edits
 
 
-def _settings_edits(file: File, preview: claude_settings.Preview) -> list[SettingsEdit]:
-    edits = [SettingsEdit(file, None, preview.repo)] if preview.repo else []
-    return edits + [SettingsEdit(file, folder, edit) for folder, edit in preview.machine.items()]
+def _settings_edits(preview: claude_settings.Preview) -> tuple[SettingsEdit, ...]:
+    edits = ((None, preview.repo), ("", preview.machine))
+    return tuple(SettingsEdit(HOME_SETTINGS, folder, edit) for folder, edit in edits if edit)
 
 
 def _settings_kind(edit: claude_settings.Edit) -> Kind:
