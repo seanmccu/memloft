@@ -32,6 +32,16 @@ push to the repo already. memloft refuses a public repo, and one it can't tell i
 
 Both also turn [automatic sync](#automatic-sync) on. Give them `--no-hooks` to leave it off.
 
+### Keep Claude Code's memory local
+
+memloft syncs the notes in Claude Code's local files. Claude Code can keep them in your Claude account instead ("cloud
+memory for local sessions"), and then memloft can't see them. It leaves such a project's notes alone, on this machine
+and in the memory repo, and warns you at every sync and when a session starts. The rest still syncs.
+
+To sync the notes again, turn cloud memory off with `/memory` in a terminal, or in Settings on claude.ai. Claude Code puts
+a project's notes back the next time you use it, and the next sync goes on from there. memloft knows this from records
+Claude Code leaves when it moves notes away, so it may not notice a project that had no notes yet.
+
 ## Syncing
 
 ```

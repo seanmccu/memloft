@@ -15,7 +15,7 @@ from dataclasses import dataclass, replace
 from enum import StrEnum
 from pathlib import Path
 
-from memloft import files
+from memloft import cloud_memory, files
 from memloft.index import rebuild
 from memloft.manifest import Entries, Entry, Manifest, Pair
 from memloft.notes import (
@@ -245,10 +245,15 @@ def _read_files(folder: Path, permits: Callable[[str], bool], started_over: bool
 def was_started_over(claude: Path, manifest: Manifest) -> bool:
     """Whether every note that was ever synced is gone from ~/.claude. Then somebody deleted the folder, and Claude Code
     made it again: nobody chose to delete CLAUDE.md or the skills. Notes that a sync was still bringing back count as
-    gone."""
+    gone. Those that Claude Code moved to the user's account don't."""
     # The other folders in the manifest are checkouts, which say nothing about ~/.claude
-    synced = [p.machine for p, entries in manifest.folders.items() if entries and p.machine.startswith("projects/")]
-    found = [read(claude / place, place) for place in synced]
+    synced = {
+        p.machine.split("/")[1]: p.machine
+        for p, entries in manifest.folders.items()
+        if entries and p.machine.startswith("projects/")
+    }
+    in_cloud = cloud_memory.in_cloud(claude, synced)
+    found = [read(claude / place, place) for folder, place in synced.items() if folder not in in_cloud]
     return bool(found) and all(memory.new or memory.restoring for memory in found)
 
 

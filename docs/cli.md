@@ -177,6 +177,10 @@ conflict: each machine keeps its own value, and `status` lists the key. To take 
 the key and sync. Values held back as secrets aren't merged: `status` lists their keys too. A checkout's
 `.claude/settings.local.json` [isn't synced](design.md#what-is-synced).
 
+A project whose notes Claude Code keeps [in the user's Claude account](design.md#notes-in-the-users-claude-account) is
+left alone on both sides, with a warning, until its notes are local again. Its `CLAUDE.local.md` still syncs. `status` and
+`diff` give the same warning. It doesn't change the exit code.
+
 It prints each file it moved and in which direction, and names every conflict that waits. Each project's `MEMORY.md` is
 [rebuilt from its notes](design.md#memorymd-is-rebuilt-never-merged).
 
@@ -229,7 +233,7 @@ It works before `init` or `join` too. It then lists the projects it finds, and `
 | `repo` | the memory repo's `url`, and `last_sync`, the last sync that finished (`null` if none has) |
 | `machine` | this machine's name, from `machine.name` |
 | `projects` | each project on this machine: its `key` (the git remote's host, owner and name, in lowercase) and its `folders` under `~/.claude/projects`, including one that doesn't exist yet, for a checkout found through `checkouts.folders` |
-| `skipped` | each folder there that isn't synced, and the `reason`: `checkout-gone` (its checkout was deleted or moved), `checkout-unknown` (nothing in it says which checkout it belongs to, and the search of `checkouts.folders` didn't find it), `no-remote` (the checkout has no git remote, or only one that means nothing on another machine, such as a local path; it syncs once it has one), `subfolder` (it is inside a checkout, and uses that checkout's memory) or `worktree` (it uses the main checkout's memory) |
+| `skipped` | each folder there that isn't synced, and the `reason`: `checkout-gone` (its checkout was deleted or moved), `checkout-unknown` (nothing in it says which checkout it belongs to, and the search of `checkouts.folders` didn't find it), `no-remote` (the checkout has no git remote, or only one that means nothing on another machine, such as a local path; it syncs once it has one), `subfolder` (it is inside a checkout, and uses that checkout's memory), `worktree` (it uses the main checkout's memory) or `cloud-memory` (Claude Code keeps its notes in the user's Claude account; the project's `CLAUDE.local.md` still syncs) |
 | `waiting` | each file the next sync would move: the `change` (`added`, `changed` or `deleted`) and which side it comes `from` (`machine` or `repo`). A file both sides changed is listed once for each |
 | `conflicts` | each file with two versions waiting for consolidation, or kept though one side deleted it, as of the last sync |
 | `own_values` | each settings `key` where this machine keeps its own value because both sides changed it; never the value, which could be private |
@@ -386,7 +390,8 @@ nothing.
 - **It answers in Claude Code's JSON format for hooks.** At `SessionStart`, it tells Claude which of the project's
   notes, or of the files in `~/.claude`, its own pull added, changed or deleted. It doesn't name what another session or
   `memloft sync` brought in before. Errors and new conflicts are shown to the user, and the session carries on. A push
-  that keeps failing for the same reason is tried after every turn but shown once.
+  that keeps failing for the same reason is tried after every turn but shown once. At every `SessionStart`, it also
+  warns the user of projects whose notes are [in their Claude account](design.md#notes-in-the-users-claude-account).
 - **Claude Code stops waiting** for it after 60 seconds. The next sync finishes what was cut off. Running
   `hooks install` again keeps a `timeout` the user changed.
 - **It reads the settings file the hooks were installed with.** When `hooks install`, `init` or `join` is given

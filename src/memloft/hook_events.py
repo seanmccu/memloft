@@ -39,6 +39,7 @@ class Work:
     has_changes: Callable[[], bool]  # whether a change on this machine waits to be pushed. Uses no network
     fingerprint: Callable[[], str]  # differs once a note on this machine does
     project: Callable[[str], str | None]  # the key of the project a folder is in
+    not_local: Callable[[], str | None] = lambda: None  # what to tell the user if some notes aren't in local files
 
 
 @dataclass(frozen=True)
@@ -123,14 +124,18 @@ def _pull(event: Event, home: Home, work: Work) -> Answer:
     """Sync, and tell Claude what that brought in, in the session's project or in ~/.claude itself."""
     try:
         done = work.sync()
-        conflicts = _conflicts(home, done)
+        said = _conflicts(home, done)
+        # Not after every turn: it stays true until the user turns it off
+        not_local = work.not_local()
     except FAILURES as e:
         return Answer(for_user=_failed(home, e))
+    if not_local:
+        said = (*said, not_local)
     arrived = [change for change in done.changes if change.origin is Side.REPO]
     if not arrived:
-        return Answer(for_user=conflicts)
+        return Answer(for_user=said)
     project = work.project(event.folder)
-    return Answer(describe(change for change in arrived if change.file.project in (project, None)), conflicts)
+    return Answer(describe(change for change in arrived if change.file.project in (project, None)), said)
 
 
 def _conflicts(home: Home, done: Report) -> tuple[str, ...]:

@@ -13,6 +13,7 @@ from memloft.projects import (
     full_folder_name,
     is_folder_of,
     project_key,
+    set_apart,
 )
 
 APP = "https://github.com/you/app.git"
@@ -222,3 +223,13 @@ def test_one_name_for_two_projects_is_neither_ones(other: str | None) -> None:
 def test_a_checkout_without_a_remote_gets_no_folder() -> None:
     none = Projects({}, {})
     assert add_checkouts(none, [Checkout("/home/you/app", None)], ignore_case=False) == none
+
+
+def test_folders_whose_notes_are_in_the_cloud_are_set_apart() -> None:
+    before = Projects({KEY: ["a", "b"], "host.com/you/other": ["c"]}, {"z": Reason.WORKTREE}, {"a": "/a", "b": "/b"})
+    after = set_apart(before, {"b", "c"})
+    assert after.found == {KEY: ["a"]}
+    assert after.in_cloud == {KEY: ["b"], "host.com/you/other": ["c"]}
+    assert after.skipped == {"b": Reason.CLOUD_MEMORY, "c": Reason.CLOUD_MEMORY, "z": Reason.WORKTREE}
+    assert after.checkouts == before.checkouts
+    assert set_apart(before, set()) == before

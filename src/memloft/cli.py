@@ -16,6 +16,7 @@ from memloft import (
     __version__,
     claude_code,
     claude_hooks,
+    cloud_memory,
     consolidate,
     github,
     hook_events,
@@ -35,7 +36,7 @@ from memloft.machine_sync import File, NotReady, Scope
 from memloft.manifest import ManifestError
 from memloft.notes import Notes, gather, with_claude_md
 from memloft.progress import CHECKING, FETCHING, Progress
-from memloft.projects import Checkout, Projects, add_checkouts, find_projects, project_key
+from memloft.projects import Checkout, Projects, add_checkouts, find_projects, project_key, set_apart
 from memloft.proposals import ANSWER, Ask, AskError, Task
 from memloft.remote import why_not_private
 from memloft.settings import Setting, Settings, SettingsError, Source, env_name, load
@@ -293,6 +294,7 @@ def sync_projects(
         print(report.sync_text(done, copy.url()))
     for file in done.busy:
         print(f"memloft: warning: {file} changed during the sync: the next one takes it", file=sys.stderr)
+    _warn_not_local(projects)
     _warn_left_out(done.left_out)
     return _say_conflicts(done.conflicts)
 
@@ -303,6 +305,7 @@ def status(home: Home, settings: Settings, progress: Progress, *, quiet: bool, a
     projects = projects_here(home, settings, progress)
     with progress.show("comparing files"):
         state = machine_sync.state(home, copy, scope_of(settings, projects)) if copy else None
+    _warn_not_local(projects)
     if as_json:
         print(report.status_json(projects, settings.machine_name, state))
     elif not quiet:
@@ -326,6 +329,7 @@ def diff(home: Home, settings: Settings, progress: Progress, *, quiet: bool) -> 
         )
     if not quiet:
         print(report.diff_text(outlook, projects))
+    _warn_not_local(projects)
     _warn_left_out(outlook.left_out)
     return _say_conflicts(outlook.conflicts)
 
@@ -384,7 +388,10 @@ def claude_code_is_on(settings: Settings) -> bool:
 
 
 def scope_of(settings: Settings, projects: Projects) -> Scope:
-    checkouts = {key: [projects.checkouts[folder] for folder in folders] for key, folders in projects.found.items()}
+    # CLAUDE.local.md is in the checkout, also of a project whose notes are in the user's Claude account
+    checkouts: dict[str, list[str]] = {}
+    for key, folders in (*projects.found.items(), *projects.in_cloud.items()):
+        checkouts.setdefault(key, []).extend(projects.checkouts[folder] for folder in folders)
     return Scope(
         projects.found,
         instructions=settings.sync_instructions,
@@ -475,7 +482,10 @@ def run_hook(argv: Sequence[str]) -> int:
 def hook_work(home: Home, settings: Settings) -> hook_events.Work:
     """The slow things a hook may need, none of them done until it does."""
     # A hook can need them twice, and finding them asks git about every checkout
-    scope = cache(lambda: scope_of(settings, projects_here(home, settings, Progress(None))))
+    projects = cache(lambda: projects_here(home, settings, Progress(None)))
+
+    def scope() -> Scope:
+        return scope_of(settings, projects())
 
     def sync() -> machine_sync.Report:
         copy = machine_sync.open_repo(home, settings.repo_url)
@@ -489,7 +499,13 @@ def hook_work(home: Home, settings: Settings) -> hook_events.Work:
         checkout = look(folder).checkout
         return project_key(checkout.remote) if checkout and checkout.remote else None
 
-    return hook_events.Work(sync, has_changes, lambda: hook_events.fingerprint(home.claude), project)
+    return hook_events.Work(
+        sync,
+        has_changes,
+        lambda: hook_events.fingerprint(home.claude),
+        project,
+        lambda: cloud_memory.warning(projects().in_cloud),
+    )
 
 
 def _say_waiting(progress: Progress, quiet: bool) -> None:
@@ -497,6 +513,12 @@ def _say_waiting(progress: Progress, quiet: bool) -> None:
         with progress.hidden():
             print("memloft: waiting for another memloft on this machine to finish", file=sys.stderr)
     progress.step("waiting for another memloft")
+
+
+def _warn_not_local(projects: Projects) -> None:
+    warning = cloud_memory.warning(projects.in_cloud)
+    if warning:
+        print(f"memloft: warning: {warning}", file=sys.stderr)
 
 
 def _warn_left_out(left_out: Mapping[File, str]) -> None:
@@ -532,7 +554,9 @@ def projects_here(home: Home, settings: Settings, progress: Progress) -> Project
         projects = find_projects(transcripts.folders(home.claude_projects), finder.look, ignore_case=ignore_case)
         paths = [str(path) for folder in settings.checkout_folders for path in find_checkouts(folder)]
         checkouts = [Checkout(path, remote) for path, remote in finder.remotes({path: path for path in paths}).items()]
-        return add_checkouts(projects, checkouts, ignore_case=ignore_case)
+        projects = add_checkouts(projects, checkouts, ignore_case=ignore_case)
+        folders = [folder for folders in projects.found.values() for folder in folders]
+        return set_apart(projects, cloud_memory.in_cloud(home.claude, folders))
 
 
 def config_json(settings: Settings) -> str:

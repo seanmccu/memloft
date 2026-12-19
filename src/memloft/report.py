@@ -17,6 +17,7 @@ REASONS = {
     Reason.NO_REMOTE: "its checkout has no git remote that another machine could match",
     Reason.SUBFOLDER: "it is inside a checkout, and uses that checkout's memory",
     Reason.WORKTREE: "it is a worktree, and uses the main checkout's memory",
+    Reason.CLOUD_MEMORY: "Claude Code keeps its notes in your Claude account",
 }
 
 

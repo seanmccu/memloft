@@ -43,6 +43,7 @@ class Machine:
         self.changed = False
         self.mark = "a"
         self.while_syncing: Callable[[], None] = lambda: None
+        self.not_local: str | None = None
 
     def sync(self) -> Report:
         self.syncs += 1
@@ -57,7 +58,7 @@ class Machine:
 
     def event(self, name: str, folder: str = APP) -> Answer:
         """The folder is named after its project."""
-        work = Work(self.sync, self.has_changes, lambda: self.mark, lambda folder: folder)
+        work = Work(self.sync, self.has_changes, lambda: self.mark, lambda folder: folder, lambda: self.not_local)
         return handle(Event(name, folder), self.home, work)
 
 
@@ -263,3 +264,12 @@ def test_the_fingerprint_changes_with_the_notes_only(tmp_path: Path) -> None:
     (memory / "MEMORY.md").write_text("index")
     (memory.parent / "session.jsonl").write_text("{}")
     assert fingerprint(tmp_path) == marks[-1]
+
+
+def test_notes_that_arent_local_are_said_at_every_start_but_not_after_a_turn(machine: Machine) -> None:
+    machine.not_local, machine.changed = "not here", True
+    assert machine.event("SessionStart") == machine.event("SessionStart") == Answer(for_user=("not here",))
+    machine.result = arrives("build.md")
+    answer = machine.event("SessionStart")
+    assert answer.for_claude and answer.for_user == ("not here",)
+    assert machine.event("Stop") == Answer()

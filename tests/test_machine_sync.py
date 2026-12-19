@@ -14,6 +14,7 @@ from typing import Any
 
 import pytest
 from conftest import LATER, URL
+from test_cloud_memory import put_record
 from test_skills import contents, link, put
 
 from memloft import consolidate, files, machine_sync, report, setup
@@ -459,6 +460,20 @@ def test_claude_md_comes_back_when_claude_codes_folder_was_started_over(first: M
     first.sync()
     assert first.claude_md == {"CLAUDE.md": "be brief"}
     assert first.notes() == {"build.md": "make"}
+
+
+def test_notes_moved_to_the_cloud_dont_look_like_a_folder_that_was_started_over(first: Machine) -> None:
+    first.put("build.md", "make")
+    put(first.home.claude, "CLAUDE.md", b"be brief\n")
+    put(first.home.claude, "rules/style.md", b"short\n")
+    first.sync()
+    put_record(first.home.claude, "app", 1, "moved")
+    shutil.rmtree(first.memory())
+    first.scope = Scope({})
+    (first.home.claude / "CLAUDE.md").unlink()
+    (first.home.claude / "rules/style.md").unlink()
+    gone = {(change.file.path, change.kind) for change in first.sync().changes}
+    assert gone == {("CLAUDE.md", Kind.DELETED), ("rules/style.md", Kind.DELETED)}
 
 
 def skill(name: str) -> File:
