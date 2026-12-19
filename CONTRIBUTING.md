@@ -45,8 +45,9 @@ every link between them leads somewhere.
 file carries a [PEP 740](https://peps.python.org/pep-0740/) attestation saying which repo, workflow and tag built it,
 which PyPI shows and anyone can verify.
 
-To release, push a tag `vX.Y.Z` matching the version in `pyproject.toml`. Only the repo's admins can push `v*` tags. The
-workflow runs in the `pypi` environment, which only runs from `main` and `v*` tags.
+To release, push a tag `vX.Y.Z` matching the version in `pyproject.toml`, on a commit that is on `main` and passed CI
+there. The workflow refuses any other. Only the repo's admins can push `v*` tags. The workflow runs in the `pypi`
+environment, which only runs from `main` and `v*` tags.
 
 ## Layout
 
