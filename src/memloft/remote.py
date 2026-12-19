@@ -6,6 +6,8 @@ from urllib.error import HTTPError
 from urllib.parse import quote, urlsplit
 from urllib.request import Request, urlopen
 
+from memloft.urls import short_form
+
 TIMEOUT_SECONDS = 20
 # What a git server answers with, and only if it lets the one asking read the repo
 READABLE = "application/x-git-upload-pack-advertisement"
@@ -46,11 +48,17 @@ def web_address(url: str) -> str | None:
         if host and port and parts.scheme == "https":  # an SSH port says nothing about the HTTPS one
             host = f"{host}:{port}"
     else:
-        # SSH's short form, user@host:path. One letter before the colon is a Windows drive, as it is for git.
-        match = re.fullmatch(r"(?:[^\s/\\:@]+@)?([^\s/\\:@]{2,}):(?!:)([^?#]+)", url)
-        if match is None:
+        short = short_form(url)
+        if short is None:
             return None
-        host, path = match.groups()
+        user, host, path = short
+        # Stricter than git, which takes almost anything here
+        if (
+            (user is not None and not re.fullmatch(r"[^\s@]+", user))
+            or re.search(r"\s", host)
+            or re.search("[?#]", path)
+        ):
+            return None
     path = path.strip("/")
     if not host or not path or re.search(r"[\x00-\x20\x7f]", url):
         return None

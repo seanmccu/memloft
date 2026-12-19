@@ -143,6 +143,8 @@ def test_two_clones_of_a_project_share_its_key() -> None:
         (Location(True, Checkout("/git/app", "https://github.com/con/app.git")), Reason.INVALID_NAME),
         (Location(True, Checkout("/git/app", "git@github.com:you/nul.js")), Reason.INVALID_NAME),
         (Location(True, Checkout("/git/app", "https://example.com/you/app.")), Reason.INVALID_NAME),
+        # git takes "you" for the host
+        (Location(True, Checkout("/git/app", "you:secret@github.com:you/app")), Reason.INVALID_NAME),
         (Location(True, Checkout("/git/main", APP), Reason.WORKTREE), Reason.WORKTREE),
         (Location(True, Checkout("/git", APP), Reason.SUBFOLDER), Reason.SUBFOLDER),
     ],

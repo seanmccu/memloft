@@ -1,4 +1,4 @@
-"""What git says about the paths sessions started in."""
+"""Runs git, and reads what it says about the paths sessions started in."""
 
 import os
 import re
@@ -132,11 +132,28 @@ def hide(checkout: Path, name: str, pattern: str | None = None) -> None:
     files.replace(path, old + newline + f"/{pattern or name}\n".encode())
 
 
-def _git(folder: Path, *arguments: str) -> str | None:
-    """What a git command prints, or None if it fails, as it does outside a checkout."""
-    environ = {name: value for name, value in os.environ.items() if name not in HOOK_VARIABLES}
+def run(
+    folder: Path, arguments: Sequence[str], stdin: bytes = b"", environ: Mapping[str, str] = {}
+) -> "subprocess.CompletedProcess[bytes]":
+    """Run a git command in a folder, whatever it answers. Every git command memloft runs goes through here. It never
+    stops to ask for a password: the user's git has to be signed in already."""
+    env = {name: value for name, value in os.environ.items() if name not in HOOK_VARIABLES}
+    env |= {"GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never", "SSH_ASKPASS_REQUIRE": "never", **environ}
     try:
-        done = subprocess.run(["git", "-C", str(folder), *arguments], capture_output=True, env=environ)
+        return subprocess.run(
+            ["git", "-C", str(folder), *arguments],
+            input=stdin,
+            capture_output=True,
+            env=env,
+            # Away from the terminal, where ssh would ask for a passphrase
+            start_new_session=True,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
     except FileNotFoundError as e:
         raise GitError("git isn't installed, or isn't on the PATH") from e
+
+
+def _git(folder: Path, *arguments: str) -> str | None:
+    """What a git command prints, or None if it fails, as it does outside a checkout."""
+    done = run(folder, arguments)
     return os.fsdecode(done.stdout).rstrip("\r\n") if done.returncode == 0 else None
