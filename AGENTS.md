@@ -45,3 +45,10 @@ A change isn't done until all of these pass. CI runs them on every pull request;
 - One logical change per commit. The subject says what changed; the body says why and how it was checked.
 - Update `README.md` in the same change when commands, layout or behavior it describes change.
 - Write docs and messages in plain, direct language.
+
+## Agent skills
+
+- A skill for agents that work on this repo (the steps for one kind of task) goes in `.agents/skills/<name>/SKILL.md`,
+  and links to the docs instead of repeating them.
+- Claude Code reads only `.claude/skills/`, which holds a pointer to each. Write the pointers with
+  `uv run --locked python tests/check_skills.py --fix`. `pytest` fails if one is missing or doesn't match.

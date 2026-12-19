@@ -237,7 +237,7 @@ Both run in the `pypi` environment, which only runs from `main` and `v*` tags.
 | Path | What |
 |---|---|
 | `src/memloft/` | the package; `cli.py` is the `memloft` command, `defaults.toml` the settings and their defaults |
-| `tests/` | its tests (pytest) |
+| `tests/` | its tests (pytest); `check_skills.py` checks the skills for coding agents working here, if there are any |
 | `docs/design.md` | the design |
 | `docs/cli.md` | the command-line interface: commands, options, output, exit codes, settings |
 | `pyproject.toml`, `uv.lock` | the project, its tools, and their pinned versions |
