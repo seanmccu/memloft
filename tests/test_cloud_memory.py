@@ -1,14 +1,17 @@
+import hashlib
 import json
 from pathlib import Path
 
 import pytest
 
 from memloft.cloud_memory import RECORDS, in_cloud, warning
+from memloft.files import any_length
 
 
 def put_record(claude: Path, folder: str, number: int, state: str) -> Path:
     """A record of a move, as Claude Code 2.1.353 writes it, with only what memloft reads."""
-    path = claude / RECORDS / f"hash-of-{folder.lower()}" / f"record-{number}" / "record.json"
+    name = hashlib.sha256(folder.encode()).hexdigest()
+    path = any_length(claude) / RECORDS / name / f"record-{number}" / "record.json"
     path.parent.mkdir(parents=True)
     path.write_text(json.dumps({"version": 2, "state": state, "folder": f"projects/{folder}/memory"}))
     return path
