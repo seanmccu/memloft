@@ -235,10 +235,16 @@ def test_a_file_that_doesnt_change_keeps_its_bytes() -> None:
     assert (done.machine, done.repo) == (odd, b'{"a": [1, 2], "b": 1}')
 
 
-def test_a_file_that_changes_keeps_its_layout() -> None:
+def test_a_file_that_changes_keeps_its_layout_but_for_windows_line_endings() -> None:
     old = b'\xef\xbb\xbf{\r\n    "name": "caf\xc3\xa9"\r\n}\r\n'
     new = plan(old, b'{"name": "caf\xc3\xa9", "new": 1.0}', {"name": "caf\u00e9"}).machine
-    assert new == b'\xef\xbb\xbf{\r\n    "name": "caf\xc3\xa9",\r\n    "new": 1.0\r\n}\r\n'
+    assert new == b'\xef\xbb\xbf{\n    "name": "caf\xc3\xa9",\n    "new": 1.0\n}\n'
+
+
+def test_the_memory_repos_file_gets_linux_line_endings_even_if_nothing_else_changes() -> None:
+    windows = b'{\r\n  "a": 1\r\n}\r\n'
+    done = plan(windows, windows, {"a": 1})
+    assert (done.machine, done.repo) == (windows, b'{\n  "a": 1\n}\n')
 
 
 @pytest.mark.parametrize("bad", [b"", b"{", b"[]", b"// text\n{}", b'{"a": NaN}', b'{"a": "\\ud800"}', b"\xff"])

@@ -110,7 +110,8 @@ def test_a_change_on_one_machine_reaches_the_other(remote: Path, first: Machine,
         first.put("build.md", text)
         assert first.sync().changes == (Change(note("build.md"), kind, Side.MACHINE),)
         assert second.sync().changes == (Change(note("build.md"), kind, Side.REPO),)
-        assert second.notes() == first.notes() == ({} if text is None else {"build.md": text})
+        assert first.notes() == ({} if text is None else {"build.md": text})
+        assert second.notes() == {name: kept.replace("\r\n", "\n") for name, kept in first.notes().items()}
 
 
 def test_a_rename_that_only_changes_upper_and_lower_case_reaches_the_other(
@@ -384,10 +385,30 @@ def test_a_link_in_the_memory_repo_is_left_out(first: Machine, second: Machine) 
     copy.push(private)
     outlook = second.look_ahead()
     assert {edit.file: edit.after for edit in outlook.edits if "MEMORY" not in edit.file.path} == {
-        note("café.md"): b"line\r\n\n",
+        note("café.md"): b"line\n\n",
         note("empty.md"): b"",
     }
     assert outlook.left_out == {note("link.md"): "not a regular file"}
+
+
+def test_windows_line_endings_in_the_memory_repo_are_converted_once(first: Machine, second: Machine) -> None:
+    first.put("build.md", "make\n")
+    first.sync()
+    copy = machine_sync.open_repo(first.home, URL)
+    folder = f"claude-code/repos/{APP}/memory"
+    copy.commit({f"{folder}/build.md": b"make\r\n", f"{folder}/test.md": b"pytest\r\n"}, "By hand", "pc")
+    copy.push(private)
+    expected = (
+        Change(note("build.md"), Kind.CHANGED, Side.MACHINE),
+        Change(note("test.md"), Kind.CHANGED, Side.MACHINE),
+        Change(note("test.md"), Kind.ADDED, Side.REPO),
+    )
+    assert first.look_ahead().conflicts == ()
+    assert first.state().waiting == first.sync().changes == expected
+    assert first.notes() == {"build.md": "make\n", "test.md": "pytest\n"}
+    second.sync()
+    assert second.notes() == first.notes()
+    assert first.sync().changes == second.sync().changes == first.state().waiting == ()
 
 
 def test_state_knows_the_memory_repo_as_of_the_last_fetch(first: Machine, second: Machine) -> None:
@@ -452,13 +473,13 @@ def test_skills_reach_the_other_machine(first: Machine, second: Machine) -> None
         assert last_message(first) == f"Sync skills/{name}/SKILL.md"
     edits = second.look_ahead().edits
     assert [(edit.file, edit.after) for edit in edits] == [
-        (skill("release"), b"one\r\n"),
-        (skill("review"), b"one\r\n"),
+        (skill("release"), b"one\n"),
+        (skill("review"), b"one\n"),
     ]
     arrives = tuple(Change(skill(name), Kind.ADDED, Side.REPO) for name in ("release", "review"))
     assert second.state().waiting == second.sync().changes == arrives
     skills = second.home.claude / "skills"
-    assert contents(skills) == {"release/SKILL.md": b"one\r\n", "review/SKILL.md": b"one\r\n"}
+    assert contents(skills) == {"release/SKILL.md": b"one\n", "review/SKILL.md": b"one\n"}
 
     shutil.rmtree(skills / "release")
     put(skills, "review/SKILL.md", b"two")
@@ -504,9 +525,9 @@ def test_rules_reach_the_other_machine(first: Machine, second: Machine) -> None:
     sent = (Change(style, Kind.ADDED, Side.MACHINE),)
     assert first.state().waiting == first.sync().changes == sent
     assert last_message(first) == "Sync rules/code/style.md"
-    assert [(edit.file, edit.after) for edit in second.look_ahead().edits] == [(style, b"one\r\n")]
+    assert [(edit.file, edit.after) for edit in second.look_ahead().edits] == [(style, b"one\n")]
     assert second.state().waiting == second.sync().changes == (Change(style, Kind.ADDED, Side.REPO),)
-    assert contents(second.home.claude / "rules") == {"code/style.md": b"one\r\n"}
+    assert contents(second.home.claude / "rules") == {"code/style.md": b"one\n"}
 
     put(second.home.claude, style.path, b"two")
     put(second.home.claude, git_rule.path, b"two")

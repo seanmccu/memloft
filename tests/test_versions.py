@@ -15,7 +15,13 @@ Run make.
 def test_claude_codes_bookkeeping_is_not_a_difference() -> None:
     later = NOTE.replace(b"11111111", b"22222222").replace(b"T10", b"T11")
     assert digest(later) == digest(NOTE)
-    assert digest(later.replace(b"\n", b"\r\n")) == digest(NOTE.replace(b"\n", b"\r\n"))
+
+
+def test_line_endings_are_not_a_difference() -> None:
+    windows = NOTE.replace(b"\n", b"\r\n")
+    mixed = NOTE.replace(b"\n", b"\r\n", 3)
+    assert digest(windows) == digest(mixed) == digest(NOTE)
+    assert conflict_name("build.md", windows) == conflict_name("build.md", mixed) == conflict_name("build.md", NOTE)
 
 
 def test_anything_else_is() -> None:

@@ -20,7 +20,7 @@ MARKER = "memloft.json"
 FOLDER = CLAUDE_CODE.name
 LAYOUT_FILES = {
     MARKER: (json.dumps({"layout": LAYOUT}) + "\n").encode(),
-    # Notes are kept byte for byte: git may not change their line endings
+    # memloft gives files Linux line endings itself: git may not change them
     f"{FOLDER}/.gitattributes": b"* -text\n",
 }
 # The memory repo's branch, as of the last fetch

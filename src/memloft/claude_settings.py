@@ -19,6 +19,7 @@ from memloft.agents import CLAUDE_CODE
 from memloft.manifest import Manifest, Pair
 from memloft.secret_values import holds_a_secret, is_secret, names_a_secret
 from memloft.sync import Side, Write
+from memloft.versions import lf
 
 SETTINGS = Pair(CLAUDE_CODE.settings, f"{CLAUDE_CODE.repo_home}/settings.json")
 
@@ -144,9 +145,10 @@ def plan(machine: bytes | None, repo: bytes | None, last: Mapping[str, Any], nev
     never = tuple(never_sync)
     ours, stored, base = (_shared(_separate_own_hooks(doc), local, never) for doc in (mine, theirs, last))
     merged = _merge(ours, stored, base)
+    to_repo = _updated(repo, theirs, stored, merged.theirs)
     return Plan(
         machine=_updated(machine, mine, ours, merged.mine),
-        repo=_updated(repo, theirs, stored, merged.theirs),
+        repo=None if to_repo is None else lf(to_repo),
         values=_object(merged.agreed),
         own_values=tuple(sorted(".".join(key) for key in merged.own)),
         held_back=tuple(sorted({".".join(key) for key in held | _lists_with_secrets(mine, local)})),
@@ -343,10 +345,11 @@ def _object(value: Any) -> dict[str, Any]:
 
 
 def _updated(old: bytes | None, doc: dict[str, Any], shared: Any, merged: Any) -> bytes | None:
-    """The file with what is shared in it replaced by the merged values. The same bytes if that changes nothing."""
+    """The file with what is shared in it replaced by the merged values, with Linux line endings. The same bytes
+    if that changes nothing."""
     if _same(shared, merged):
         return old
-    return layout(_object(_put_back(_separate_own_hooks(doc), shared, merged)), old or b"")
+    return lf(layout(_object(_put_back(_separate_own_hooks(doc), shared, merged)), old or b""))
 
 
 def _put_back(original: Any, shared: Any, merged: Any) -> Any:

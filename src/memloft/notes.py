@@ -12,7 +12,7 @@ from pathlib import Path
 
 from memloft.agents import CLAUDE_CODE
 from memloft.allowlist import INDEX, allowed
-from memloft.versions import original_name
+from memloft.versions import lf, original_name
 
 REPOS = CLAUDE_CODE.repo_projects
 # Where the files directly in ~/.claude go
@@ -26,7 +26,7 @@ RESTORING = ".memloft-restoring"
 
 @dataclass(frozen=True)
 class Notes:
-    files: dict[str, bytes]  # each note's path in the memory repo, and its text exactly as Claude Code wrote it
+    files: dict[str, bytes]  # each note's path in the memory repo, and its text, with Linux line endings
     conflicts: tuple[str, ...]  # notes left out: two folders of one project hold different versions
     left_out: Mapping[str, str] = field(default_factory=dict)  # notes memloft won't sync, and why
 
@@ -86,7 +86,7 @@ def gather(claude_projects: Path, projects: Mapping[str, Iterable[str]]) -> Note
             names |= found.notes.keys()
             left_out |= {repo_path(project, name): reason for name, reason in found.left_out.items()}
             for name, text in found.notes.items():
-                versions.setdefault(repo_path(project, name), set()).add(text)
+                versions.setdefault(repo_path(project, name), set()).add(lf(text))
         for name in look_alikes(names):
             left_out[repo_path(project, name)] = LOOK_ALIKE
     for path in left_out:
@@ -103,7 +103,7 @@ def with_claude_md(notes: Notes, claude: Path) -> Notes:
     found = read(claude, "", is_claude_md)
     return replace(
         notes,
-        files=notes.files | {f"{REPO_HOME}/{name}": text for name, text in found.notes.items()},
+        files=notes.files | {f"{REPO_HOME}/{name}": lf(text) for name, text in found.notes.items()},
         left_out={**notes.left_out, **{f"{REPO_HOME}/{name}": reason for name, reason in found.left_out.items()}},
     )
 
