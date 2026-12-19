@@ -17,6 +17,11 @@ def any_length(path: Path) -> Path:
     return Path(f"\\\\?\\UNC\\{full[2:]}" if full.startswith("\\\\") else f"\\\\?\\{full}")
 
 
+def is_a_link(path: Path) -> bool:
+    # To Python, a junction is a folder like any other
+    return path.is_symlink() or path.is_junction()
+
+
 def replace(path: Path, content: bytes) -> None:
     """Write content to path, creating its folder if needed."""
     path.parent.mkdir(parents=True, exist_ok=True)

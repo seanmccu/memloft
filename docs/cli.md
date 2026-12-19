@@ -235,7 +235,9 @@ It works before `init` or `join` too. It then lists the projects it finds, and `
 In the last three, `project` is the project's key, or `null` for a file in the home folder. `file` is always written with
 `/`:
 
-- **In a project,** it is the path inside it: `memory/<note>.md` or `CLAUDE.local.md`.
+- **In a project,** it is the path inside it: `memory/<note>.md` or `CLAUDE.local.md`. In `left_out`, it can also be a
+  folder, with a `/` at the end: `memory/<folder>/`, or `memory/` when that is a link. `memory/MEMORY.md` is there if
+  it has text that is in no note.
 - **In the home folder,** it is the full place, starting with `~/`: `~/.claude/CLAUDE.md`,
   `~/.claude/rules/<name>.md` or `~/.claude/skills/<name>/SKILL.md`. In `left_out`, a skill is its folder,
   `~/.claude/skills/<name>`, and `~/.claude/rules` or `~/.claude/skills` is all of them, when that folder is a link.

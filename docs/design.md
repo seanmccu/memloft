@@ -219,6 +219,9 @@ Some rules are there only so that nothing is lost:
   tell those from a deletion. To be rid of it everywhere, empty it, or delete it from the memory repo.
 - **Some files are left out,** on both sides, and reported: links, names Windows can't have, and names that differ only
   in upper and lower case or in how accents are stored, which would overwrite each other on Windows and macOS.
+- **What isn't a note is reported too,** since the user could think it is backed up: a folder in a memory folder, a file
+  that doesn't end in `.md`, and text that is only in `MEMORY.md`.
+- **A memory folder that is a link is left alone.** What it leads to can be anything, and something else manages it.
 
 ## The semantic pass
 
@@ -283,8 +286,9 @@ A line is `- [name](file.md) — description`, from the note's frontmatter, and 
 every machine writes the same list. A title Claude wrote in the index itself is replaced by the note's name.
 
 - **Other text in the file stays,** above the list. It isn't in any note, so dropping it would lose it. It stays on
-  that machine.
-- **The file is written only if it changes,** and never half of it, since a session can read it at any moment.
+  that machine, and `memloft status` says so. Titles don't count.
+- **The file is written only if it changes,** and never half of it, since a session can read it at any moment. If Claude
+  wrote to it in the meantime, the next sync does it.
 - **A folder with no notes and no `MEMORY.md` doesn't get one.** A folder whose notes were all deleted keeps an empty
   one, which is how a sync tells the two apart.
 

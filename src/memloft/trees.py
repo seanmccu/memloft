@@ -8,20 +8,14 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 
 from memloft.allowlist import allowed
+from memloft.files import is_a_link
 from memloft.manifest import Manifest, Pair
 from memloft.notes import RESTORING, Snapshot
 from memloft.sync import Preview, Result, Side, preview, sync_snapshots, was_started_over
 
-LINK = "it is a link, so something else manages it"
-
 # What is in such a folder, by path in it: a file's contents, or None for what isn't a regular file. What isn't on the
 # allowlist isn't opened, and has nothing or None
 Listing = Mapping[str, bytes | None]
-
-
-def is_a_link(path: Path) -> bool:
-    # To Python, a junction is a folder like any other
-    return path.is_symlink() or path.is_junction()
 
 
 def walk(folder: Path, inside: str = "") -> Iterator[tuple[str, os.DirEntry[str]]]:

@@ -5,23 +5,20 @@ that isn't synced is left alone as a whole, on both sides: no second version goe
 
 import os
 import posixpath
-import re
 from collections import defaultdict
 from collections.abc import Iterable, Mapping
 from pathlib import Path
 
 from memloft.allowlist import allowed
+from memloft.files import is_a_link
 from memloft.manifest import Pair
-from memloft.notes import REPO_HOME, portable
-from memloft.trees import LINK, Listing, Tree, is_a_link
+from memloft.notes import LINK, LITTER, REPO_HOME, portable
+from memloft.trees import Listing, Tree
 
 NAME = "SKILL.md"
 PAIR = Pair("skills", f"{REPO_HOME}/skills")
 
 MORE_FILES = f"it has more files than its {NAME}, and memloft can't sync those yet"
-
-# Files nobody put in a skill: what macOS and Windows make by themselves, and what a memloft that was cut off left
-NOT_ITS_OWN = re.compile(r"\.ds_store|desktop\.ini|thumbs\.db|\.memloft-.*\.tmp", re.IGNORECASE)
 
 
 def _listing(folder: Path) -> dict[str, bytes | None]:
@@ -63,7 +60,7 @@ def _problem(skill: str, files: Listing) -> str | None:
         return LINK if files[""] is None else "a file has the name of its folder"
     if not portable(skill) or skill.endswith((".", " ")):
         return "Windows doesn't allow this name"
-    if any(not _synced(f"{skill}/{name}") and not NOT_ITS_OWN.fullmatch(name) for name in files):
+    if any(not _synced(f"{skill}/{name}") and not LITTER.fullmatch(name) for name in files):
         return MORE_FILES
     if any(text is None for name, text in files.items() if _synced(f"{skill}/{name}")):
         return f"its {NAME} isn't a regular file"

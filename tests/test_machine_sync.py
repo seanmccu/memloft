@@ -20,11 +20,10 @@ from memloft.git import GitError
 from memloft.github import PullRequestError
 from memloft.home import Home
 from memloft.machine_sync import Change, File, Kind, NotReady, Outlook, Report, Scope, State
-from memloft.notes import gather, project_folder, repo_folder
+from memloft.notes import IN_A_FOLDER, LINK, NOT_MD, gather, project_folder, repo_folder
 from memloft.proposals import CLAUDE_MD
 from memloft.skills import MORE_FILES
-from memloft.sync import Side
-from memloft.trees import LINK
+from memloft.sync import OWN_TEXT, Side
 from memloft.versions import conflict_name
 from memloft.working_copy import WorkingCopy, git
 
@@ -708,6 +707,20 @@ def test_settings_json_stays_as_it_is_on_both_sides(first: Machine, second: Mach
     assert git(second.home.repo, "show", f"origin/HEAD:{stored}") == '{"model": "opus"}'
 
 
+def test_a_memory_folder_that_is_a_link_is_left_out(first: Machine, second: Machine, tmp_path: Path) -> None:
+    put(tmp_path / "elsewhere", "private.md", b"private")
+    memory = first.home.claude_projects / first.scope.projects[APP][0] / "memory"
+    memory.parent.mkdir(parents=True, exist_ok=True)
+    link(memory, tmp_path / "elsewhere")
+    assert gather(first.home.claude_projects, first.scope.projects).files == {}
+    second.put("build.md", "make")
+    second.sync()
+    for left_out in (first.look_ahead().left_out, first.sync().left_out, first.state().left_out):
+        assert left_out == {File(APP, "memory/"): LINK}
+    assert first.state().waiting == ()
+    assert contents(tmp_path / "elsewhere") == {"private.md": b"private"}
+
+
 def test_a_projects_claude_local_md_reaches_its_checkout_on_another_machine(first: Machine, second: Machine) -> None:
     (here,), (there,) = add_checkouts(first, "work"), add_checkouts(second, "elsewhere")
     (here / "CLAUDE.local.md").write_bytes(b"mine")
@@ -740,8 +753,16 @@ def test_what_isnt_synced_is_named_before_and_by_the_sync(first: Machine) -> Non
     subprocess.run(["git", "-C", str(path), "add", "--force", "CLAUDE.local.md"], check=True, env=without_git_dir())
     put(first.home.claude, "skills/deploy/SKILL.md", b"run it")
     put(first.home.claude, "skills/deploy/run.sh", b"run")
+    first.put("deeper/note.md", "one")
+    first.put("data.json", "{}")
+    first.put("MEMORY.md", "Always use tabs.\n")
     left_out = first.look_ahead().left_out
-    assert left_out.keys() == {File(None, "skills/deploy"), LOCAL}
+    assert {file: why for file, why in left_out.items() if file.path.startswith("memory/")} == {
+        File(APP, "memory/deeper/"): IN_A_FOLDER,
+        File(APP, "memory/data.json"): NOT_MD,
+        File(APP, "memory/MEMORY.md"): OWN_TEXT,
+    }
+    assert {File(None, "skills/deploy"), LOCAL} < left_out.keys()
     assert first.sync().left_out == left_out
     assert first.state().waiting == ()
 

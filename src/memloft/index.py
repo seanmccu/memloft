@@ -22,8 +22,14 @@ def rebuild(folder: Path) -> bool:
     new = _wanted(old, notes)
     if new is None or new == old:
         return False
-    files.replace(folder / INDEX, new)
-    return True
+    # Claude can have written to it since it was read. Then it stays as it is now, and the next sync lists the notes
+    return files.replace_unchanged(folder / INDEX, old, new)
+
+
+def has_own_text(folder: Path) -> bool:
+    """Whether a folder's MEMORY.md says something that is in no note, besides titles."""
+    index = folder / INDEX
+    return index.exists() and any(line.strip() and not line.startswith("#") for line in _own_lines(index.read_bytes()))
 
 
 def preview(folder: Path, before: Mapping[str, bytes], after: Mapping[str, bytes]) -> tuple[bytes | None, bytes | None]:
@@ -54,12 +60,17 @@ def contents(notes: Mapping[str, bytes], old: bytes = b"") -> bytes:
 
     Its index lines are dropped and made again. Anything else in it is only there, not in a note, so it stays, above
     the list."""
-    # surrogateescape gives back the same bytes, even those that aren't UTF-8
-    lines = old.decode("utf-8", "surrogateescape").replace("\r\n", "\n").split("\n")
-    kept = "\n".join(line for line in lines if not ENTRY.match(line)).strip("\n")
+    kept = "\n".join(_own_lines(old)).strip("\n")
     entries = "".join(entry(name, note) + "\n" for name, note in sorted(notes.items()))
     parts = [kept + "\n" if kept.strip() else "", entries]
     return "\n".join(part for part in parts if part).encode("utf-8", "surrogateescape")
+
+
+def _own_lines(index: bytes) -> list[str]:
+    """The lines of a MEMORY.md that don't list a note."""
+    # surrogateescape gives back the same bytes, even those that aren't UTF-8
+    lines = index.decode("utf-8", "surrogateescape").replace("\r\n", "\n").split("\n")
+    return [line for line in lines if not ENTRY.match(line)]
 
 
 def entry(file: str, note: bytes) -> str:

@@ -9,13 +9,14 @@ from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from enum import StrEnum
 
-from memloft import index, lock, manifest, personal, trees
+from memloft import index, lock, manifest, personal
 from memloft.agents import CLAUDE_CODE
 from memloft.allowlist import INDEX
+from memloft.files import is_a_link
 from memloft.git import GitError
 from memloft.home import Home
 from memloft.manifest import Manifest
-from memloft.notes import REPO_HOME, is_claude_md, memory_place, project_folder, repo_folder, sort_out
+from memloft.notes import LINK, REPO_HOME, is_claude_md, memory_place, project_folder, repo_folder, sort_out
 from memloft.personal import checkout_conflicts, preview_checkouts, sync_checkouts
 from memloft.progress import FETCHING, PUSHING, Step
 from memloft.rules import RULES
@@ -33,7 +34,6 @@ from memloft.sync import (
     sync_project,
     waiting_conflicts,
 )
-from memloft.trees import is_a_link
 from memloft.versions import lf, original_name
 from memloft.working_copy import WorkingCopy
 
@@ -241,7 +241,7 @@ def _merge(home: Home, copy: WorkingCopy, scope: Scope, last: Manifest) -> tuple
         for tree in TREES:
             name = tree.pair.machine
             if is_a_link(home.claude / name):
-                results.append((None, "", Result((), (), {name: trees.LINK}, ())))
+                results.append((None, "", Result((), (), {name: LINK}, ())))
             else:
                 last, result = tree.sync(home.claude, copy.files, last)
                 results.append((None, f"{name}/", result))
@@ -299,7 +299,7 @@ def _previews(home: Home, copy: WorkingCopy, scope: Scope, last: Manifest) -> _P
         for tree in TREES:
             name = tree.pair.machine
             if is_a_link(home.claude / name):
-                previews.left_out[File(None, name)] = trees.LINK
+                previews.left_out[File(None, name)] = LINK
             else:
                 previews.files.append((None, f"{name}/", tree.preview(home.claude, stored[tree.pair.repo], last)))
     for project, folders in scope.projects.items():
