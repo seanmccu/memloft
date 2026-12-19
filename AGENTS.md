@@ -12,6 +12,8 @@ uv run --locked mypy
 uv run --locked pytest
 ```
 
+`pytest` also fails below 95% coverage. Add `--no-cov` when you run only some of the tests.
+
 A change isn't done until all of these pass. CI runs them on every pull request; run them before you push.
 
 ## Code
@@ -19,7 +21,8 @@ A change isn't done until all of these pass. CI runs them on every pull request;
 - Python 3.12 or newer, fully typed: mypy runs in strict mode on `src/` and `tests/`.
 - Every change in behavior comes with a test that fails without it.
 - Keep functions small and side effects at the edges: the command line in `cli.py`, logic elsewhere, so tests
-  need no terminal, network or files.
+  need no terminal and no network. They do use real files and real git repos, in temporary folders: most of what can go
+  wrong is there.
 - Standard library first. A new dependency goes through `uv add` (or `uv add --dev`), which pins it in `uv.lock`;
   say why it's needed in the pull request.
 

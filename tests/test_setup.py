@@ -15,7 +15,7 @@ from memloft.settings import SettingsError
 from memloft.setup import SetupError
 
 NOTE = "claude-code/repos/github.com/you/app/memory/build.md"
-NOTES = Notes({NOTE: b"line\r\nline\n\xff"}, ())
+NOTES = Notes({NOTE: b"line\r\nline\n\xff"})
 
 
 def machine(tmp_path: Path, name: str) -> Home:
@@ -79,7 +79,7 @@ def test_setting_up_forgets_the_last_sync_of_an_earlier_setup(remote: Path, tmp_
 
 
 def test_init_with_no_notes_still_sets_up_the_repo(remote: Path, tmp_path: Path) -> None:
-    init(machine(tmp_path, "first"), Notes({}, ()))
+    init(machine(tmp_path, "first"), Notes({}))
     join(machine(tmp_path, "second"))
 
 
@@ -175,7 +175,7 @@ def test_running_init_again_after_a_failed_push_finishes_the_job(
         broken.setattr(working_copy.WorkingCopy, "push", fail)
         with pytest.raises(GitError, match="network"):
             init(home)
-    init(home, Notes({**NOTES.files, f"{NOTE}x.md": b"written since"}, ()))
+    init(home, Notes({**NOTES.files, f"{NOTE}x.md": b"written since"}))
     assert commits(remote) == 1
     assert (home.repo / f"{NOTE}x.md").read_bytes() == b"written since"
 

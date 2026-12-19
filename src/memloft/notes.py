@@ -12,13 +12,20 @@ from pathlib import Path
 
 from memloft.agents import CLAUDE_CODE
 from memloft.allowlist import INDEX, allowed
+from memloft.files import is_a_link
 from memloft.versions import lf, original_name
 
 REPOS = CLAUDE_CODE.repo_projects
 # Where the files directly in ~/.claude go
 REPO_HOME = CLAUDE_CODE.repo_home
 
+LINK = "it is a link, so something else manages it"
+IN_A_FOLDER = "only the notes directly in the memory folder are"
+NOT_MD = "its name doesn't end in .md"
 LOOK_ALIKE = "another file's name differs only in upper and lower case or in how accents are stored"
+
+# Files nobody put there: what macOS and Windows make by themselves, and what a memloft that was cut off left
+LITTER = re.compile(r"\.ds_store|desktop\.ini|thumbs\.db|\.memloft-.*\.tmp", re.IGNORECASE)
 
 # In a folder while a sync brings its files back. Left there, it says that the sync was cut short.
 RESTORING = ".memloft-restoring"
@@ -27,8 +34,6 @@ RESTORING = ".memloft-restoring"
 @dataclass(frozen=True)
 class Notes:
     files: dict[str, bytes]  # each note's path in the memory repo, and its text, with Linux line endings
-    conflicts: tuple[str, ...]  # notes left out: two folders of one project hold different versions
-    left_out: Mapping[str, str] = field(default_factory=dict)  # notes memloft won't sync, and why
 
     @property
     def projects(self) -> int:
@@ -76,36 +81,48 @@ def memory_place(folder: str) -> str:
 
 
 def gather(claude_projects: Path, projects: Mapping[str, Iterable[str]]) -> Notes:
-    """Every project's notes. projects holds each project's key and its folders in claude_projects."""
+    """Every project's notes. projects holds each project's key and its folders in claude_projects.
+
+    A note that two folders of one project hold different versions of isn't in it: a sync can keep both."""
     versions: dict[str, set[bytes]] = {}
-    left_out: dict[str, str] = {}
+    left_out: set[str] = set()
     for project, folders in projects.items():
         names: set[str] = set()
-        for folder in folders:
+        for folder in without_links(claude_projects, folders):
             found = read(claude_projects / folder / "memory", memory_place(folder))
             names |= found.notes.keys()
-            left_out |= {repo_path(project, name): reason for name, reason in found.left_out.items()}
+            left_out |= {repo_path(project, name) for name in found.left_out}
             for name, text in found.notes.items():
                 versions.setdefault(repo_path(project, name), set()).add(lf(text))
-        for name in look_alikes(names):
-            left_out[repo_path(project, name)] = LOOK_ALIKE
-    for path in left_out:
-        versions.pop(path, None)
+        left_out |= {repo_path(project, name) for name in look_alikes(names)}
     return Notes(
-        files={path: next(iter(texts)) for path, texts in versions.items() if len(texts) == 1},
-        conflicts=tuple(path for path, texts in versions.items() if len(texts) > 1),
-        left_out=left_out,
+        {path: next(iter(texts)) for path, texts in versions.items() if len(texts) == 1 and path not in left_out}
     )
+
+
+def without_links(claude_projects: Path, folders: Iterable[str]) -> list[str]:
+    """The project folders whose memory isn't a link. What a link leads to isn't the project's to sync."""
+    return [folder for folder in folders if not is_a_link(claude_projects / folder / "memory")]
+
+
+def not_notes(memory: Path) -> dict[str, str]:
+    """What is in a project's memory folder but isn't a note, and why it isn't synced. MEMORY.md isn't one of them, and
+    neither is what a program leaves there."""
+    if not memory.is_dir():
+        return {}
+    with os.scandir(memory) as entries:
+        found = {entry.name: entry.is_dir() for entry in entries}
+    return {
+        f"{name}/" if is_folder else name: IN_A_FOLDER if is_folder else NOT_MD
+        for name, is_folder in sorted(found.items())
+        if not name.startswith(".") and not LITTER.fullmatch(name) and not name.endswith(".md")
+    }
 
 
 def with_claude_md(notes: Notes, claude: Path) -> Notes:
     """The notes, and the user's own CLAUDE.md. claude is ~/.claude."""
     found = read(claude, "", is_claude_md)
-    return replace(
-        notes,
-        files=notes.files | {f"{REPO_HOME}/{name}": lf(text) for name, text in found.notes.items()},
-        left_out={**notes.left_out, **{f"{REPO_HOME}/{name}": reason for name, reason in found.left_out.items()}},
-    )
+    return Notes(notes.files | {f"{REPO_HOME}/{name}": lf(text) for name, text in found.notes.items()})
 
 
 def is_claude_md(path: str) -> bool:
@@ -176,3 +193,9 @@ def portable(name: str) -> bool:
     """Whether every system can have a file of this name. git on Windows can't check out a repo that holds another."""
     device = re.fullmatch(r"(con|prn|aux|nul|com[1-9]|lpt[1-9])", name.split(".")[0].rstrip(), re.IGNORECASE)
     return device is None and re.search(r'[<>:"|?*\\\x00-\x1f]', name) is None
+
+
+def portable_path(path: str) -> bool:
+    """Whether every system can have each folder in a path, and the file or folder at its end. Windows drops a dot or
+    space at the end of a folder's name."""
+    return all(portable(part) and not part.endswith((".", " ")) for part in path.split("/"))

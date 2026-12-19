@@ -11,10 +11,9 @@ import pytest
 from test_skills import PROJECT, contents, link, put
 
 from memloft.manifest import Manifest
-from memloft.notes import LOOK_ALIKE
+from memloft.notes import LINK, LOOK_ALIKE
 from memloft.rules import A_FOLDER, IN_A_FILE, IN_A_LINK, RULES
 from memloft.sync import Result, sync_project
-from memloft.trees import LINK
 from memloft.versions import conflict_name
 
 

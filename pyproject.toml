@@ -11,7 +11,7 @@ dependencies = []
 memloft = "memloft.cli:main"
 
 [dependency-groups]
-dev = ["pytest>=9", "pytest-xdist>=3", "ruff>=0.17", "mypy>=2"]
+dev = ["pytest>=9", "pytest-cov>=7", "pytest-xdist>=3", "ruff>=0.17", "mypy>=2"]
 
 [build-system]
 requires = ["uv_build==0.13.10"]
@@ -25,7 +25,16 @@ exclude-newer = "14 days"
 testpaths = ["tests"]
 # In parallel, one worker per CPU, with no cap: most of the time goes to starting git, which is slow on Windows. On a
 # PC with 24 CPUs, 24 workers take half as long as 8 (2 minutes, not 4).
-addopts = "-q -n auto"
+addopts = "-q -n auto --cov=memloft"
+
+[tool.coverage.run]
+branch = true
+
+[tool.coverage.report]
+# Of lines and branches. Each system runs some code that others can't, such as the lock, so none of them reaches 100%
+fail_under = 95
+skip_covered = true
+show_missing = true
 
 [tool.ruff]
 line-length = 120

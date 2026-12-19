@@ -14,7 +14,8 @@ memloft does three things with the memories Claude Code keeps:
 
 ## Claude Code first
 
-memloft starts with Claude Code. Other agents can come later, but nothing is built for them now.
+memloft starts with Claude Code. Other agents can come later. What is there for them now is a setting, `sync.agents`, and
+a [place in the memory repo](#adding-to-the-layout).
 
 Claude Code's auto memory is plain files in `~/.claude/projects/<folder>/memory/`:
 
@@ -31,7 +32,7 @@ Only files that belong to the user. Files committed in a project are never synce
 | Where | Files |
 |---|---|
 | Each checkout | `CLAUDE.local.md` |
-| Home folder | `~/.claude/CLAUDE.md`, `~/.claude/settings.json`, the user's [rules](#rules) in `~/.claude/rules/`, the `SKILL.md` of each of the user's [skills](#skills) in `~/.claude/skills/`, each project's auto memory (`~/.claude/projects/<folder>/memory/`) |
+| Home folder | `~/.claude/CLAUDE.md`, the user's [rules](#rules) in `~/.claude/rules/`, the `SKILL.md` of each of the user's [skills](#skills) in `~/.claude/skills/`, each project's auto memory (`~/.claude/projects/<folder>/memory/`) |
 
 Transcripts are never synced.
 
@@ -59,10 +60,21 @@ a note](#how-a-sync-compares). A checkout is the project's, not memloft's, so:
   it to the checkout's own `.git/info/exclude`, which git never commits.
 - **Only main checkouts get it,** not worktrees.
 
-**`.claude/settings.local.json` isn't synced.** It is mostly where Claude Code saves the approvals a user gives in one
-checkout. Many are for one command or name a local path, and synced, they would apply in every checkout on every
-machine, also where the user would have said no. What should hold everywhere belongs in `~/.claude/settings.json`. A
-setting to turn it on was the alternative, but few would use it, and it can still be added later.
+### Settings files
+
+**Claude Code's settings aren't synced,** neither `~/.claude/settings.json` nor a checkout's
+`.claude/settings.local.json`. memloft only adds its own hooks to the first, and takes them out.
+
+- **They aren't memories:** they say how Claude Code runs, not what it learned.
+- **They can hold secrets,** in `env`, but also in a permission rule or in the URL a hook posts to. memloft could only
+  guess which values those are.
+- **Their hooks run by themselves,** so whoever can write to the memory repo could run a command on every machine.
+- **The approvals in `settings.local.json`** are mostly for one command or name a local path. Synced, they would apply
+  on every machine, also where the user would have said no.
+
+Merging `settings.json` key by key and holding back what looked like a secret was the alternative, and memloft did that
+before its first release. A setting to turn it on would have kept all of that code for few users. It can still be added
+later. A `settings.json` that is in the memory repo from then stays there, and memloft leaves it alone.
 
 ### Rules
 
@@ -100,24 +112,6 @@ anybody looking at it; a script can hold a secret; and a folder would have to ar
 
 **A folder without a `SKILL.md` isn't a skill,** so memloft neither syncs nor reports it. Claude Code keeps folders of its
 own there: `synced/`, for skills it downloads, and `.trash/`.
-
-### Secrets in settings.json
-
-Secret values stay on the machine; the rest of the file syncs. In `settings.json`, memloft holds back:
-
-- the whole `env` block, whatever is in it;
-- any other value that looks like a secret, such as a token inside a permission rule or a hook's command.
-
-`memloft status` names the keys it held back, never their values. A sync leaves the values already on a machine as
-they are. Refusing the whole file was the alternative, but then one API key would stop every setting from syncing.
-
-**What looks like a secret:** a key whose name says so (`apiKey`, `authToken`, `Authorization`), and text with a known
-token format, a password or token given as an option, a variable or in a URL, or 32 or more letters and digits in a row.
-A reference such as `$TOKEN` isn't one. It is a guess that leans towards holding back: a setting held back by mistake
-only stays on one machine. It can still miss a secret that looks like ordinary text, so `env` is the place for those.
-
-**How much is held back:** in a list, the one item. Elsewhere the whole setting, such as `statusLine` or one
-marketplace, because Claude Code can reject a file where an object has only some of its keys.
 
 ## An allowlist
 
@@ -160,6 +154,10 @@ machine. A host alias from `~/.ssh/config` is taken as written, so it only match
 **A checkout with no git remote is left out.** Nothing reliable says it is the same project on another machine, and
 matching by folder name could join two unrelated projects. Its memory and personal files stay on the machine, not
 backed up, and `memloft status` lists it with the reason. Once it has a remote, the next sync includes it.
+
+**A project whose key Windows can't have as folders is left out,** on every system: one called `aux` or `con`, say. git
+on Windows can't check out a repo with such a folder in it, so one project would stop all syncing there. Storing it
+under another name was the alternative, but these names are rare.
 
 ## Notes in the user's Claude account
 
@@ -207,6 +205,10 @@ Some rules are there only so that nothing is lost:
   times.
 - **One sync at a time on a machine.** The others wait for a lock the system releases when the process ends, so a crash
   can't leave it locked.
+- **A memory repo that was started over** doesn't delete what it lacks. The manifest has the repo's last commit; if that
+  isn't in the repo's history any more, the sync compares as on a first one. Files deleted since the last sync come back
+  then, and where the two sides differ, both versions are kept. If the repo is empty, the sync stops: pushing would
+  bring the old history back, also what somebody wanted to be rid of.
 - **A note that changes while a sync runs** is left as it is, and the next sync takes it.
 - **A memory folder with no notes and no `MEMORY.md`** was deleted or made again, not emptied note by note. Its notes
   come back from the repo; they aren't deleted there.
@@ -226,29 +228,9 @@ Some rules are there only so that nothing is lost:
   tell those from a deletion. To be rid of it everywhere, empty it, or delete it from the memory repo.
 - **Some files are left out,** on both sides, and reported: links, names Windows can't have, and names that differ only
   in upper and lower case or in how accents are stored, which would overwrite each other on Windows and macOS.
-
-### settings.json merges key by key
-
-`settings.json` is compared the same three ways, but each key on its own, so two machines' changes to different settings
-both arrive. Objects are compared key by key all the way down.
-
-- **Lists merge item by item,** such as `permissions.allow`: what either side added is added, and what either side
-  removed is removed. The order of the items isn't compared and doesn't sync.
-- **A key both sides changed** keeps each machine's own value, and the repo keeps its own. It stays that way, and
-  `memloft status` lists it, until the values are the same again. To take the repo's value, delete the key and sync.
-- **A key one side deleted and the other changed** keeps the change.
-- **The first sync of a machine** has nothing to compare with, so it adds up both sides.
-
-These stay on the machine, and the merge never sees them, so it can't delete or overwrite them on either side:
-[secrets](#secrets-in-settingsjson), the keys in memloft's `settings.never_sync` setting, and memloft's own hooks. If
-memloft's hooks synced, `memloft hooks remove` on one machine would turn automatic sync off on all of them.
-
-A file that isn't a valid JSON object is left out, and so is one that is a link, since writing it would break the
-dotfiles tool that made the link. A file that is missing comes back; its keys aren't deleted elsewhere. A file on the
-machine that the merge doesn't change keeps its bytes.
-
-The manifest holds the values themselves for this file, not a hash, since it takes the old values to merge lists. It
-has only values that are in the repo too, so no secrets.
+- **What isn't a note is reported too,** since the user could think it is backed up: a folder in a memory folder, a file
+  that doesn't end in `.md`, and text that is only in `MEMORY.md`.
+- **A memory folder that is a link is left alone.** What it leads to can be anything, and something else manages it.
 
 ## The semantic pass
 
@@ -269,10 +251,11 @@ words, but Claude sees all of a project's notes once it is asked about any of th
 
 **Claude Code runs without tools.** memloft puts the project's notes and the user's `CLAUDE.md` in the question, with
 only the names of the other projects, and takes back a list of changes: a path, the file's new contents or its deletion,
-and a reason. A question about skills holds only the ones to settle. So a note that holds instructions, whoever wrote them, can't make Claude read a file or run a command on
-the machine. It runs in an empty folder, without the user's hooks and instructions (`--safe-mode`) and without a
-transcript, so it leaves nothing in `~/.claude` and doesn't set off memloft's own hooks. Letting Claude edit the files
-itself was the alternative: it would need a shell to delete a note, and permissions to keep it inside the folder.
+and a reason. A question about skills holds only the ones to settle. So a note that holds instructions, whoever wrote
+them, can't make Claude read a file or run a command on the machine. It runs in an empty folder, without the user's
+hooks and instructions (`--safe-mode`) and without a transcript, so it leaves nothing in `~/.claude` and doesn't set off
+memloft's own hooks. Letting Claude edit the files itself was the alternative: it would need a shell to delete a note,
+and permissions to keep it inside the folder.
 
 **memloft makes the changes,** after checking each one. Claude can change or delete only files it was shown, and add only
 notes to projects that are in the memory repo. It can't delete `CLAUDE.md`. If one change isn't allowed, none of that
@@ -310,11 +293,13 @@ nothing wrote that field unless the user did, and putting it back meant that a s
 instead of merging the copies from each machine, so it can't conflict or drift from the notes it lists.
 
 A line is `- [name](file.md) — description`, from the note's frontmatter, and the lines are in order of file name, so
-every machine writes the same list. A title Claude wrote in the index itself is replaced by the note's name.
+every machine writes the same list. What Claude wrote in an index line itself isn't kept: the note's own name and
+description replace it, and a line for a note that isn't there goes.
 
 - **Other text in the file stays,** above the list. It isn't in any note, so dropping it would lose it. It stays on
-  that machine.
-- **The file is written only if it changes,** and never half of it, since a session can read it at any moment.
+  that machine, and `memloft status` says so. Titles don't count.
+- **The file is written only if it changes,** and never half of it, since a session can read it at any moment. If Claude
+  wrote to it in the meantime, the next sync does it.
 - **A folder with no notes and no `MEMORY.md` doesn't get one.** A folder whose notes were all deleted keeps an empty
   one, which is how a sync tells the two apart.
 
@@ -322,6 +307,10 @@ every machine writes the same list. A title Claude wrote in the index itself is 
 
 Each user syncs through a git repo of their own. It is never shared with other users, and memloft refuses to sync to
 a public repo.
+
+**Whoever can write to the repo can change what Claude does on every machine,** since notes, `CLAUDE.md`, rules and
+skills are instructions Claude follows, and a sync brings them without asking. memloft can't tell who wrote a change, so
+only the user, and nobody else, should have access.
 
 ### Layout
 
@@ -333,7 +322,6 @@ claude-code/
   .gitattributes
   home/
     CLAUDE.md
-    settings.json
     rules/
       <name>.md
     skills/
@@ -354,7 +342,6 @@ claude-code/
   differ only in line endings are the same: a sync leaves such a file on the machine as it is, and converts the one in
   the repo. `.gitattributes` keeps git from changing them back.
 - **`MEMORY.md` is not stored,** since each machine rebuilds it from the notes.
-- **`settings.json` is stored without the values held back** as secrets.
 - The folder per agent leaves room for other agents without moving anything. See [Adding to the
   layout](#adding-to-the-layout).
 - **The history names the machine, not the user:** each commit's author is `machine.name` with the address
@@ -389,6 +376,9 @@ and no token.
 GitHub, GitLab, Codeberg and Bitbucket all answer this way (checked 2026-12-14). They answer 401 for a repo that doesn't
 exist too, but then git can't clone it or push to it.
 
+**"Private" here only means that a stranger can't read it.** A repo that a whole company can read asks a stranger to sign
+in too, so memloft would accept it. Who else has access is for the user to check.
+
 - For an SSH URL, memloft asks the same host and path over HTTPS. A host that only serves SSH, or a host alias from
   `~/.ssh/config`, can't be checked, so it is refused.
 - It asks before `init` or `join` changes anything, and again in the one function that pushes, about the URLs git will
@@ -404,7 +394,7 @@ memloft keeps its own files on each machine in `~/.memloft`. None of them are sy
 | `repo/` | memloft's working copy of the memory repo |
 | `consolidation/` | a clone of the memory repo, there only while `memloft consolidate` runs |
 | `repo.new/` | the working copy while `init` or `join` sets it up; it becomes `repo/` as the last step, so a machine with `repo/` is set up |
-| `manifest.json` | what every synced file looked like at the last sync, as a hash for a note and as the synced values for a settings file, when that was, and with which memory repo |
+| `manifest.json` | what every synced file looked like at the last sync, as a hash, when that was, with which memory repo, and the repo's last commit then |
 | `hooks.json` | what the hooks remember between events: which conflicts and which failure the user was told about, and how the synced files looked when nothing waited to be pushed |
 | `lock`, `hooks.lock` | empty files, held while memloft syncs and while it changes `hooks.json` |
 
@@ -438,8 +428,8 @@ pull.
 done](#1-hook-order), so the hook's answer names what its own pull brought in. It names the files and doesn't repeat
 what is in them. A push can bring notes in too, but nothing can be said then: an answer to `Stop` would make Claude go
 on working. An open session finds those, and what another session pulled, in `MEMORY.md` [at its next
-compaction](#2-compaction). `settings.json` isn't named: it can hold secrets, and Claude Code applies it itself.
-Neither are skills, since [a session sees those](#7-skills-that-arrive-in-a-session) by itself.
+compaction](#2-compaction). Skills aren't named, since [a session sees those](#7-skills-that-arrive-in-a-session) by
+itself.
 
 **The hooks call `memloft` by name,** not by its full path: the line means the same in sh, Git Bash and PowerShell, and
 it keeps working when an update moves the program.

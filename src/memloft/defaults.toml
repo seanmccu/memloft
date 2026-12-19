@@ -18,9 +18,6 @@ agents = ["claude-code"]
 instructions = true
 
 [checkouts]
-# Folders to search for checkouts Claude Code hasn't opened on this machine yet
+# Folders to search for checkouts Claude Code hasn't opened on this machine yet, such as ["~/git", "~/work"]. Each one
+# is a full path, or starts with ~/
 folders = []
-
-[settings]
-# Keys in Claude Code's settings.json that stay on this machine
-never_sync = []

@@ -59,7 +59,6 @@ class Settings:
     repo_url: str | None
     machine_name: str
     checkout_folders: tuple[Path, ...]
-    never_sync: tuple[str, ...]
     sync_instructions: bool
     agents: tuple[str, ...]  # those that are on, without names memloft doesn't know
 
@@ -161,7 +160,6 @@ def resolve(
         for name in names_on
         if name not in known_agents
     ]
-    never = found["settings.never_sync"].value
     return Settings(
         file=file,
         all=tuple(found.values()),
@@ -169,7 +167,6 @@ def resolve(
         repo_url=url.value if isinstance(url.value, str) else None,
         machine_name=name if isinstance(name, str) else host,
         checkout_folders=tuple(checkout_folders),
-        never_sync=tuple(never) if isinstance(never, list) else (),
         sync_instructions=found["sync.instructions"].value is True,
         agents=tuple(name for name in known_agents if name in names_on),
     )

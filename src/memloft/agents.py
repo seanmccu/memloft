@@ -14,7 +14,7 @@ class Agent:
     patterns: tuple[
         str, ...
     ]  # the allowlist: the only paths in folder memloft reads to sync. allowlist.py matches them
-    settings: str  # the file in folder that its hooks are in
+    settings: str  # the file in folder that its hooks are in. It isn't synced
     # The events memloft uses, and how many seconds the agent gives each hook before it goes on without it. Cutting a
     # sync off loses nothing: the next one finishes it
     hooks: Mapping[str, int]
@@ -42,7 +42,6 @@ CLAUDE_CODE = Agent(
     # folders, or none
     patterns=(
         "projects/*/memory/*.md",
-        "settings.json",
         "CLAUDE.md",
         # A second version of it, from a conflict
         f"CLAUDE.conflict-{'[0-9a-f]' * 12}*.md",

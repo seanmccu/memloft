@@ -7,8 +7,8 @@ from pathlib import Path
 
 from memloft.allowlist import allowed
 from memloft.manifest import Pair
-from memloft.notes import REPO_HOME, folded, folders_of, portable
-from memloft.trees import LINK, Listing, Tree, walk
+from memloft.notes import LINK, REPO_HOME, folded, folders_of, portable_path
+from memloft.trees import Listing, Tree, walk
 
 PAIR = Pair("rules", f"{REPO_HOME}/rules")
 
@@ -48,8 +48,7 @@ def _left_out(here: Listing, stored: Listing, last: Iterable[str]) -> dict[str, 
             return IN_A_FILE
         if folded(name) in folders:
             return A_FOLDER
-        # Windows drops a dot or space at the end of a folder's name
-        if any(not portable(part) or part.endswith((".", " ")) for part in name.split("/")):
+        if not portable_path(name):
             return "Windows doesn't allow this name"
         return None
 

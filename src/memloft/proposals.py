@@ -111,8 +111,7 @@ def consolidate(
 
 
 def project_of(path: str) -> str | None:
-    """The project a file belongs to, HOME or MY_SKILLS. None for a file consolidation leaves alone, such as
-    settings."""
+    """The project a file belongs to, HOME or MY_SKILLS. None for a file consolidation leaves alone."""
     for tree, project in ((RULES, HOME), (SKILLS, MY_SKILLS)):
         if path.startswith(f"{tree.pair.repo}/"):
             return project if allowed(path.removeprefix(f"{REPO_HOME}/")) else None

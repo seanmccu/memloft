@@ -3,31 +3,27 @@
 import json
 import os
 import random
-import re
 import shutil
 import subprocess
 from collections.abc import Callable
 from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
 
 import pytest
 from conftest import LATER, URL
 from test_cloud_memory import put_record
 from test_skills import contents, link, put
 
-from memloft import consolidate, files, machine_sync, report, setup
+from memloft import consolidate, files, machine_sync, setup
 from memloft.git import GitError
 from memloft.github import PullRequestError
 from memloft.home import Home
-from memloft.machine_sync import Change, File, Kind, NotReady, Outlook, Report, Scope, Setting, State
-from memloft.notes import gather, project_folder, repo_folder
-from memloft.projects import Projects
+from memloft.machine_sync import Change, File, Kind, NotReady, Outlook, Report, Scope, State
+from memloft.notes import IN_A_FOLDER, LINK, NOT_MD, gather, project_folder, repo_folder
 from memloft.proposals import CLAUDE_MD
 from memloft.skills import MORE_FILES
-from memloft.sync import Side
-from memloft.trees import LINK
+from memloft.sync import OWN_TEXT, Side
 from memloft.versions import conflict_name
 from memloft.working_copy import WorkingCopy, git
 
@@ -659,6 +655,75 @@ def test_settings_that_name_another_memory_repo_stop_it(first: Machine) -> None:
     assert machine_sync.open_repo(first.home, None).url() == URL
 
 
+def start_over(remote: Path) -> None:
+    WorkingCopy(remote).delete()
+    subprocess.run(["git", "init", "--quiet", "--bare", "--initial-branch=trunk", str(remote)], check=True)
+
+
+def init_again(machine: Machine) -> None:
+    WorkingCopy(machine.home.repo).delete()
+    notes = gather(machine.home.claude_projects, machine.scope.projects)
+    setup.init(machine.home, URL, machine.home.config, machine="pc", why_not_private=private, gather=lambda: notes)
+    machine.sync()
+
+
+def test_a_memory_repo_that_was_started_over_deletes_nothing(remote: Path, first: Machine, second: Machine) -> None:
+    for name in ("same", "older-there", "only-here"):
+        first.put(f"{name}.md", "old")
+    put(first.home.claude, "CLAUDE.md", b"be brief")
+    put(first.home.claude, "rules/style.md", b"use tabs")
+    first.sync()
+    second.sync()
+    second.put("older-there.md", "new")
+    second.sync()
+
+    # The first machine never saw the newer note, and has lost some files since
+    start_over(remote)
+    first.put("only-here.md", None)
+    (first.home.claude / "CLAUDE.md").unlink()
+    (first.home.claude / "rules/style.md").unlink()
+    init_again(first)
+
+    assert second.look_ahead().conflicts == (note("older-there.md"),)
+    assert not [change for change in second.state().waiting if change.kind is Kind.DELETED]
+    done = second.sync()
+    assert done.started_over and done.conflicts == (note("older-there.md"),)
+    expected = {"same.md": "old", "only-here.md": "old", "older-there.md": "old"}
+    expected[conflict_name("older-there.md", b"new")] = "new"
+    assert second.notes() == expected
+    assert second.claude_md == {"CLAUDE.md": "be brief"}
+    assert not first.sync().started_over
+    assert first.notes() == expected and first.claude_md == {"CLAUDE.md": "be brief"}
+
+    # From then on, a deletion counts again
+    first.put("same.md", None)
+    first.sync()
+    assert not second.sync().started_over
+    assert "same.md" not in second.notes()
+
+
+def test_a_memory_repo_that_is_empty_again_stops_the_sync(remote: Path, first: Machine, second: Machine) -> None:
+    first.put("build.md", "make")
+    first.sync()
+    second.sync()
+    start_over(remote)
+    second.put("test.md", "pytest")
+    for command in (second.sync, second.look_ahead, second.state):
+        with pytest.raises(GitError, match="the memory repo is empty, or .* run memloft init"):
+            command()
+    assert commits(remote) == 0
+    assert second.notes() == {"build.md": "make", "test.md": "pytest"}
+    init_again(second)
+    first.sync()
+    assert first.notes() == second.notes() == {"build.md": "make", "test.md": "pytest"}
+
+
+def test_a_git_error_names_the_command_that_failed(first: Machine) -> None:
+    copy = machine_sync.open_repo(first.home, URL)
+    with pytest.raises(GitError, match="^git commit failed: "):
+        copy.commit({"claude-code/home/CLAUDE.md": b"new"}, "A name git refuses", "<>")
+
+
 def test_a_layout_from_a_newer_memloft_stops_it(first: Machine, second: Machine) -> None:
     copy = machine_sync.open_repo(first.home, URL)
     copy.commit({"memloft.json": json.dumps({"layout": 2}).encode()}, "Newer", "pc")
@@ -670,18 +735,7 @@ def test_a_layout_from_a_newer_memloft_stops_it(first: Machine, second: Machine)
     assert second.files() == {"build.md": "make"}
 
 
-HOME_SETTINGS = File(None, "settings.json")
 LOCAL = File(APP, "CLAUDE.local.md")
-SECRET = "sk-" + "a1B2c3D4" * 5  # put together here, so that no secret scan takes these tests for a leak
-
-
-def put_json(path: Path, values: dict[str, Any]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(values, indent=2) + "\n", encoding="utf-8", newline="\n")
-
-
-def get_json(path: Path) -> Any:
-    return json.loads(path.read_bytes()) if path.exists() else None
 
 
 def add_checkouts(machine: Machine, *names: str) -> list[Path]:
@@ -701,73 +755,39 @@ def last_message(machine: Machine) -> str:
     return git(machine.home.repo, "log", "-1", "--format=%s")
 
 
-def test_two_machines_different_settings_both_arrive(first: Machine, second: Machine) -> None:
-    put_json(first.home.claude / "settings.json", {"model": "opus", "permissions": {"allow": ["Read"]}})
-    assert first.sync().changes == (Change(HOME_SETTINGS, Kind.ADDED, Side.MACHINE),)
-    assert last_message(first) == "Sync settings.json"
-    assert second.sync().changes == (Change(HOME_SETTINGS, Kind.ADDED, Side.REPO),)
-
-    put_json(first.home.claude / "settings.json", {"model": "haiku", "permissions": {"allow": ["Read"]}})
-    put_json(second.home.claude / "settings.json", {"model": "opus", "permissions": {"allow": ["Read", "Edit"]}})
-    first.sync()
-    assert second.sync().changes == (
-        Change(HOME_SETTINGS, Kind.CHANGED, Side.MACHINE),
-        Change(HOME_SETTINGS, Kind.CHANGED, Side.REPO),
-    )
-    first.sync()
+def test_settings_json_stays_as_it_is_on_both_sides(first: Machine, second: Machine) -> None:
+    stored = "claude-code/home/settings.json"
+    copy = machine_sync.open_repo(first.home, URL)
+    copy.commit({stored: b'{"model": "opus"}'}, "An earlier memloft synced it", "pc")
+    copy.push(private)
+    put(first.home.claude, "settings.json", b'{"hooks": {}}')
     for machine in (first, second):
-        assert get_json(machine.home.claude / "settings.json") == {
-            "model": "haiku",
-            "permissions": {"allow": ["Read", "Edit"]},
-        }
+        state = machine.state()
+        assert (state.waiting, state.left_out, machine.look_ahead().edits) == ((), {}, ())
+        assert machine.sync().changes == ()
+    assert (first.home.claude / "settings.json").read_bytes() == b'{"hooks": {}}'
+    assert not (second.home.claude / "settings.json").exists()
+    assert git(second.home.repo, "show", f"origin/HEAD:{stored}") == '{"model": "opus"}'
 
 
-def test_a_setting_both_changed_keeps_each_value_and_is_no_conflict(
-    remote: Path, first: Machine, second: Machine
-) -> None:
-    put_json(first.home.claude / "settings.json", {"model": "opus"})
-    put_json(second.home.claude / "settings.json", {"model": "haiku"})
-    first.sync()
-    for _ in range(2):
-        assert second.sync().conflicts == ()
-        assert second.state().own_values == (Setting(HOME_SETTINGS, "model"),)
-        assert first.state().own_values == ()
-    assert not second.state().waiting and not second.state().conflicts
-    assert get_json(first.home.claude / "settings.json") == {"model": "opus"}
-    assert get_json(second.home.claude / "settings.json") == {"model": "haiku"}
-
-
-def test_settings_that_never_sync_stay(first: Machine, second: Machine) -> None:
-    first.scope = replace(first.scope, never_sync=("model",))
-    put_json(first.home.claude / "settings.json", {"model": "opus", "theme": "dark"})
-    assert "model" not in str(first.look_ahead().settings)
-    first.sync()
+def test_a_memory_folder_that_is_a_link_is_left_out(first: Machine, second: Machine, tmp_path: Path) -> None:
+    put(tmp_path / "elsewhere", "private.md", b"private")
+    memory = first.home.claude_projects / first.scope.projects[APP][0] / "memory"
+    memory.parent.mkdir(parents=True, exist_ok=True)
+    link(memory, tmp_path / "elsewhere")
+    assert gather(first.home.claude_projects, first.scope.projects).files == {}
+    second.put("build.md", "make")
     second.sync()
-    assert get_json(second.home.claude / "settings.json") == {"theme": "dark"}
-
-
-def test_settings_survive_another_machine_pushing_at_the_same_time(first: Machine, second: Machine) -> None:
-    put_json(first.home.claude / "settings.json", {"model": "opus"})
-    put_json(second.home.claude / "settings.json", {"theme": "dark"})
-    pushes: list[Report] = []
-
-    def push_first(_: str) -> None:
-        if not pushes:
-            pushes.append(first.sync())
-
-    assert second.sync(push_first).changes == (
-        Change(HOME_SETTINGS, Kind.CHANGED, Side.MACHINE),
-        Change(HOME_SETTINGS, Kind.CHANGED, Side.REPO),
-    )
-    first.sync()
-    both = {"model": "opus", "theme": "dark"}
-    assert get_json(first.home.claude / "settings.json") == get_json(second.home.claude / "settings.json") == both
+    for left_out in (first.look_ahead().left_out, first.sync().left_out, first.state().left_out):
+        assert left_out == {File(APP, "memory/"): LINK}
+    assert first.state().waiting == ()
+    assert contents(tmp_path / "elsewhere") == {"private.md": b"private"}
 
 
 def test_a_projects_claude_local_md_reaches_its_checkout_on_another_machine(first: Machine, second: Machine) -> None:
     (here,), (there,) = add_checkouts(first, "work"), add_checkouts(second, "elsewhere")
     (here / "CLAUDE.local.md").write_bytes(b"mine")
-    put_json(here / ".claude/settings.local.json", {"model": "opus"})
+    put(here, ".claude/settings.local.json", b"{}")
     change = Change(LOCAL, Kind.ADDED, Side.MACHINE)
     assert first.state().waiting == (change,)
     assert first.sync().changes == (change,)
@@ -794,70 +814,30 @@ def test_what_isnt_synced_is_named_before_and_by_the_sync(first: Machine) -> Non
     (path,) = add_checkouts(first, "work")
     (path / "CLAUDE.local.md").write_bytes(b"the project's")
     subprocess.run(["git", "-C", str(path), "add", "--force", "CLAUDE.local.md"], check=True, env=without_git_dir())
-    (first.home.claude / "settings.json").parent.mkdir(exist_ok=True)
-    (first.home.claude / "settings.json").write_text("[]")
+    put(first.home.claude, "skills/deploy/SKILL.md", b"run it")
+    put(first.home.claude, "skills/deploy/run.sh", b"run")
+    first.put("deeper/note.md", "one")
+    first.put("data.json", "{}")
+    first.put("MEMORY.md", "Always use tabs.\n")
     left_out = first.look_ahead().left_out
-    assert left_out.keys() == {HOME_SETTINGS, LOCAL}
+    assert {file: why for file, why in left_out.items() if file.path.startswith("memory/")} == {
+        File(APP, "memory/deeper/"): IN_A_FOLDER,
+        File(APP, "memory/data.json"): NOT_MD,
+        File(APP, "memory/MEMORY.md"): OWN_TEXT,
+    }
+    assert {File(None, "skills/deploy"), LOCAL} < left_out.keys()
     assert first.sync().left_out == left_out
     assert first.state().waiting == ()
 
 
-def test_a_settings_file_that_is_a_link_is_left_out(first: Machine, tmp_path: Path) -> None:
-    put_json(tmp_path / "dotfiles.json", {"model": "opus"})
-    first.home.claude.mkdir(exist_ok=True)
-    try:
-        (first.home.claude / "settings.json").symlink_to(tmp_path / "dotfiles.json")
-    except OSError:
-        pytest.skip("this user can't make symbolic links")
-    assert first.look_ahead().left_out == first.sync().left_out != {}
-    assert first.state().waiting == ()
-
-
-def test_a_link_in_place_of_the_memory_repos_settings_is_left_out(first: Machine, tmp_path: Path) -> None:
-    put_json(tmp_path / "private.json", {"model": "private"})
-    copy = machine_sync.open_repo(first.home, URL)
-    name = "claude-code/home/settings.json"
-    copy.commit({name: str(tmp_path / "private.json").encode()}, "Settings", "pc")
-    blob = git(copy.path, "rev-parse", f"HEAD:{name}")
-    git(copy.path, "update-index", "--add", "--cacheinfo", f"120000,{blob},{name}")
-    identity = ("-c", "user.name=a", "-c", "user.email=a@b", "-c", "commit.gpgSign=false")
-    git(copy.path, *identity, "commit", "--quiet", "-m", "A link")
-    copy.push(private)
-    assert first.look_ahead().left_out.keys() == {HOME_SETTINGS}
-    assert first.sync().left_out.keys() == {HOME_SETTINGS}
-    assert not (first.home.claude / "settings.json").exists()
-
-
-def some_settings(pick: random.Random) -> dict[str, Any]:
-    values: dict[str, Any] = {
-        "model": pick.choice(["opus", "haiku"]),
-        "theme": pick.choice(["dark", "light"]),
-        "permissions": {"allow": pick.sample(["Read", "Edit", f"Bash(curl {SECRET})"], k=pick.randrange(4))},
-        "statusLine": {"type": "command", "command": pick.choice(["a", "b", SECRET])},
-        "env": {"KEY": SECRET},
-    }
-    return {key: value for key, value in values.items() if pick.random() < 0.7}
-
-
-def keys_that_differ(old: Any, new: Any, key: str = "") -> set[str]:
-    if isinstance(old, dict | None) and isinstance(new, dict):
-        names = {*(old or {}), *new}
-        return {k for n in names for k in keys_that_differ((old or {}).get(n), new.get(n), f"{key}.{n}")}
-    if isinstance(old, dict) and new is None:
-        return {k for name in old for k in keys_that_differ(old[name], None, f"{key}.{name}")}
-    return set() if old == new else {key[1:]}
-
-
 @pytest.mark.parametrize("seed", range(6))
-def test_looking_ahead_at_settings_and_personal_files_says_what_the_sync_then_does(
+def test_looking_ahead_at_personal_files_says_what_the_sync_then_does(
     seed: int, first: Machine, second: Machine
 ) -> None:
     pick = random.Random(seed)
     checkouts = {id(first): add_checkouts(first, "one"), id(second): add_checkouts(second, "one", "two", "three")}
 
     def change_some(machine: Machine) -> None:
-        if pick.random() < 0.6:
-            put_json(machine.home.claude / "settings.json", some_settings(pick))
         for checkout in checkouts[id(machine)]:
             if pick.random() < 0.5:
                 (checkout / "CLAUDE.local.md").write_bytes(pick.choice([b"1\n", b"2\n", b"3\n"]))
@@ -873,10 +853,6 @@ def test_looking_ahead_at_settings_and_personal_files_says_what_the_sync_then_do
     change_some(second)
 
     stored = second.home.repo / "claude-code"
-    places: dict[tuple[File, str | None], Path] = {
-        (HOME_SETTINGS, None): stored / "home/settings.json",
-        (HOME_SETTINGS, ""): second.home.claude / "settings.json",
-    }
     texts = {None: stored / "repos" / APP}
     for checkout in checkouts[id(second)]:
         texts[str(checkout.resolve())] = checkout  # type: ignore[index]
@@ -885,9 +861,7 @@ def test_looking_ahead_at_settings_and_personal_files_says_what_the_sync_then_do
         return {(at, path.name): path.read_bytes() for at, folder in texts.items() for path in folder.glob("*.md")}
 
     outlook = second.look_ahead()
-    before = {place: get_json(path) for place, path in places.items()}
     expected = local_files()
-    state = second.state()
     for edit in outlook.edits:
         if edit.after is None:
             del expected[edit.folder, edit.file.path]
@@ -897,14 +871,6 @@ def test_looking_ahead_at_settings_and_personal_files_says_what_the_sync_then_do
 
     assert local_files() == expected
     assert done.conflicts == outlook.conflicts
-    changed = {place: keys_that_differ(before[place], get_json(path)) for place, path in places.items()}
-    foretold = {(e.file, e.folder): {*e.edit.added, *e.edit.changed, *e.edit.deleted} for e in outlook.settings}
-    assert foretold == {place: keys for place, keys in changed.items() if keys}
-    sent = {change for change in state.waiting if change.origin is Side.MACHINE and change.file != LOCAL}
-    assert sent == {c for c in done.changes if c.origin is Side.MACHINE and "CLAUDE" not in c.file.path}
-    assert SECRET not in report.diff_text(outlook, Projects({}, {})) + str(state) + str(outlook)
-    log = git(second.home.repo, "log", "--patch", "--all")
-    assert re.search("opus|haiku|dark|light", log) and SECRET not in log
 
 
 def test_an_agent_that_is_off_is_left_alone_and_then_goes_on_from_the_last_sync(
@@ -916,7 +882,6 @@ def test_an_agent_that_is_off_is_left_alone_and_then_goes_on_from_the_last_sync(
     put(first.home.claude, "CLAUDE.md", b"old\n")
     put(first.home.claude, "rules/style.md", b"old\n")
     put(first.home.claude, "skills/release/SKILL.md", b"old\n")
-    put(first.home.claude, "settings.json", b'{"model": "opus"}\n')
     first.sync()
     second.sync()
 
@@ -930,13 +895,12 @@ def test_an_agent_that_is_off_is_left_alone_and_then_goes_on_from_the_last_sync(
             machine.put(f"{name}.md", text)
     put(second.home.claude, "CLAUDE.md", b"new\n")
     (second.home.claude / "rules/style.md").unlink()
-    put(second.home.claude, "settings.json", b'{"model": "haiku"}\n')
     first.sync()
     here, there = contents(second.home.claude), commits(remote)
     for _ in range(2):
         state, outlook = second.state(), second.look_ahead()
-        assert (state.waiting, state.conflicts, state.own_values, state.left_out) == ((), (), (), {})
-        assert (outlook.edits, outlook.settings, outlook.conflicts) == ((), (), ())
+        assert (state.waiting, state.conflicts, state.left_out) == ((), (), {})
+        assert (outlook.edits, outlook.conflicts) == ((), ())
         assert second.sync() == Report((), (), {}, ())
     assert contents(second.home.claude) == here and commits(remote) == there
 
@@ -950,7 +914,6 @@ def test_an_agent_that_is_off_is_left_alone_and_then_goes_on_from_the_last_sync(
         assert machine.claude_md == {"CLAUDE.md": "new\n"}
         assert not (machine.home.claude / "rules/style.md").exists()
         assert contents(machine.home.claude / "skills") == {"release/SKILL.md": b"old\n"}
-        assert json.loads((machine.home.claude / "settings.json").read_bytes()) == {"model": "haiku"}
 
 
 def test_folders_a_later_memloft_adds_stay_as_they_are(
@@ -970,7 +933,6 @@ def test_folders_a_later_memloft_adds_stay_as_they_are(
     put(first.home.claude, "CLAUDE.md", b"be brief\n")
     put(first.home.claude, "rules/style.md", b"use tabs\n")
     put(first.home.claude, "skills/release/SKILL.md", b"tag it\n")
-    put(first.home.claude, "settings.json", b'{"model": "opus"}\n')
     first.put("build.md", "make")
     first.put("test.md", "pytest")
     for machine in (first, second, first):

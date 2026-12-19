@@ -9,6 +9,7 @@ import sys
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from functools import cache
+from itertools import pairwise
 from pathlib import Path
 from shutil import which
 
@@ -43,6 +44,9 @@ from memloft.settings import Setting, Settings, SettingsError, Source, env_name,
 from memloft.sync import Side
 from memloft.working_copy import WorkingCopy
 
+# The exit code when the user stops memloft with Ctrl-C, as shells have it
+STOPPED = 130
+
 DESCRIPTION = (
     "Back up the memories Claude Code keeps, sync them across your machines through a private git repo of your own, "
     "and consolidate what each machine learned. Claude Code's hooks run it while you work, and memloft sync syncs now."
@@ -50,7 +54,8 @@ DESCRIPTION = (
 
 
 def parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(prog="memloft", description=DESCRIPTION)
+    # Without abbreviations: a script that uses --js for --json would break once another option starts with --js
+    p = argparse.ArgumentParser(prog="memloft", description=DESCRIPTION, allow_abbrev=False)
     _add_common_options(p)
     commands = p.add_subparsers(title="commands", dest="command", metavar="<command>")
 
@@ -85,7 +90,7 @@ def parser() -> argparse.ArgumentParser:
 def _add_command(
     commands: "argparse._SubParsersAction[argparse.ArgumentParser]", name: str, about: str
 ) -> argparse.ArgumentParser:
-    p = commands.add_parser(name, help=about, description=f"{about[0].upper()}{about[1:]}.")
+    p = commands.add_parser(name, help=about, description=f"{about[0].upper()}{about[1:]}.", allow_abbrev=False)
     _add_common_options(p, suppress=True)
     return p
 
@@ -110,10 +115,17 @@ def _add_common_options(p: argparse.ArgumentParser, *, suppress: bool = False) -
 
 
 def main(argv: list[str] | None = None) -> int:
+    try:
+        return _main(sys.argv[1:] if argv is None else argv)
+    except KeyboardInterrupt:
+        print("memloft: stopped", file=sys.stderr)
+        return STOPPED
+
+
+def _main(argv: list[str]) -> int:
     # A path can hold characters a redirected Windows output can't encode: print those escaped instead of failing
     if isinstance(sys.stdout, io.TextIOWrapper):
         sys.stdout.reconfigure(errors="backslashreplace")
-    argv = sys.argv[1:] if argv is None else argv
     if _is_hook_run(argv):
         return run_hook(argv)
     p = parser()
@@ -132,7 +144,7 @@ def main(argv: list[str] | None = None) -> int:
         for problem in e.problems:
             print(f"memloft: error: {problem}", file=sys.stderr)
         return 1
-    for warning in settings.warnings:
+    for warning in (*settings.warnings, *other_claude_folder(home, os.environ)):
         print(f"memloft: warning: {warning}", file=sys.stderr)
     try:
         return run(args, home, settings, progress_for(args))
@@ -152,6 +164,17 @@ def main(argv: list[str] | None = None) -> int:
     ) as e:
         print(f"memloft: error: {e}", file=sys.stderr)
         return 1
+
+
+def other_claude_folder(home: Home, environ: Mapping[str, str]) -> list[str]:
+    """A warning if Claude Code is told to keep its files where memloft doesn't look."""
+    folder, ours = environ.get("CLAUDE_CONFIG_DIR"), home.user / CLAUDE_CODE.folder
+    if not folder or os.path.normcase(os.path.realpath(folder)) == os.path.normcase(os.path.realpath(ours)):
+        return []
+    return [
+        f"CLAUDE_CONFIG_DIR tells Claude Code to keep its files in {folder}, and memloft doesn't support that yet: it "
+        f"only looks in {ours}"
+    ]
 
 
 def progress_for(args: argparse.Namespace) -> Progress:
@@ -292,6 +315,8 @@ def sync_projects(
     hook_state.record(home, done)
     if not quiet and (done.changes or say_nothing_to_do):
         print(report.sync_text(done, copy.url()))
+    if done.started_over:
+        print(f"memloft: warning: {machine_sync.STARTED_OVER}", file=sys.stderr)
     for file in done.busy:
         print(f"memloft: warning: {file} changed during the sync: the next one takes it", file=sys.stderr)
     _warn_not_local(projects)
@@ -396,7 +421,6 @@ def scope_of(settings: Settings, projects: Projects) -> Scope:
         projects.found,
         instructions=settings.sync_instructions,
         checkouts=checkouts,
-        never_sync=settings.never_sync,
         agents=settings.agents,
     )
 
@@ -444,7 +468,8 @@ def _is_hook_run(argv: Sequence[str]) -> bool:
             next(arguments, None)
         elif not argument.startswith("-"):
             words.append(argument)
-    return words[:2] == ["hooks", "run"]
+    # Not only at the start: the value of an option this version doesn't know can come first
+    return ("hooks", "run") in pairwise(words)
 
 
 def run_hook(argv: Sequence[str]) -> int:
@@ -469,8 +494,8 @@ def run_hook(argv: Sequence[str]) -> int:
             # Not even a look at what changed: that would count as seen, and wait for another change once it is on again
             return 0
         answer = hook_events.handle(event, home, hook_work(home, settings))
-    except SystemExit:
-        return 0  # the help, or a wrong command line, which argparse has printed
+    except (SystemExit, KeyboardInterrupt):
+        return 0  # the help, or a wrong command line, which argparse has printed. Or the user stopped it
     except Exception as e:
         answer = hook_events.Answer(for_user=(f"{e or type(e).__name__}",))
     text = hook_events.to_json(name, answer)

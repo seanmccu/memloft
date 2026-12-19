@@ -105,7 +105,7 @@ class WorkingCopy:
     def _commit(self, message: str, machine: str) -> None:
         who = {"NAME": machine, "EMAIL": "memloft@localhost"}
         identity = {f"GIT_{role}_{key}": value for role in ("AUTHOR", "COMMITTER") for key, value in who.items()}
-        git(self.path, "-c", "commit.gpgSign=false", "commit", "--quiet", "--message", message, **identity)
+        git(self.path, "commit", "--quiet", "--no-gpg-sign", "--message", message, **identity)
 
     def push(self, why_not_private: Callable[[str], str | None]) -> None:
         """Push, after checking that the repo is private. Every push goes through here, so none skips the check."""
@@ -135,23 +135,48 @@ class WorkingCopy:
 
     def fetch(self) -> None:
         """Get what the memory repo holds now. The files in the working copy stay as they are."""
-        git(self.path, "fetch", "--quiet", "origin")
+        # --prune: without it, a memory repo that was emptied would still seem to hold what it held before
+        git(self.path, "fetch", "--quiet", "--prune", "origin")
 
-    def pull(self) -> None:
-        """Make the working copy exactly what the memory repo holds now.
+    def pull(self) -> str:
+        """Make the working copy exactly what the memory repo holds now. Returns the memory repo's last commit.
 
         This drops what a sync that failed left here. Nothing is lost: it all came from this machine's own files, and
         the next sync takes it from there again."""
         self.fetch()
-        git(self.path, "reset", "--quiet", "--hard", UPSTREAM)
+        last = self.upstream()
+        git(self.path, "reset", "--quiet", "--hard", last)
         # -x: a file the user's own ignore rules cover too
         git(self.path, "clean", "--quiet", "-ffdx")
         if not self.has_layout():
             raise GitError("the memory repo no longer holds memloft's layout")
+        return last
 
     def upstream(self) -> str:
         """The memory repo's last commit, as of the last fetch."""
-        return git(self.path, "rev-parse", "--verify", UPSTREAM)
+        try:
+            return git(self.path, "rev-parse", "--verify", UPSTREAM)
+        except GitError:
+            branch = self.branch()
+            if git(self.path, "for-each-ref", f"refs/remotes/origin/{branch}"):
+                raise
+        # Going on would push all of the old history, also what somebody started the repo over to be rid of
+        raise GitError(
+            f"the memory repo is empty, or no longer has the branch {branch} that this machine synced with. To start "
+            f"again, delete the folder {self.path} and run memloft init, or memloft join if another machine has "
+            "already set the repo up again. No note is lost"
+        )
+
+    def has_commit(self, commit: str) -> bool:
+        """Whether a commit is in the memory repo's history, as of the last fetch."""
+        last = self.upstream()
+        if commit == last:
+            return True
+        # Asked this way, git doesn't fail for a commit it never had, or no longer has
+        about = _run(self.path, ["cat-file", "--batch-check"], f"{commit}\n".encode())
+        if not about.startswith(f"{commit} commit ".encode()):
+            return False
+        return not git(self.path, "rev-list", "--max-count=1", commit, f"^{last}")
 
     def stored(self, folders: Iterable[str], trees: Iterable[str] = ()) -> dict[str, dict[str, bytes | None]]:
         """What the memory repo held at the last fetch: the files directly in each folder, None for one that isn't a

@@ -10,7 +10,7 @@ The design is in [docs/design.md](docs/design.md), and the commands, options and
 [docs/cli.md](docs/cli.md).
 
 **Status:** being built, not released yet. So far memloft syncs each project's memory notes, your `~/.claude/CLAUDE.md`,
-[rules](#rules), `settings.json` and [skills](#skills), and each checkout's `CLAUDE.local.md`, by itself while you use
+[rules](#rules) and [skills](#skills), and each checkout's `CLAUDE.local.md`, by itself while you use
 Claude Code and when you run `memloft sync`. It has Claude Code consolidate the memories when you run
 `memloft consolidate`. The work is tracked in this repo's issues.
 
@@ -24,13 +24,22 @@ memloft join <repo-url>     # on every other machine
 ```
 
 `init` uploads, for every project `memloft status` lists, the notes and your own `CLAUDE.local.md`, so look there
-first. It also uploads `~/.claude/settings.json` and, unless `sync.instructions` is `false`, `~/.claude/CLAUDE.md`,
-your [rules](#rules) and your [skills](#skills). Secrets in `settings.json` stay on the machine. Git has to be able to
-push to the repo already. memloft refuses a public repo, and one it can't tell is private.
+first. Unless `sync.instructions` is `false`, it also uploads `~/.claude/CLAUDE.md`, your [rules](#rules) and your
+[skills](#skills). Git has to be able to push to the repo already. memloft refuses a public repo, and one it can't tell
+is private.
+
+**Give nobody else access to the repo.** Who can read it can read your notes, and who can write to it can change the notes,
+rules and skills Claude follows on all your machines. memloft only checks that a stranger can't read it, so it also
+accepts a repo that everyone in your company can read.
 
 `join` brings what is in the repo to this machine and sends what is on this machine to the repo.
 
 Both also turn [automatic sync](#automatic-sync) on. Give them `--no-hooks` to leave it off.
+
+### Keep Claude Code's files in `~/.claude`
+
+memloft doesn't look anywhere else. If `CLAUDE_CONFIG_DIR` names another folder, memloft warns you and doesn't sync what is
+in there.
 
 ### Keep Claude Code's memory local
 
@@ -56,6 +65,11 @@ memloft sync       # pull, merge and push everything now
   the network, so it knows the memory repo as of the last `sync` or `diff`. `--json` prints the same for scripts.
 - **`diff`** looks at the memory repo as it is now.
 
+**Only notes are synced and backed up:** the `.md` files directly in a project's `memory` folder. Files in a folder inside
+it, files of another kind, and text that is only in `MEMORY.md` stay on their machine, and `status` names them. So does a
+`memory` folder that is a link. The lines in `MEMORY.md` that list the notes are made again from each note's own name and
+description, so what Claude wrote only in such a line is lost.
+
 **A conflict loses nothing.** When two machines changed the same note, the repo's version keeps the name and this
 machine's is kept next to it as `<note>.conflict-<hash>.md`. Put what you want to keep in the first, delete the second,
 and sync, or have Claude Code do it with [`memloft consolidate`](#consolidating). If one machine deleted a note that
@@ -69,10 +83,19 @@ To have Claude say which machine it means, add this line to your `~/.claude/CLAU
 When a memory is true on one machine only, start its description with "Only on <hostname>:".
 ```
 
-**`settings.json` merges setting by setting.** If two machines changed the same one, each keeps its own value. `status`
-lists those, and the settings that stay on this machine because they could be a secret. No command prints a value. A
-checkout's `.claude/settings.local.json` isn't synced: what should hold on every machine goes in
-`~/.claude/settings.json`.
+**Claude Code's settings aren't synced,** neither `~/.claude/settings.json` nor a checkout's
+`.claude/settings.local.json`. They can hold secrets, and hooks that would run on every machine.
+
+### Starting the memory repo over
+
+A secret you delete from a note is still in the memory repo's history. To be rid of it:
+
+1. Take it out of the note, and run `memloft sync` on every machine.
+2. Delete the memory repo, and create an empty private one at the same URL.
+3. On one machine, delete the folder `~/.memloft/repo` and run `memloft init <repo-url>`.
+
+The other machines go on by themselves. Their next sync deletes nothing: a note that only one side has ends up on both.
+Change the secret itself too, since somebody could have seen it.
 
 ### Rules
 
@@ -153,7 +176,6 @@ or with a memory repo on another host, it pushes a branch and you open the pull 
 | `sync.agents` | `MEMLOFT_SYNC_AGENTS` | `claude-code` | the coding agents whose files are synced. `claude-code` is the only one memloft knows for now. Without it in the list, memloft [leaves Claude Code's files alone](docs/cli.md#turning-an-agent-off) |
 | `sync.instructions` | `MEMLOFT_SYNC_INSTRUCTIONS` | `true` | whether the instructions you write for every project are synced: `~/.claude/CLAUDE.md`, your rules in `~/.claude/rules` and your skills in `~/.claude/skills`; `false` if something else, such as a dotfiles tool, already manages them |
 | `checkouts.folders` | `MEMLOFT_CHECKOUTS_FOLDERS` | none | folders to search for checkouts Claude Code hasn't opened on this machine yet |
-| `settings.never_sync` | `MEMLOFT_SETTINGS_NEVER_SYNC` | none | keys in `~/.claude/settings.json` that stay on this machine, such as `permissions.defaultMode`; a key covers everything under it. |
 
 Set them in `~/.memloft/config.toml`, which memloft works without:
 
@@ -183,11 +205,14 @@ the tools pinned in `uv.lock`.
 ```
 uv sync                   # install
 uv run memloft --help     # run
-uv run pytest             # tests, in parallel (-n 0 runs them one at a time)
+uv run pytest             # tests, in parallel (-n 0 runs them one at a time), with their coverage
 uv run ruff check         # lint
 uv run ruff format        # format
 uv run mypy               # types
 ```
+
+The tests fail if they cover less than 95% of the lines and branches. To run only some of them, add `--no-cov`:
+`uv run pytest tests/test_sync.py --no-cov`.
 
 CI (`.github/workflows/ci.yml`) runs the same checks on Linux, Windows and macOS, plus a secret scan, on every pull
 request into any branch and on every push to `main`. One job, `memloft: all checks`, passes only when all the others

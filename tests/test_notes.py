@@ -20,7 +20,7 @@ def test_only_notes_are_gathered_with_linux_line_endings(tmp_path: Path) -> None
     write(tmp_path, "unplaced", "memory/private.md", b"stays here")
     notes = gather(tmp_path, {"github.com/you/app": ["app"], "github.com/you/new": ["no-memory-yet"]})
     assert notes.files == {"claude-code/repos/github.com/you/app/memory/build.md": b"line\nline\n\xff"}
-    assert (notes.projects, notes.conflicts, notes.left_out) == (1, (), {})
+    assert notes.projects == 1
 
 
 def test_two_checkouts_share_one_project(tmp_path: Path) -> None:
@@ -34,7 +34,6 @@ def test_two_checkouts_share_one_project(tmp_path: Path) -> None:
         "claude-code/repos/host/app/memory/same.md": b"same\n",
         "claude-code/repos/host/app/memory/only.md": b"only",
     }
-    assert notes.conflicts == ("claude-code/repos/host/app/memory/differs.md",)
 
 
 def test_a_link_is_not_followed(tmp_path: Path) -> None:
@@ -46,7 +45,6 @@ def test_a_link_is_not_followed(tmp_path: Path) -> None:
         pytest.skip("this user can't make symbolic links")
     notes = gather(tmp_path, {"host/app": ["app"]})
     assert list(notes.files) == ["claude-code/repos/host/app/memory/build.md"]
-    assert notes.left_out == {"claude-code/repos/host/app/memory/link.md": "not a regular file"}
 
 
 def test_names_that_look_alike_in_two_checkouts_are_left_out(tmp_path: Path) -> None:
@@ -54,7 +52,6 @@ def test_names_that_look_alike_in_two_checkouts_are_left_out(tmp_path: Path) -> 
     write(tmp_path, "app2", "memory/build.md", b"two")
     notes = gather(tmp_path, {"host/app": ["app", "app2"], "host/other": ["app2"]})
     assert notes.files == {"claude-code/repos/host/other/memory/build.md": b"two"}
-    assert len(notes.left_out) == 2 and notes.conflicts == ()
 
 
 def test_claude_md_is_added_and_nothing_else_in_the_folder(tmp_path: Path) -> None:
@@ -83,7 +80,7 @@ def test_a_claude_md_that_is_a_link_is_left_out(tmp_path: Path) -> None:
     except OSError:
         pytest.skip("this user can't make symbolic links")
     notes = with_claude_md(gather(tmp_path / "projects", {}), tmp_path)
-    assert (notes.files, notes.left_out) == ({}, {"claude-code/home/CLAUDE.md": "not a regular file"})
+    assert notes.files == {}
 
 
 def test_names_look_alike_if_a_folder_in_them_does() -> None:
