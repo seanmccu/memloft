@@ -243,7 +243,12 @@ Both run in the `pypi` environment, which only runs from `main` and `v*` tags.
 | `pyproject.toml`, `uv.lock` | the project, its tools, and their pinned versions |
 | `.python-version` | the Python version uv uses (patch releases are taken as they come) |
 | `AGENTS.md` | rules for coding agents working here |
+| `LICENSE` | MIT |
 | `.github/workflows/ci.yml` | CI |
 | `.github/workflows/release.yml` | releases to PyPI |
 | `.github/CODEOWNERS` | who approves changes |
 | `renovate.json` | dependency updates |
+
+## License
+
+[MIT](https://github.com/seanmccu/memloft/blob/main/LICENSE)
