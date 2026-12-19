@@ -15,6 +15,7 @@ REASONS = {
     Reason.CHECKOUT_GONE: "its checkout was deleted or moved",
     Reason.CHECKOUT_UNKNOWN: "nothing in it says which checkout it belongs to",
     Reason.NO_REMOTE: "its checkout has no git remote that another machine could match",
+    Reason.INVALID_NAME: "its git remote has a name in it that Windows doesn't allow, such as aux or con",
     Reason.SUBFOLDER: "it is inside a checkout, and uses that checkout's memory",
     Reason.WORKTREE: "it is a worktree, and uses the main checkout's memory",
     Reason.CLOUD_MEMORY: "Claude Code keeps its notes in your Claude account",

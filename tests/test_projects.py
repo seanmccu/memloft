@@ -139,6 +139,10 @@ def test_two_clones_of_a_project_share_its_key() -> None:
         (Location(True, None), Reason.NO_REMOTE),  # not a git checkout
         (Location(True, Checkout("/git/app", None)), Reason.NO_REMOTE),
         (Location(True, Checkout("/git/app", "/srv/app.git")), Reason.NO_REMOTE),
+        (Location(True, Checkout("/git/app", "https://github.com/you/aux")), Reason.INVALID_NAME),
+        (Location(True, Checkout("/git/app", "https://github.com/con/app.git")), Reason.INVALID_NAME),
+        (Location(True, Checkout("/git/app", "git@github.com:you/nul.js")), Reason.INVALID_NAME),
+        (Location(True, Checkout("/git/app", "https://example.com/you/app.")), Reason.INVALID_NAME),
         (Location(True, Checkout("/git/main", APP), Reason.WORKTREE), Reason.WORKTREE),
         (Location(True, Checkout("/git", APP), Reason.SUBFOLDER), Reason.SUBFOLDER),
     ],
@@ -220,9 +224,10 @@ def test_one_name_for_two_projects_is_neither_ones(other: str | None) -> None:
         assert add_checkouts(before, checkouts, ignore_case=False) == before
 
 
-def test_a_checkout_without_a_remote_gets_no_folder() -> None:
+@pytest.mark.parametrize("remote", [None, "https://github.com/you/aux"])
+def test_a_checkout_that_cant_sync_gets_no_folder(remote: str | None) -> None:
     none = Projects({}, {})
-    assert add_checkouts(none, [Checkout("/home/you/app", None)], ignore_case=False) == none
+    assert add_checkouts(none, [Checkout("/home/you/app", remote)], ignore_case=False) == none
 
 
 def test_folders_whose_notes_are_in_the_cloud_are_set_apart() -> None:
