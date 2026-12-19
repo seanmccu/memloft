@@ -1,8 +1,9 @@
+from collections.abc import Mapping
 from pathlib import Path
 
 import pytest
 
-from memloft.index import contents, entry, preview, rebuild
+from memloft.index import contents, entry, has_own_text, preview, rebuild
 
 BUILD = b"""---
 name: build-steps
@@ -73,6 +74,40 @@ def test_a_folder_without_notes_gets_no_index_but_keeps_the_one_it_has(tmp_path:
     (tmp_path / "MEMORY.md").write_bytes(b"- [Gone](gone.md)\n")
     assert rebuild(tmp_path)
     assert (tmp_path / "MEMORY.md").read_bytes() == b""
+
+
+def test_what_claude_writes_to_the_index_during_a_rebuild_stays(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "build.md").write_bytes(BUILD)
+    index = tmp_path / "MEMORY.md"
+    index.write_bytes(b"old\n")
+
+    def write_too(notes: Mapping[str, bytes], old: bytes = b"") -> bytes:
+        index.write_bytes(b"new from Claude\n")
+        return contents(notes, old)
+
+    monkeypatch.setattr("memloft.index.contents", write_too)
+    assert not rebuild(tmp_path)
+    assert index.read_bytes() == b"new from Claude\n"
+    monkeypatch.undo()
+    assert rebuild(tmp_path)
+    assert index.read_bytes().startswith(b"new from Claude\n\n- [build-steps]")
+
+
+@pytest.mark.parametrize(
+    ("index", "expected"),
+    [
+        (None, False),
+        (b"", False),
+        (b"# Memory\r\n\r\n- [Build](build.md) - how\r\n", False),
+        (b"- [Build](build.md)\nAlways use tabs.\n", True),
+    ],
+)
+def test_text_that_is_only_in_the_index_is_found(tmp_path: Path, index: bytes | None, expected: bool) -> None:
+    if index is not None:
+        (tmp_path / "MEMORY.md").write_bytes(index)
+    assert has_own_text(tmp_path) is expected
 
 
 def test_a_write_that_fails_leaves_the_old_index(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

@@ -61,6 +61,10 @@ memloft sync       # pull, merge and push everything now
   the network, so it knows the memory repo as of the last `sync` or `diff`. `--json` prints the same for scripts.
 - **`diff`** looks at the memory repo as it is now.
 
+**Only notes are synced and backed up:** the `.md` files directly in a project's `memory` folder. Files in a folder inside
+it, files of another kind, and text that is only in `MEMORY.md` stay on their machine, and `status` names them. So does a
+`memory` folder that is a link.
+
 **A conflict loses nothing.** When two machines changed the same note, the repo's version keeps the name and this
 machine's is kept next to it as `<note>.conflict-<hash>.md`. Put what you want to keep in the first, delete the second,
 and sync, or have Claude Code do it with [`memloft consolidate`](#consolidating). If one machine deleted a note that

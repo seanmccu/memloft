@@ -12,13 +12,20 @@ from pathlib import Path
 
 from memloft.agents import CLAUDE_CODE
 from memloft.allowlist import INDEX, allowed
+from memloft.files import is_a_link
 from memloft.versions import lf, original_name
 
 REPOS = CLAUDE_CODE.repo_projects
 # Where the files directly in ~/.claude go
 REPO_HOME = CLAUDE_CODE.repo_home
 
+LINK = "it is a link, so something else manages it"
+IN_A_FOLDER = "only the notes directly in the memory folder are"
+NOT_MD = "its name doesn't end in .md"
 LOOK_ALIKE = "another file's name differs only in upper and lower case or in how accents are stored"
+
+# Files nobody put there: what macOS and Windows make by themselves, and what a memloft that was cut off left
+LITTER = re.compile(r"\.ds_store|desktop\.ini|thumbs\.db|\.memloft-.*\.tmp", re.IGNORECASE)
 
 # In a folder while a sync brings its files back. Left there, it says that the sync was cut short.
 RESTORING = ".memloft-restoring"
@@ -81,7 +88,7 @@ def gather(claude_projects: Path, projects: Mapping[str, Iterable[str]]) -> Note
     left_out: dict[str, str] = {}
     for project, folders in projects.items():
         names: set[str] = set()
-        for folder in folders:
+        for folder in without_links(claude_projects, folders):
             found = read(claude_projects / folder / "memory", memory_place(folder))
             names |= found.notes.keys()
             left_out |= {repo_path(project, name): reason for name, reason in found.left_out.items()}
@@ -96,6 +103,25 @@ def gather(claude_projects: Path, projects: Mapping[str, Iterable[str]]) -> Note
         conflicts=tuple(path for path, texts in versions.items() if len(texts) > 1),
         left_out=left_out,
     )
+
+
+def without_links(claude_projects: Path, folders: Iterable[str]) -> list[str]:
+    """The project folders whose memory isn't a link. What a link leads to isn't the project's to sync."""
+    return [folder for folder in folders if not is_a_link(claude_projects / folder / "memory")]
+
+
+def not_notes(memory: Path) -> dict[str, str]:
+    """What is in a project's memory folder but isn't a note, and why it isn't synced. MEMORY.md isn't one of them, and
+    neither is what a program leaves there."""
+    if not memory.is_dir():
+        return {}
+    with os.scandir(memory) as entries:
+        found = {entry.name: entry.is_dir() for entry in entries}
+    return {
+        f"{name}/" if is_folder else name: IN_A_FOLDER if is_folder else NOT_MD
+        for name, is_folder in sorted(found.items())
+        if not name.startswith(".") and not LITTER.fullmatch(name) and not name.endswith(".md")
+    }
 
 
 def with_claude_md(notes: Notes, claude: Path) -> Notes:

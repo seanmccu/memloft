@@ -11,10 +11,11 @@ from pathlib import Path
 import pytest
 
 from memloft import files
+from memloft.files import is_a_link
 from memloft.manifest import Manifest
+from memloft.notes import LINK
 from memloft.skills import MORE_FILES, SKILLS
 from memloft.sync import Result, sync_project
-from memloft.trees import LINK, is_a_link
 from memloft.versions import conflict_name
 
 PROJECT = "github.com/you/app"

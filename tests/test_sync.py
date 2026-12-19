@@ -4,11 +4,12 @@ import random
 from pathlib import Path
 
 import pytest
+from test_skills import link
 
 from memloft import files
 from memloft.manifest import Entry, Manifest, Pair
-from memloft.notes import read
-from memloft.sync import Result, Side, apply, plan, sync_project
+from memloft.notes import IN_A_FOLDER, LINK, NOT_MD, read
+from memloft.sync import OWN_TEXT, Result, Side, apply, plan, sync_project
 from memloft.versions import conflict_name, digest
 
 PROJECT = "github.com/you/app"
@@ -23,7 +24,7 @@ class Machine:
         self.manifest = Manifest("url")
         for folder in self.folders:
             self.memory(folder).mkdir(parents=True)
-            (self.memory(folder) / "MEMORY.md").write_bytes(b"index")
+            (self.memory(folder) / "MEMORY.md").write_bytes(b"# Index\n")
 
     def memory(self, folder: str = "app") -> Path:
         return self.claude / "projects" / folder / "memory"
@@ -201,9 +202,42 @@ def test_the_index_lists_the_notes_after_a_sync(machine: Machine) -> None:
 def test_only_notes_are_read(machine: Machine) -> None:
     for name in ("secrets.json", "MEMORY.md", "half-written.md.tmp"):
         put(machine.memory(), name, b"private")
+    for name in (".DS_Store", "desktop.ini", ".memloft-a.tmp"):
+        put(machine.memory(), name, b"")
     put(machine.memory() / "deeper", "note.md", b"private")
-    assert machine.sync().writes == ()
+    result = machine.sync()
+    assert result.writes == ()
     assert not machine.stored.exists()
+    assert result.left_out == {
+        "secrets.json": NOT_MD,
+        "half-written.md.tmp": NOT_MD,
+        "deeper/": IN_A_FOLDER,
+        "MEMORY.md": OWN_TEXT,
+    }
+
+
+def test_a_memory_folder_that_is_a_link_is_left_alone(tmp_path: Path) -> None:
+    machine = Machine(tmp_path / "home", tmp_path / "repo", "app", "app2")
+    put(machine.memory("app2"), "build.md", b"make")
+    machine.sync()
+    elsewhere = tmp_path / "elsewhere"
+    machine.memory("app").rename(elsewhere)
+    put(elsewhere, "private.md", b"private")
+    link(machine.memory("app"), elsewhere)
+    put(machine.memory("app2"), "test.md", b"pytest")
+    put(machine.stored, "build.md", b"ninja")
+
+    result = machine.sync()
+    assert result.left_out == {"": LINK}
+    assert notes(elsewhere) == {"build.md": b"make", "private.md": b"private"}
+    assert machine.notes("app2") == notes(machine.stored) == {"build.md": b"ninja", "test.md": b"pytest"}
+
+    # A folder of its own again: it goes on from the last sync
+    machine.memory("app").unlink()
+    elsewhere.rename(machine.memory("app"))
+    assert machine.sync().left_out == {}
+    everything = {"build.md": b"ninja", "test.md": b"pytest", "private.md": b"private"}
+    assert machine.notes("app") == machine.notes("app2") == notes(machine.stored) == everything
 
 
 def test_a_note_left_out_for_a_while_is_compared_with_its_last_sync_again(machine: Machine) -> None:

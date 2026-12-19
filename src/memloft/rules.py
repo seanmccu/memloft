@@ -7,8 +7,8 @@ from pathlib import Path
 
 from memloft.allowlist import allowed
 from memloft.manifest import Pair
-from memloft.notes import REPO_HOME, folded, folders_of, portable
-from memloft.trees import LINK, Listing, Tree, walk
+from memloft.notes import LINK, REPO_HOME, folded, folders_of, portable
+from memloft.trees import Listing, Tree, walk
 
 PAIR = Pair("rules", f"{REPO_HOME}/rules")
 

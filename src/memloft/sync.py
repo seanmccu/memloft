@@ -16,9 +16,12 @@ from enum import StrEnum
 from pathlib import Path
 
 from memloft import cloud_memory, files
-from memloft.index import rebuild
+from memloft.allowlist import INDEX
+from memloft.files import is_a_link
+from memloft.index import has_own_text, rebuild
 from memloft.manifest import Entries, Entry, Manifest, Pair
 from memloft.notes import (
+    LINK,
     LOOK_ALIKE,
     REPO_HOME,
     RESTORING,
@@ -28,10 +31,14 @@ from memloft.notes import (
     is_claude_md,
     look_alikes,
     memory_place,
+    not_notes,
     read,
     repo_folder,
+    without_links,
 )
 from memloft.versions import conflict_name, digest, lf, original_name
+
+OWN_TEXT = "some of its text is in no note, and stays on this machine"
 
 # The files directly in ~/.claude
 HOME = Pair("", REPO_HOME)
@@ -109,9 +116,9 @@ def sync_project(
 
     Returns the manifest to save once the push went through."""
     writes: list[Write] = []
-    left_out: dict[str, str] = {}
+    left_out = _not_synced(claude_projects, folders)
     busy: set[str] = set()
-    for folder in passes(folders):
+    for folder in passes(without_links(claude_projects, folders)):
         pair = _pair(project, folder)
         places = {Side.MACHINE: claude_projects / folder / "memory", Side.REPO: repo / pair.repo}
         machine, stored = (read(places[side], pair.machine) for side in (Side.MACHINE, Side.REPO))
@@ -131,8 +138,20 @@ def preview_project(
     claude_projects: Path, stored: Snapshot, project: str, folders: Sequence[str], manifest: Manifest
 ) -> Preview:
     """What sync_project would do. stored is what the memory repo holds for the project."""
-    machine = {folder: read(claude_projects / folder / "memory", memory_place(folder)) for folder in folders}
-    return preview(machine, {folder: _pair(project, folder) for folder in folders}, stored, manifest)
+    own = without_links(claude_projects, folders)
+    machine = {folder: read(claude_projects / folder / "memory", memory_place(folder)) for folder in own}
+    found = preview(machine, {folder: _pair(project, folder) for folder in own}, stored, manifest)
+    return replace(found, left_out={**_not_synced(claude_projects, folders), **found.left_out})
+
+
+def _not_synced(claude_projects: Path, folders: Sequence[str]) -> dict[str, str]:
+    """What is in a project's memory folders besides notes, and why it isn't synced. "" is a whole folder."""
+    own = without_links(claude_projects, folders)
+    left_out = {} if len(own) == len(folders) else {"": LINK}
+    for folder in own:
+        memory = claude_projects / folder / "memory"
+        left_out |= not_notes(memory) | ({INDEX: OWN_TEXT} if has_own_text(memory) else {})
+    return left_out
 
 
 def preview(
@@ -253,7 +272,11 @@ def was_started_over(claude: Path, manifest: Manifest) -> bool:
         if entries and p.machine.startswith("projects/")
     }
     in_cloud = cloud_memory.in_cloud(claude, synced)
-    found = [read(claude / place, place) for folder, place in synced.items() if folder not in in_cloud]
+    found = [
+        read(claude / place, place)
+        for folder, place in synced.items()
+        if folder not in in_cloud and not is_a_link(claude / place)
+    ]
     return bool(found) and all(memory.new or memory.restoring for memory in found)
 
 
