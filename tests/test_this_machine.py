@@ -1,0 +1,118 @@
+"""What is found on a machine and what its hooks do with it, without a command. test_cli.py runs the commands."""
+
+import json
+import subprocess
+from pathlib import Path
+
+import pytest
+from conftest import URL
+from test_cloud_memory import put_record
+
+from memloft import setup
+from memloft.home import Home
+from memloft.notes import Notes
+from memloft.projects import Projects, Reason, folder_name, full_folder_name
+from memloft.settings import Settings
+from memloft.this_machine import hook_work, missing_folders, projects_here, scope_of
+
+APP = "github.com/you/app"
+
+
+def settings(*folders: Path, instructions: bool = True, agents: tuple[str, ...] = ("claude-code",)) -> Settings:
+    return Settings(None, (), (), None, "pc", folders, instructions, agents)
+
+
+def git(*arguments: str) -> None:
+    subprocess.run(["git", *arguments], check=True, capture_output=True)
+
+
+@pytest.fixture
+def home(tmp_path: Path) -> Home:
+    return Home(tmp_path.resolve() / "user")
+
+
+@pytest.fixture
+def app(home: Home, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """A checkout, and the folder Claude Code keeps for it, with one note."""
+    for variable in ("GIT_DIR", "GIT_INDEX_FILE"):
+        monkeypatch.delenv(variable, raising=False)  # conftest.py's remote sets them, as a git hook does
+    checkout = home.user / "git" / "app"
+    git("init", "--quiet", str(checkout))
+    git("-C", str(checkout), "remote", "add", "origin", "git@github.com:you/app.git")
+    folder = home.claude_projects / folder_name(str(checkout))
+    (folder / "memory").mkdir(parents=True)
+    (folder / "session.jsonl").write_text(json.dumps({"cwd": str(checkout)}), encoding="utf-8")
+    (folder / "memory" / "build.md").write_text("use make", encoding="utf-8")
+    return checkout
+
+
+def test_projects_are_found_by_their_sessions_and_in_the_folders_to_search(home: Home, app: Path) -> None:
+    clone = app.parent / "clone"
+    git("init", "--quiet", str(clone))
+    git("-C", str(clone), "remote", "add", "origin", "https://github.com/you/app")
+    opened, unopened = folder_name(str(app)), full_folder_name(str(clone))
+    assert projects_here(home, settings()).found == {APP: [opened]}
+    found = projects_here(home, settings(app.parent))
+    assert found.found == {APP: [opened, unopened]}
+    assert found.checkouts == {opened: str(app), unopened: str(clone)}
+
+
+def test_a_project_whose_notes_are_in_the_cloud_is_set_apart(home: Home, app: Path) -> None:
+    folder = folder_name(str(app))
+    put_record(home.claude, folder, 1, "moved")
+    found = projects_here(home, settings())
+    assert (found.found, found.in_cloud) == ({}, {APP: [folder]})
+    assert found.skipped == {folder: Reason.CLOUD_MEMORY}
+
+
+def test_no_projects_are_looked_for_with_claude_code_off(home: Home, app: Path) -> None:
+    assert projects_here(home, settings(app.parent, agents=())) == Projects({}, {})
+
+
+def test_a_folder_to_search_that_isnt_one_is_named(tmp_path: Path) -> None:
+    file = tmp_path / "file"
+    file.write_text("")
+    assert missing_folders(settings(tmp_path, file, tmp_path / "gone")) == [file, tmp_path / "gone"]
+
+
+def test_the_scope_has_the_checkout_of_a_project_whose_notes_are_in_the_cloud() -> None:
+    projects = Projects({APP: ["a"]}, {}, {"a": "/a", "b": "/b", "c": "/c"}, {APP: ["b"], "host.com/you/lib": ["c"]})
+    scope = scope_of(settings(instructions=False), projects)
+    assert scope.projects == {APP: ["a"]}
+    assert scope.checkouts == {APP: ["/a", "/b"], "host.com/you/lib": ["/c"]}
+    assert (scope.instructions, scope.agents) == (False, ("claude-code",))
+
+
+def test_a_hooks_work_finds_the_projects_once_and_only_when_it_needs_them(home: Home, app: Path, remote: Path) -> None:
+    setup.init(
+        home,
+        URL,
+        home.config,
+        machine="pc",
+        why_not_private=lambda url: None,
+        gather=lambda: Notes({}),
+    )
+    looked, asked = [], []
+
+    def find() -> Projects:
+        looked.append(True)
+        return projects_here(home, settings())
+
+    def why_not_private(url: str) -> None:
+        asked.append(url)
+
+    work = hook_work(home, settings(), find, why_not_private)
+    before = work.fingerprint()
+    assert work.project(str(app)) == APP
+    assert work.project(str(home.user)) is None
+    assert not looked
+
+    assert work.has_changes()
+    assert [change.file.path for change in work.sync().changes] == ["memory/build.md"]
+    assert asked  # nothing is pushed before that
+    assert not work.has_changes()
+    assert work.not_local() is None
+    assert len(looked) == 1
+    assert work.fingerprint() == before
+    (home.claude_projects / folder_name(str(app)) / "memory" / "test.md").write_text("use pytest", encoding="utf-8")
+    assert work.fingerprint() != before
