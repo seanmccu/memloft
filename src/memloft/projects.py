@@ -14,6 +14,7 @@ from itertools import batched
 from urllib.parse import urlsplit
 
 from memloft.notes import portable_path
+from memloft.urls import short_form
 
 # Claude Code cuts a longer name to this and adds a hash
 LONGEST_NAME = 200
@@ -207,11 +208,10 @@ def project_key(url: str) -> str | None:
         if parts.scheme.lower() == "file":
             return None
     else:
-        # SSH's short form, user@host:path. One letter before the colon is a Windows drive, as it is for git.
-        match = re.fullmatch(r"(?:[^/\\]*@)?([^/\\:@]{2,}):(?!:)(.+)", url)
-        if match is None:
+        short = short_form(url)
+        if short is None:
             return None
-        host, path = match.groups()
+        host, path = short.host, short.path
     names = path.strip("/").removesuffix(".git").rstrip("/").split("/")
     # The key becomes a path in the memory repo, so nothing in it may lead out of its folder
     if not host or any(name in ("", ".", "..") or "\\" in name for name in names):
