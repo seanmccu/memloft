@@ -105,7 +105,7 @@ class WorkingCopy:
     def _commit(self, message: str, machine: str) -> None:
         who = {"NAME": machine, "EMAIL": "memloft@localhost"}
         identity = {f"GIT_{role}_{key}": value for role in ("AUTHOR", "COMMITTER") for key, value in who.items()}
-        git(self.path, "-c", "commit.gpgSign=false", "commit", "--quiet", "--message", message, **identity)
+        git(self.path, "commit", "--quiet", "--no-gpg-sign", "--message", message, **identity)
 
     def push(self, why_not_private: Callable[[str], str | None]) -> None:
         """Push, after checking that the repo is private. Every push goes through here, so none skips the check."""

@@ -37,11 +37,15 @@ From then on, the commands that work on Claude Code's files work on that agent's
 | `--version` | prints `memloft <version>` and exits |
 | `--help` | prints the help, for memloft or for one command, and exits |
 
-They work before or after the command: `memloft --quiet sync` and `memloft sync --quiet` are the same.
+They work before or after the command: `memloft --quiet sync` and `memloft sync --quiet` are the same. An option can't be
+shortened: `--quie` is an error.
 
 `--config` changes which settings are read, not where memloft keeps its working copy and its record of the last sync:
 those stay in `~/.memloft`. If the settings name a different memory repo than the working copy came from, memloft
 stops with an error.
+
+memloft looks for Claude Code's files only in `~/.claude`. If the environment variable `CLAUDE_CONFIG_DIR` names another
+folder, every command but `hooks run` warns that it isn't looked at.
 
 ## What never happens
 
@@ -70,6 +74,7 @@ changes nothing, says what to do, and exits with 1.
 | 1 | an error: memloft couldn't do what was asked |
 | 2 | the command line is wrong: an unknown command or option, or a missing argument |
 | 3 | done, but conflicts wait for consolidation |
+| 130 | stopped with Ctrl-C. Nothing is lost: the next sync finishes what this one began |
 
 - `init`, `join`, `sync` and `status` exit with 3 while any conflict waits, including one from an earlier sync.
 - `diff` exits with 3 if a sync run now would.
