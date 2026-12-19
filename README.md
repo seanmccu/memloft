@@ -28,6 +28,10 @@ first. Unless `sync.instructions` is `false`, it also uploads `~/.claude/CLAUDE.
 [skills](#skills). Git has to be able to push to the repo already. memloft refuses a public repo, and one it can't tell
 is private.
 
+**Give nobody else access to the repo.** Who can read it can read your notes, and who can write to it can change the notes,
+rules and skills Claude follows on all your machines. memloft only checks that a stranger can't read it, so it also
+accepts a repo that everyone in your company can read.
+
 `join` brings what is in the repo to this machine and sends what is on this machine to the repo.
 
 Both also turn [automatic sync](#automatic-sync) on. Give them `--no-hooks` to leave it off.
@@ -63,7 +67,8 @@ memloft sync       # pull, merge and push everything now
 
 **Only notes are synced and backed up:** the `.md` files directly in a project's `memory` folder. Files in a folder inside
 it, files of another kind, and text that is only in `MEMORY.md` stay on their machine, and `status` names them. So does a
-`memory` folder that is a link.
+`memory` folder that is a link. The lines in `MEMORY.md` that list the notes are made again from each note's own name and
+description, so what Claude wrote only in such a line is lost.
 
 **A conflict loses nothing.** When two machines changed the same note, the repo's version keeps the name and this
 machine's is kept next to it as `<note>.conflict-<hash>.md`. Put what you want to keep in the first, delete the second,

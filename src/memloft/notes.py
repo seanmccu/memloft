@@ -34,8 +34,6 @@ RESTORING = ".memloft-restoring"
 @dataclass(frozen=True)
 class Notes:
     files: dict[str, bytes]  # each note's path in the memory repo, and its text, with Linux line endings
-    conflicts: tuple[str, ...]  # notes left out: two folders of one project hold different versions
-    left_out: Mapping[str, str] = field(default_factory=dict)  # notes memloft won't sync, and why
 
     @property
     def projects(self) -> int:
@@ -83,25 +81,22 @@ def memory_place(folder: str) -> str:
 
 
 def gather(claude_projects: Path, projects: Mapping[str, Iterable[str]]) -> Notes:
-    """Every project's notes. projects holds each project's key and its folders in claude_projects."""
+    """Every project's notes. projects holds each project's key and its folders in claude_projects.
+
+    A note that two folders of one project hold different versions of isn't in it: a sync can keep both."""
     versions: dict[str, set[bytes]] = {}
-    left_out: dict[str, str] = {}
+    left_out: set[str] = set()
     for project, folders in projects.items():
         names: set[str] = set()
         for folder in without_links(claude_projects, folders):
             found = read(claude_projects / folder / "memory", memory_place(folder))
             names |= found.notes.keys()
-            left_out |= {repo_path(project, name): reason for name, reason in found.left_out.items()}
+            left_out |= {repo_path(project, name) for name in found.left_out}
             for name, text in found.notes.items():
                 versions.setdefault(repo_path(project, name), set()).add(lf(text))
-        for name in look_alikes(names):
-            left_out[repo_path(project, name)] = LOOK_ALIKE
-    for path in left_out:
-        versions.pop(path, None)
+        left_out |= {repo_path(project, name) for name in look_alikes(names)}
     return Notes(
-        files={path: next(iter(texts)) for path, texts in versions.items() if len(texts) == 1},
-        conflicts=tuple(path for path, texts in versions.items() if len(texts) > 1),
-        left_out=left_out,
+        {path: next(iter(texts)) for path, texts in versions.items() if len(texts) == 1 and path not in left_out}
     )
 
 
@@ -127,11 +122,7 @@ def not_notes(memory: Path) -> dict[str, str]:
 def with_claude_md(notes: Notes, claude: Path) -> Notes:
     """The notes, and the user's own CLAUDE.md. claude is ~/.claude."""
     found = read(claude, "", is_claude_md)
-    return replace(
-        notes,
-        files=notes.files | {f"{REPO_HOME}/{name}": lf(text) for name, text in found.notes.items()},
-        left_out={**notes.left_out, **{f"{REPO_HOME}/{name}": reason for name, reason in found.left_out.items()}},
-    )
+    return Notes(notes.files | {f"{REPO_HOME}/{name}": lf(text) for name, text in found.notes.items()})
 
 
 def is_claude_md(path: str) -> bool:
