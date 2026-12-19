@@ -22,6 +22,7 @@ from memloft.home import Home
 from memloft.projects import Reason, folder_name, full_folder_name
 from memloft.proposals import CLAUDE_MD, Proposals, Task
 from memloft.report import REASONS
+from memloft.skills import MORE_FILES
 
 
 @pytest.fixture
@@ -32,7 +33,6 @@ def home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.delenv("MEMLOFT_REPO_URL", raising=False)
     monkeypatch.delenv("MEMLOFT_MACHINE_NAME", raising=False)
     monkeypatch.delenv("MEMLOFT_CHECKOUTS_FOLDERS", raising=False)
-    monkeypatch.delenv("MEMLOFT_SETTINGS_NEVER_SYNC", raising=False)
     monkeypatch.delenv("MEMLOFT_SYNC_AGENTS", raising=False)
     monkeypatch.delenv("CLAUDE_PROJECT_DIR", raising=False)
     monkeypatch.setattr(cli, "which", lambda command: command)  # memloft is on the PATH
@@ -89,12 +89,11 @@ def test_config_shows_each_value_and_where_it_came_from(
     assert capsys.readouterr().out == (
         f"Settings file: {path}\n"
         "\n"
-        "repo.url             git@example.com:you/memories.git  MEMLOFT_REPO_URL\n"
-        "machine.name         laptop-7                          MEMLOFT_MACHINE_NAME\n"
-        "sync.agents          claude-code                       default\n"
-        "sync.instructions    false                             MEMLOFT_SYNC_INSTRUCTIONS\n"
-        "checkouts.folders    ~/git, ~/work                     file\n"
-        "settings.never_sync  (none)                            default\n"
+        "repo.url           git@example.com:you/memories.git  MEMLOFT_REPO_URL\n"
+        "machine.name       laptop-7                          MEMLOFT_MACHINE_NAME\n"
+        "sync.agents        claude-code                       default\n"
+        "sync.instructions  false                             MEMLOFT_SYNC_INSTRUCTIONS\n"
+        "checkouts.folders  ~/git, ~/work                     file\n"
     )
 
 
@@ -118,7 +117,6 @@ def test_config_json(home: Path, capsys: pytest.CaptureFixture[str]) -> None:
             {"key": "sync.agents", "value": ["claude-code"], "source": "default"},
             {"key": "sync.instructions", "value": True, "source": "default"},
             {"key": "checkouts.folders", "value": ["~/café"], "source": "file"},
-            {"key": "settings.never_sync", "value": [], "source": "default"},
         ],
     }
 
@@ -518,8 +516,6 @@ def test_sync_status_and_diff(home: Path, memory_repo: Path, capsys: pytest.Capt
             {"project": "github.com/you/app", "file": "memory/test.md", "change": "added", "from": "machine"},
         ],
         "conflicts": [],
-        "own_values": [],
-        "held_back": [],
         "left_out": [],
     }
 
@@ -590,69 +586,6 @@ def test_sessions_in_worktrees_add_few_git_calls_to_a_sync(
     assert git_calls_of_a_sync() == before + 4
 
 
-def test_settings_are_shown_by_key_and_secrets_never(
-    home: Path, memory_repo: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    secret = "sk-" + "a1B2c3D4" * 5  # put together here, so that no secret scan takes this for a leak
-    settings = home / ".claude" / "settings.json"
-    settings.parent.mkdir()
-    settings.write_text(json.dumps({"model": "opus", "env": {"KEY": secret}}))
-    assert main(["init", URL]) == 0
-
-    other = use_home(home / "other", monkeypatch)
-    add_checkout(other, "app", {})
-    (other / ".claude" / "settings.json").write_text(json.dumps({"model": "haiku", "apiKeyHelper": secret}))
-    assert main(["join", URL]) == 0
-    use_home(home, monkeypatch)
-    settings.write_text(json.dumps({"model": "opus", "theme": "light", "env": {"KEY": secret}}))
-    assert main(["sync"]) == 0
-    use_home(other, monkeypatch)
-    theirs = {"model": "haiku", "apiKeyHelper": secret, "language": "french"}
-    (other / ".claude" / "settings.json").write_text(json.dumps(theirs))
-    shown = capsys.readouterr().out
-
-    assert main(["diff"]) == 0
-    out = capsys.readouterr().out
-    assert out == (
-        "In the memory repo:\n"
-        "\n"
-        "changed: ~/.claude  settings.json\n"
-        "  added: language\n"
-        "\n"
-        "On this machine:\n"
-        "\n"
-        "changed: ~/.claude  settings.json\n"
-        "  added: theme\n"
-    )
-    assert main(["status"]) == 0
-    text = capsys.readouterr().out
-    assert text.endswith(
-        "Waiting to go to the memory repo:\n"
-        "  changed  ~/.claude  settings.json\n"
-        "\n"
-        "Waiting to come to this machine:\n"
-        "  changed  ~/.claude  settings.json\n"
-        "\n"
-        "Conflicts waiting for consolidation: none\n"
-        "\n"
-        "Changed on both sides, so this machine keeps its own value:\n"
-        "  ~/.claude  settings.json  model\n"
-        "\n"
-        "Kept on this machine, since it could be a secret:\n"
-        "  ~/.claude  settings.json  apiKeyHelper\n"
-    )
-    assert main(["status", "--json"]) == 0
-    as_json = capsys.readouterr().out
-    found = json.loads(as_json)
-    assert found["own_values"] == [{"project": None, "file": "~/.claude/settings.json", "key": "model"}]
-    assert found["held_back"] == [{"project": None, "file": "~/.claude/settings.json", "key": "apiKeyHelper"}]
-    assert main(["sync"]) == 0
-    synced = capsys.readouterr().out
-    assert secret not in shown + out + text + as_json + synced
-    log = subprocess.run(["git", "-C", str(memory_repo), "log", "--all", "--patch"], capture_output=True, text=True)
-    assert "light" in log.stdout and secret not in log.stdout
-
-
 def test_status_for_people(home: Path, memory_repo: Path, capsys: pytest.CaptureFixture[str]) -> None:
     add_checkout(home, "app", {"build.md": "one"})
     add_checkout(home, "app2", {"build.md": "two"})
@@ -679,18 +612,21 @@ def test_status_names_the_files_that_arent_synced(
     add_checkout(home, "app", {"build.md": "make"})
     main(["init", URL, "--no-hooks"])
     (memory(home, "app") / "shared.md").mkdir()
-    (home / ".claude" / "settings.json").write_text("[]")
+    skill = home / ".claude" / "skills" / "deploy"
+    skill.mkdir(parents=True)
+    (skill / "SKILL.md").write_text("run it")
+    (skill / "run.sh").write_text("run")
     capsys.readouterr()
 
     assert main(["status"]) == 0
     assert capsys.readouterr().out.endswith(
         "Files that aren't synced:\n"
-        "  ~/.claude           settings.json     it isn't valid JSON with an object in it\n"
+        f"  ~/.claude           skills/deploy     {MORE_FILES}\n"
         "  github.com/you/app  memory/shared.md  not a regular file\n"
     )
     assert main(["status", "--json"]) == 0
     assert json.loads(capsys.readouterr().out)["left_out"] == [
-        {"project": None, "file": "~/.claude/settings.json", "reason": "it isn't valid JSON with an object in it"},
+        {"project": None, "file": "~/.claude/skills/deploy", "reason": MORE_FILES},
         {"project": "github.com/you/app", "file": "memory/shared.md", "reason": "not a regular file"},
     ]
     assert main(["status", "--quiet"]) == 0
@@ -717,9 +653,7 @@ def test_status_json_before_this_machine_is_set_up(home: Path, capsys: pytest.Ca
     assert main(["status", "--json"]) == 0
     shown = json.loads(capsys.readouterr().out)
     assert shown.pop("machine") == socket.gethostname()
-    assert shown == {"repo": None} | {
-        key: [] for key in ("projects", "skipped", "waiting", "conflicts", "own_values", "held_back", "left_out")
-    }
+    assert shown == {"repo": None} | {key: [] for key in ("projects", "skipped", "waiting", "conflicts", "left_out")}
 
 
 def test_quiet_hides_the_settings_but_not_their_json(home: Path, capsys: pytest.CaptureFixture[str]) -> None:
