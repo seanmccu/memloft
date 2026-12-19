@@ -62,6 +62,7 @@ environment, which only runs from `main` and `v*` tags.
 | `pyproject.toml`, `uv.lock` | the project, its tools, and their pinned versions |
 | `.python-version` | the Python version uv uses (patch releases are taken as they come) |
 | `AGENTS.md` | rules for coding agents working here |
+| `CHANGELOG.md` | what changed for users in each release; a change they would notice adds a line under Unreleased |
 | `SECURITY.md` | how to report a vulnerability privately |
 | `LICENSE` | MIT |
 | `.github/workflows/ci.yml` | CI |
