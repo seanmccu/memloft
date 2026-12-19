@@ -52,20 +52,24 @@ class Projects:
 
 
 def find_projects(
-    folders: Mapping[str, Iterable[str]], look: Callable[[str], Location], *, ignore_case: bool
+    folders: Mapping[str, Iterable[str]], look: Callable[[Iterable[str]], Mapping[str, Location]], *, ignore_case: bool
 ) -> Projects:
     """Sort folders into projects. folders holds each folder's name and the paths its transcripts record; look says
-    what is at a path; ignore_case is for systems where paths differing only in case are the same."""
+    what is at each of several paths; ignore_case is for systems where paths differing only in case are the same."""
     results: dict[str, str | Reason] = {}
     places: dict[str, Checkout] = {}
     unplaced: list[str] = []
     checkouts: list[Checkout] = []
+    started_in: dict[str, str] = {}
     for folder, paths in folders.items():
         path = next((p for p in paths if is_folder_of(folder, p, ignore_case=ignore_case)), None)
         if path is None:
             unplaced.append(folder)
-            continue
-        location = look(path)
+        else:
+            started_in[folder] = path
+    locations = look(started_in.values())
+    for folder, path in started_in.items():
+        location = locations[path]
         results[folder] = _result(location)
         if location.checkout:
             checkouts.append(location.checkout)

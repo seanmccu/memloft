@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from memloft.git import GitError, hide, look, tracked
+from memloft.git import Finder, GitError, hide, look, tracked
 from memloft.projects import Checkout, Location, Reason
 
 URL = "https://github.com/you/app.git"
@@ -81,6 +81,33 @@ def test_several_remotes_without_origin_are_no_remote(app: Path) -> None:
     git(app, "remote", "rename", "origin", "github")
     git(app, "remote", "add", "another", "https://example.com/another")
     assert look(str(app)).checkout == Checkout(str(app), None)
+
+
+def test_a_partial_clones_remote_is_found(app: Path) -> None:
+    git(app, "config", "remote.origin.promisor", "true")
+    git(app, "config", "remote.origin.partialclonefilter", "blob:none")  # git remote --verbose adds it to the line
+    assert look(str(app)).checkout == Checkout(str(app), URL)
+
+
+def test_a_remote_is_the_url_git_would_use(app: Path) -> None:
+    git(app, "config", "url.https://github.com/.insteadOf", "gh:")
+    git(app, "config", "url.git@github.com:.pushInsteadOf", "https://github.com/")
+    git(app, "remote", "set-url", "origin", "gh:you/app.git")
+    assert look(str(app)).checkout == Checkout(str(app), URL)
+
+
+def test_many_paths_at_once_each_get_their_own_answer(app: Path, tmp_path: Path) -> None:
+    other, worktree, gone = app.parent / "other", app.parent / "worktree", app.parent / "app" / "gone"
+    git(app, "worktree", "add", str(worktree))
+    other.mkdir()
+    git(other, "init")
+    assert Finder().look(map(str, (app, worktree, gone, other, tmp_path))) == {
+        str(app): Location(True, Checkout(str(app), URL)),
+        str(worktree): Location(True, Checkout(str(app), URL), Reason.WORKTREE),
+        str(gone): Location(False, Checkout(str(app), URL)),
+        str(other): Location(True, Checkout(str(other), None)),
+        str(tmp_path): Location(True, None),
+    }
 
 
 def test_a_git_hooks_variables_dont_change_the_answer(app: Path, monkeypatch: pytest.MonkeyPatch) -> None:
