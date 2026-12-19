@@ -12,7 +12,7 @@ from pathlib import Path
 from memloft.allowlist import allowed
 from memloft.files import is_a_link
 from memloft.manifest import Pair
-from memloft.notes import LINK, LITTER, REPO_HOME, portable
+from memloft.notes import LINK, LITTER, REPO_HOME, portable_path
 from memloft.trees import Listing, Tree
 
 NAME = "SKILL.md"
@@ -58,7 +58,7 @@ def _problems(found: Listing) -> dict[str, str]:
 def _problem(skill: str, files: Listing) -> str | None:
     if "" in files:
         return LINK if files[""] is None else "a file has the name of its folder"
-    if not portable(skill) or skill.endswith((".", " ")):
+    if not portable_path(skill):
         return "Windows doesn't allow this name"
     if any(not _synced(f"{skill}/{name}") and not LITTER.fullmatch(name) for name in files):
         return MORE_FILES

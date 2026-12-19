@@ -13,6 +13,8 @@ from enum import StrEnum
 from itertools import batched
 from urllib.parse import urlsplit
 
+from memloft.notes import portable_path
+
 # Claude Code cuts a longer name to this and adds a hash
 LONGEST_NAME = 200
 
@@ -23,6 +25,7 @@ class Reason(StrEnum):
     CHECKOUT_GONE = "checkout-gone"
     CHECKOUT_UNKNOWN = "checkout-unknown"
     NO_REMOTE = "no-remote"
+    INVALID_NAME = "invalid-name"
     SUBFOLDER = "subfolder"
     WORKTREE = "worktree"
     CLOUD_MEMORY = "cloud-memory"
@@ -104,7 +107,8 @@ def add_checkouts(projects: Projects, checkouts: Iterable[Checkout], *, ignore_c
     paths: dict[str, str] = {}
     for checkout in checkouts:
         folder = _folder_for(checkout.path, existing, ignore_case=ignore_case)
-        keys.setdefault(folder, set()).add(project_key(checkout.remote) if checkout.remote else None)
+        result = _result(Location(True, checkout))
+        keys.setdefault(folder, set()).add(None if isinstance(result, Reason) else result)
         paths.setdefault(folder, checkout.path)
 
     found = {key: list(folders) for key, folders in projects.found.items()}
@@ -147,7 +151,10 @@ def _result(location: Location) -> str | Reason:
     if location.part:
         return location.part
     remote = location.checkout.remote if location.checkout else None
-    return (project_key(remote) if remote else None) or Reason.NO_REMOTE
+    key = project_key(remote) if remote else None
+    if key is None:
+        return Reason.NO_REMOTE
+    return key if portable_path(key) else Reason.INVALID_NAME
 
 
 def folder_name(path: str) -> str:

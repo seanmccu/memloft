@@ -202,3 +202,9 @@ def portable(name: str) -> bool:
     """Whether every system can have a file of this name. git on Windows can't check out a repo that holds another."""
     device = re.fullmatch(r"(con|prn|aux|nul|com[1-9]|lpt[1-9])", name.split(".")[0].rstrip(), re.IGNORECASE)
     return device is None and re.search(r'[<>:"|?*\\\x00-\x1f]', name) is None
+
+
+def portable_path(path: str) -> bool:
+    """Whether every system can have each folder in a path, and the file or folder at its end. Windows drops a dot or
+    space at the end of a folder's name."""
+    return all(portable(part) and not part.endswith((".", " ")) for part in path.split("/"))

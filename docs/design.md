@@ -154,6 +154,10 @@ machine. A host alias from `~/.ssh/config` is taken as written, so it only match
 matching by folder name could join two unrelated projects. Its memory and personal files stay on the machine, not
 backed up, and `memloft status` lists it with the reason. Once it has a remote, the next sync includes it.
 
+**A project whose key Windows can't have as folders is left out,** on every system: one called `aux` or `con`, say. git
+on Windows can't check out a repo with such a folder in it, so one project would stop all syncing there. Storing it
+under another name was the alternative, but these names are rare.
+
 ## Notes in the user's Claude account
 
 Claude Code can keep a project's notes in the user's Claude account ("cloud memory for local sessions") and move the
