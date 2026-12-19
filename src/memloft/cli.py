@@ -8,7 +8,6 @@ import os
 import sys
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
-from functools import cache
 from itertools import pairwise
 from pathlib import Path
 from shutil import which
@@ -25,23 +24,22 @@ from memloft import (
     machine_sync,
     report,
     setup,
-    transcripts,
+    this_machine,
 )
 from memloft.agents import CLAUDE_CODE
-from memloft.checkouts import find_checkouts
 from memloft.claude_hooks import HooksError
 from memloft.consolidate import ConsolidateError
-from memloft.git import Finder, GitError, look
+from memloft.git import GitError
 from memloft.home import Home
-from memloft.machine_sync import File, NotReady, Scope
+from memloft.machine_sync import File, NotReady
 from memloft.manifest import ManifestError
 from memloft.notes import Notes, gather, with_claude_md
 from memloft.progress import CHECKING, FETCHING, Progress
-from memloft.projects import Checkout, Projects, add_checkouts, find_projects, project_key, set_apart
+from memloft.projects import Projects
 from memloft.proposals import ANSWER, Ask, AskError, Task
 from memloft.remote import why_not_private
 from memloft.settings import Setting, Settings, SettingsError, Source, env_name, load
-from memloft.sync import Side
+from memloft.this_machine import claude_code_is_on, hook_work, scope_of
 from memloft.working_copy import WorkingCopy
 
 # The exit code when the user stops memloft with Ctrl-C, as shells have it
@@ -407,24 +405,6 @@ def consolidate_memories(home: Home, settings: Settings, progress: Progress, *, 
     return 0
 
 
-def claude_code_is_on(settings: Settings) -> bool:
-    """Whether memloft syncs Claude Code's files."""
-    return CLAUDE_CODE.name in settings.agents
-
-
-def scope_of(settings: Settings, projects: Projects) -> Scope:
-    # CLAUDE.local.md is in the checkout, also of a project whose notes are in the user's Claude account
-    checkouts: dict[str, list[str]] = {}
-    for key, folders in (*projects.found.items(), *projects.in_cloud.items()):
-        checkouts.setdefault(key, []).extend(projects.checkouts[folder] for folder in folders)
-    return Scope(
-        projects.found,
-        instructions=settings.sync_instructions,
-        checkouts=checkouts,
-        agents=settings.agents,
-    )
-
-
 def install_hooks(home: Home, settings: Settings, config: Path | None, *, quiet: bool) -> None:
     if not claude_code_is_on(settings):
         print(
@@ -493,7 +473,8 @@ def run_hook(argv: Sequence[str]) -> int:
         if not claude_code_is_on(settings):
             # Not even a look at what changed: that would count as seen, and wait for another change once it is on again
             return 0
-        answer = hook_events.handle(event, home, hook_work(home, settings))
+        work = hook_work(home, settings, lambda: projects_here(home, settings, Progress(None)), why_not_private)
+        answer = hook_events.handle(event, home, work)
     except (SystemExit, KeyboardInterrupt):
         return 0  # the help, or a wrong command line, which argparse has printed. Or the user stopped it
     except Exception as e:
@@ -502,35 +483,6 @@ def run_hook(argv: Sequence[str]) -> int:
     if text:
         print(text)
     return 0
-
-
-def hook_work(home: Home, settings: Settings) -> hook_events.Work:
-    """The slow things a hook may need, none of them done until it does."""
-    # A hook can need them twice, and finding them asks git about every checkout
-    projects = cache(lambda: projects_here(home, settings, Progress(None)))
-
-    def scope() -> Scope:
-        return scope_of(settings, projects())
-
-    def sync() -> machine_sync.Report:
-        copy = machine_sync.open_repo(home, settings.repo_url)
-        return machine_sync.sync(home, copy, scope(), machine=settings.machine_name, why_not_private=why_not_private)
-
-    def has_changes() -> bool:
-        copy = machine_sync.open_repo(home, settings.repo_url)
-        return any(change.origin is Side.MACHINE for change in machine_sync.state(home, copy, scope()).waiting)
-
-    def project(folder: str) -> str | None:
-        checkout = look(folder).checkout
-        return project_key(checkout.remote) if checkout and checkout.remote else None
-
-    return hook_events.Work(
-        sync,
-        has_changes,
-        lambda: hook_events.fingerprint(home.claude),
-        project,
-        lambda: cloud_memory.warning(projects().in_cloud),
-    )
 
 
 def _say_waiting(progress: Progress, quiet: bool) -> None:
@@ -567,21 +519,11 @@ def check_settings(settings: Settings, url: str) -> None:
 
 
 def projects_here(home: Home, settings: Settings, progress: Progress) -> Projects:
-    """Every project on this machine and its folders, including those a sync would create."""
-    for folder in settings.checkout_folders:
-        if not folder.is_dir():
-            print(f"memloft: warning: checkouts.folders has {folder}, which isn't a folder", file=sys.stderr)
-    if not claude_code_is_on(settings):
-        return Projects({}, {})  # they are found through Claude Code's folders, and only for its files
-    ignore_case = sys.platform in ("win32", "darwin")
-    finder = Finder()
+    """Every project on this machine. Warns about folders in the settings that aren't there."""
+    for folder in this_machine.missing_folders(settings):
+        print(f"memloft: warning: checkouts.folders has {folder}, which isn't a folder", file=sys.stderr)
     with progress.show("finding projects"):
-        projects = find_projects(transcripts.folders(home.claude_projects), finder.look, ignore_case=ignore_case)
-        paths = [str(path) for folder in settings.checkout_folders for path in find_checkouts(folder)]
-        checkouts = [Checkout(path, remote) for path, remote in finder.remotes({path: path for path in paths}).items()]
-        projects = add_checkouts(projects, checkouts, ignore_case=ignore_case)
-        folders = [folder for folders in projects.found.values() for folder in folders]
-        return set_apart(projects, cloud_memory.in_cloud(home.claude, folders))
+        return this_machine.projects_here(home, settings)
 
 
 def config_json(settings: Settings) -> str:

@@ -1,0 +1,89 @@
+"""What there is to sync on this machine, and the work its hooks need done. Prints nothing: the caller says what is
+wrong and what is being done."""
+
+import sys
+from collections.abc import Callable
+from functools import cache
+from pathlib import Path
+
+from memloft import cloud_memory, hook_events, machine_sync, transcripts
+from memloft.agents import CLAUDE_CODE
+from memloft.checkouts import find_checkouts
+from memloft.git import Finder, look
+from memloft.home import Home
+from memloft.machine_sync import Scope
+from memloft.projects import Checkout, Projects, add_checkouts, find_projects, project_key, set_apart
+from memloft.settings import Settings
+from memloft.sync import Side
+
+
+def claude_code_is_on(settings: Settings) -> bool:
+    """Whether memloft syncs Claude Code's files."""
+    return CLAUDE_CODE.name in settings.agents
+
+
+def missing_folders(settings: Settings) -> list[Path]:
+    """The folders the settings say to search for checkouts that aren't folders."""
+    return [folder for folder in settings.checkout_folders if not folder.is_dir()]
+
+
+def projects_here(home: Home, settings: Settings) -> Projects:
+    """Every project on this machine and its folders, including those a sync would create."""
+    if not claude_code_is_on(settings):
+        return Projects({}, {})  # they are found through Claude Code's folders, and only for its files
+    ignore_case = sys.platform in ("win32", "darwin")
+    finder = Finder()
+    projects = find_projects(transcripts.folders(home.claude_projects), finder.look, ignore_case=ignore_case)
+    paths = [str(path) for folder in settings.checkout_folders for path in find_checkouts(folder)]
+    checkouts = [Checkout(path, remote) for path, remote in finder.remotes({path: path for path in paths}).items()]
+    projects = add_checkouts(projects, checkouts, ignore_case=ignore_case)
+    folders = [folder for folders in projects.found.values() for folder in folders]
+    return set_apart(projects, cloud_memory.in_cloud(home.claude, folders))
+
+
+def scope_of(settings: Settings, projects: Projects) -> Scope:
+    """What the settings say to sync of these projects."""
+    # CLAUDE.local.md is in the checkout, also of a project whose notes are in the user's Claude account
+    checkouts: dict[str, list[str]] = {}
+    for key, folders in (*projects.found.items(), *projects.in_cloud.items()):
+        checkouts.setdefault(key, []).extend(projects.checkouts[folder] for folder in folders)
+    return Scope(
+        projects.found,
+        instructions=settings.sync_instructions,
+        checkouts=checkouts,
+        agents=settings.agents,
+    )
+
+
+def hook_work(
+    home: Home,
+    settings: Settings,
+    find: Callable[[], Projects],
+    why_not_private: Callable[[str], str | None],
+) -> hook_events.Work:
+    """The slow things a hook may need, none of them done until it does. find gives the projects on this machine."""
+    # A hook can need them twice, and finding them asks git about every checkout
+    projects = cache(find)
+
+    def scope() -> Scope:
+        return scope_of(settings, projects())
+
+    def sync() -> machine_sync.Report:
+        copy = machine_sync.open_repo(home, settings.repo_url)
+        return machine_sync.sync(home, copy, scope(), machine=settings.machine_name, why_not_private=why_not_private)
+
+    def has_changes() -> bool:
+        copy = machine_sync.open_repo(home, settings.repo_url)
+        return any(change.origin is Side.MACHINE for change in machine_sync.state(home, copy, scope()).waiting)
+
+    def project(folder: str) -> str | None:
+        checkout = look(folder).checkout
+        return project_key(checkout.remote) if checkout and checkout.remote else None
+
+    return hook_events.Work(
+        sync,
+        has_changes,
+        lambda: hook_events.fingerprint(home.claude),
+        project,
+        lambda: cloud_memory.warning(projects().in_cloud),
+    )
