@@ -81,6 +81,17 @@ When a memory is true on one machine only, start its description with "Only on <
 **Claude Code's settings aren't synced,** neither `~/.claude/settings.json` nor a checkout's
 `.claude/settings.local.json`. They can hold secrets, and hooks that would run on every machine.
 
+### Starting the memory repo over
+
+A secret you delete from a note is still in the memory repo's history. To be rid of it:
+
+1. Take it out of the note, and run `memloft sync` on every machine.
+2. Delete the memory repo, and create an empty private one at the same URL.
+3. On one machine, delete the folder `~/.memloft/repo` and run `memloft init <repo-url>`.
+
+The other machines go on by themselves. Their next sync deletes nothing: a note that only one side has ends up on both.
+Change the secret itself too, since somebody could have seen it.
+
 ### Rules
 
 memloft syncs your own rules, the `.md` files in `~/.claude/rules` and the folders in it. A rule that is a link, or is

@@ -655,6 +655,69 @@ def test_settings_that_name_another_memory_repo_stop_it(first: Machine) -> None:
     assert machine_sync.open_repo(first.home, None).url() == URL
 
 
+def start_over(remote: Path) -> None:
+    WorkingCopy(remote).delete()
+    subprocess.run(["git", "init", "--quiet", "--bare", "--initial-branch=trunk", str(remote)], check=True)
+
+
+def init_again(machine: Machine) -> None:
+    WorkingCopy(machine.home.repo).delete()
+    notes = gather(machine.home.claude_projects, machine.scope.projects)
+    setup.init(machine.home, URL, machine.home.config, machine="pc", why_not_private=private, gather=lambda: notes)
+    machine.sync()
+
+
+def test_a_memory_repo_that_was_started_over_deletes_nothing(remote: Path, first: Machine, second: Machine) -> None:
+    for name in ("same", "older-there", "only-here"):
+        first.put(f"{name}.md", "old")
+    put(first.home.claude, "CLAUDE.md", b"be brief")
+    put(first.home.claude, "rules/style.md", b"use tabs")
+    first.sync()
+    second.sync()
+    second.put("older-there.md", "new")
+    second.sync()
+
+    # The first machine never saw the newer note, and has lost some files since
+    start_over(remote)
+    first.put("only-here.md", None)
+    (first.home.claude / "CLAUDE.md").unlink()
+    (first.home.claude / "rules/style.md").unlink()
+    init_again(first)
+
+    assert second.look_ahead().conflicts == (note("older-there.md"),)
+    assert not [change for change in second.state().waiting if change.kind is Kind.DELETED]
+    done = second.sync()
+    assert done.started_over and done.conflicts == (note("older-there.md"),)
+    expected = {"same.md": "old", "only-here.md": "old", "older-there.md": "old"}
+    expected[conflict_name("older-there.md", b"new")] = "new"
+    assert second.notes() == expected
+    assert second.claude_md == {"CLAUDE.md": "be brief"}
+    assert not first.sync().started_over
+    assert first.notes() == expected and first.claude_md == {"CLAUDE.md": "be brief"}
+
+    # From then on, a deletion counts again
+    first.put("same.md", None)
+    first.sync()
+    assert not second.sync().started_over
+    assert "same.md" not in second.notes()
+
+
+def test_a_memory_repo_that_is_empty_again_stops_the_sync(remote: Path, first: Machine, second: Machine) -> None:
+    first.put("build.md", "make")
+    first.sync()
+    second.sync()
+    start_over(remote)
+    second.put("test.md", "pytest")
+    for command in (second.sync, second.look_ahead, second.state):
+        with pytest.raises(GitError, match="the memory repo is empty, or .* run memloft init"):
+            command()
+    assert commits(remote) == 0
+    assert second.notes() == {"build.md": "make", "test.md": "pytest"}
+    init_again(second)
+    first.sync()
+    assert first.notes() == second.notes() == {"build.md": "make", "test.md": "pytest"}
+
+
 def test_a_git_error_names_the_command_that_failed(first: Machine) -> None:
     copy = machine_sync.open_repo(first.home, URL)
     with pytest.raises(GitError, match="^git commit failed: "):

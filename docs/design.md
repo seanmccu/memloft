@@ -200,6 +200,10 @@ Some rules are there only so that nothing is lost:
   times.
 - **One sync at a time on a machine.** The others wait for a lock the system releases when the process ends, so a crash
   can't leave it locked.
+- **A memory repo that was started over** doesn't delete what it lacks. The manifest has the repo's last commit; if that
+  isn't in the repo's history any more, the sync compares as on a first one. Files deleted since the last sync come back
+  then, and where the two sides differ, both versions are kept. If the repo is empty, the sync stops: pushing would
+  bring the old history back, also what somebody wanted to be rid of.
 - **A note that changes while a sync runs** is left as it is, and the next sync takes it.
 - **A memory folder with no notes and no `MEMORY.md`** was deleted or made again, not emptied note by note. Its notes
   come back from the repo; they aren't deleted there.
@@ -376,7 +380,7 @@ memloft keeps its own files on each machine in `~/.memloft`. None of them are sy
 | `repo/` | memloft's working copy of the memory repo |
 | `consolidation/` | a clone of the memory repo, there only while `memloft consolidate` runs |
 | `repo.new/` | the working copy while `init` or `join` sets it up; it becomes `repo/` as the last step, so a machine with `repo/` is set up |
-| `manifest.json` | what every synced file looked like at the last sync, as a hash, when that was, and with which memory repo |
+| `manifest.json` | what every synced file looked like at the last sync, as a hash, when that was, with which memory repo, and the repo's last commit then |
 | `hooks.json` | what the hooks remember between events: which conflicts and which failure the user was told about, and how the synced files looked when nothing waited to be pushed |
 | `lock`, `hooks.lock` | empty files, held while memloft syncs and while it changes `hooks.json` |
 

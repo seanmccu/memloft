@@ -43,6 +43,12 @@ NOTES = "memory/"
 TREES = (RULES, SKILLS)
 RULE_FILES, SKILL_FILES = (f"{tree.pair.machine}/" for tree in TREES)
 
+# What to tell the user when Report.started_over
+STARTED_OVER = (
+    "the memory repo was started over, or its history was rewritten, so this sync deleted nothing: a file that only "
+    "one side had is on both now"
+)
+
 # How often to start again because another machine pushed in the meantime
 ATTEMPTS = 5
 
@@ -94,6 +100,7 @@ class Report:
     conflicts: tuple[File, ...]  # every one that waits for consolidation, from earlier syncs too
     left_out: Mapping[File, str]  # files memloft won't sync, and why
     busy: tuple[File, ...]  # files that changed while the sync ran: the next one takes them
+    started_over: bool = False  # the memory repo was, since the last sync
 
 
 @dataclass(frozen=True)
@@ -164,13 +171,13 @@ def sync(
     """Pull, merge, write the result to this machine, and push. waiting is called if another memloft has to finish
     first, and step with what is done next."""
     with lock.hold(home.lock, waiting):
-        last = manifest.load(home.manifest, copy.url())
+        saved = manifest.load(home.manifest, copy.url())
         arrived: set[Change] = set()
-        earlier = last
+        earlier = saved
         for attempt in range(1, ATTEMPTS + 1):
             step(FETCHING)
-            copy.pull()
-            base = copy.upstream()
+            base = copy.pull()
+            last = _last_sync(saved, copy)
             step("merging")
             # Always from the last sync that finished: until a push goes through, the repo has nothing of this one
             new, report = _merge(home, copy, scope, last)
@@ -187,14 +194,25 @@ def sync(
                 if attempt == ATTEMPTS or copy.upstream() == base:
                     raise
                 # Another machine pushed in the meantime: merge with that too
-        manifest.save(home.manifest, replace(new, last_sync=now().strftime("%Y-%m-%dT%H:%M:%SZ")))
+        done = replace(new, commit=copy.upstream(), last_sync=now().strftime("%Y-%m-%dT%H:%M:%SZ"))
+        manifest.save(home.manifest, done)
     sent = {change for change in report.changes if change.origin is Side.MACHINE}
-    return replace(report, changes=_in_order(arrived | sent), conflicts=_conflicts(scope, new))
+    return replace(
+        report, changes=_in_order(arrived | sent), conflicts=_conflicts(scope, new), started_over=last is not saved
+    )
+
+
+def _last_sync(saved: Manifest, copy: WorkingCopy) -> Manifest:
+    """What to compare with. If the memory repo was started over since this machine's last sync, that is nothing, as on
+    a first sync. Otherwise every file the new repo doesn't have would look deleted there, and be deleted here."""
+    if saved.commit is None or copy.has_commit(saved.commit):
+        return saved
+    return Manifest(saved.repo_url, last_sync=saved.last_sync)
 
 
 def state(home: Home, copy: WorkingCopy, scope: Scope) -> State:
     """What waits to sync and what is in conflict. Uses no network and changes nothing."""
-    last = manifest.load(home.manifest, copy.url())
+    last = _last_sync(manifest.load(home.manifest, copy.url()), copy)
     previews = _previews(home, copy, scope, last)
     waiting = {change for preview in previews.files for change in _waiting(*preview)}
     return State(
@@ -215,9 +233,9 @@ def look_ahead(
 ) -> Outlook:
     """Fetch, and work out what a sync would do. Changes no memories, only memloft's working copy."""
     with lock.hold(home.lock, waiting):
-        last = manifest.load(home.manifest, copy.url())
         step(FETCHING)
         copy.pull()
+        last = _last_sync(manifest.load(home.manifest, copy.url()), copy)
         step("comparing files")
         previews = _previews(home, copy, scope, last)
         edits = [edit for preview in previews.files for edit in _edits(home, *preview)]
