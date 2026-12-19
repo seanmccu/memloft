@@ -87,13 +87,17 @@ leave one). `--quiet` prints only problems. [docs/cli.md](docs/cli.md) has the d
 
 ## Automatic sync
 
-memloft syncs from Claude Code's own hooks, so there is nothing to keep running:
+memloft runs by itself whenever you use Claude Code, from Claude Code's own hooks. You don't have to start it when you
+log in, and nothing keeps running in the background. Each time, it syncs and exits:
 
 - **After every turn,** it pushes if a note, your `CLAUDE.md`, a rule or a skill changed.
 - **When a session starts, resumes or was compacted,** it pulls, and tells Claude which notes are new.
 
 Sending a message never waits for memloft. So a session that stays open learns of another machine's notes when it is
 compacted or resumed.
+
+Opening the Claude app doesn't sync yet: starting or resuming a session does. If you edit a synced file yourself with no
+session open, the change goes with the next session, or when you run `memloft sync`.
 
 A sync that fails never stops a session: you see why, and the next one tries again.
 
