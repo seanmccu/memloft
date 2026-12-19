@@ -200,11 +200,14 @@ the tools pinned in `uv.lock`.
 ```
 uv sync                   # install
 uv run memloft --help     # run
-uv run pytest             # tests, in parallel (-n 0 runs them one at a time)
+uv run pytest             # tests, in parallel (-n 0 runs them one at a time), with their coverage
 uv run ruff check         # lint
 uv run ruff format        # format
 uv run mypy               # types
 ```
+
+The tests fail if they cover less than 95% of the lines and branches. To run only some of them, add `--no-cov`:
+`uv run pytest tests/test_sync.py --no-cov`.
 
 CI (`.github/workflows/ci.yml`) runs the same checks on Linux, Windows and macOS, plus a secret scan, on every pull
 request into any branch and on every push to `main`. One job, `memloft: all checks`, passes only when all the others
