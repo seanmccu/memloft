@@ -45,12 +45,8 @@ every link between them leads somewhere.
 file carries a [PEP 740](https://peps.python.org/pep-0740/) attestation saying which repo, workflow and tag built it,
 which PyPI shows and anyone can verify.
 
-- **A release:** push a tag `vX.Y.Z` matching the version in `pyproject.toml`. Only the repo's admins can push `v*`
-  tags.
-- **The name placeholder:** run the workflow by hand with `placeholder` on. It publishes a `0.0.0` that only holds the
-  name `memloft` on PyPI, and refuses once the name has any release.
-
-Both run in the `pypi` environment, which only runs from `main` and `v*` tags.
+To release, push a tag `vX.Y.Z` matching the version in `pyproject.toml`. Only the repo's admins can push `v*` tags. The
+workflow runs in the `pypi` environment, which only runs from `main` and `v*` tags.
 
 ## Layout
 
