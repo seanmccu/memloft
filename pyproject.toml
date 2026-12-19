@@ -1,13 +1,31 @@
 [project]
 name = "memloft"
-# 0.0.0 until the first release; the maintainer picks each version (0.1.0 first)
-version = "0.0.0"
+# The maintainer picks each version
+version = "0.1.0"
 description = "Back up Claude Code's memories, sync them across your machines, and consolidate what each one learned, through a private git repo of your own"
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
 requires-python = ">=3.12"
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "Operating System :: MacOS",
+    "Operating System :: Microsoft :: Windows",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3 :: Only",
+    "Topic :: Software Development",
+    "Topic :: System :: Archiving :: Backup",
+    "Typing :: Typed",
+]
 dependencies = []
+
+[project.urls]
+Homepage = "https://github.com/seanmccu/memloft"
+Issues = "https://github.com/seanmccu/memloft/issues"
+Changelog = "https://github.com/seanmccu/memloft/blob/main/CHANGELOG.md"
+Design = "https://github.com/seanmccu/memloft/blob/main/docs/design.md"
 
 [project.scripts]
 memloft = "memloft.cli:main"

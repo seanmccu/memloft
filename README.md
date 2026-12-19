@@ -20,13 +20,11 @@ memloft syncs them through a private git repo of your own:
 - **Windows, macOS and Linux.**
 
 **What it's not for:** sharing notes with other people, Claude Code's settings or past conversations, and coding agents
-other than Claude Code. If you need one of those, look at the [other tools](#other-tools).
-
-**Status:** being built, not released yet. The first release will be 0.1.0.
+other than Claude Code.
 
 [Getting started](#getting-started) · [What is synced](#what-is-synced) · [How it works](#how-it-works) ·
-[Commands](#commands) · [Settings](#settings) · [Security](#security) · [Other tools](#other-tools) ·
-[All the docs](#docs)
+[Commands](#commands) · [Settings](#settings) · [Security](#security) · [All the docs](#docs) ·
+[What changed](https://github.com/seanmccu/memloft/blob/main/CHANGELOG.md)
 
 ## Getting started
 
@@ -50,9 +48,6 @@ project, and memloft leaves it alone.
    ```sh
    uv tool install memloft
    ```
-
-   **Until 0.1.0 is released,** PyPI only holds the name. Install it from this repo instead:
-   `uv tool install git+https://github.com/seanmccu/memloft`
 
    If the `memloft` command isn't found afterwards, run `uv tool update-shell` and open a new terminal.
 
@@ -223,19 +218,6 @@ Every setting: [cli.md](https://github.com/seanmccu/memloft/blob/main/docs/cli.m
 
 What memloft never does: [cli.md](https://github.com/seanmccu/memloft/blob/main/docs/cli.md#what-never-happens).
 To report a vulnerability: [SECURITY.md](https://github.com/seanmccu/memloft/blob/main/SECURITY.md).
-
-## Other tools
-
-Other tools sync Claude Code's files too, and one of them may suit you better. This is from their docs in December 2026.
-We haven't tried them.
-
-| Tool | Choose it if you want | How it differs from memloft |
-|---|---|---|
-| A dotfiles tool, such as [chezmoi](https://www.chezmoi.io) | one tool for all your settings files | made for files you edit yourself; it doesn't match a project's notes between machines. Works next to memloft: [turn off](#settings) what it manages |
-| [claude-brain](https://github.com/toroleapinc/claude-brain) | settings, subagents and MCP servers synced too, or encryption | Claude merges notes and `CLAUDE.md` during the sync, without a pull request. On Windows, only in WSL |
-| [claude-code-sync](https://github.com/Cha1000000/claude-code-sync) | to continue a conversation on another machine | syncs transcripts, settings and MCP servers too, and encrypts the secret files you name. You say where each project is on each machine |
-| [claude-memsync](https://github.com/MarimerLLC/claude-utils) | only project notes, synced within seconds by a background service | matches projects by git remote too. Doesn't sync `CLAUDE.md`, rules or skills |
-| [claude-sync](https://github.com/baptisterajaut/claude-sync) | to sync through your own server over SSH, without git | syncs `CLAUDE.md`, settings, skills and subagents, and not project notes. Claude helps you settle conflicts |
 
 ## Docs
 

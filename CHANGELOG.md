@@ -1,0 +1,22 @@
+# Changelog
+
+## 0.1.0 - 2026-12-19
+
+- Features
+  - Syncs each project's notes between your machines, through a private git repo of your own ([#38](https://github.com/seanmccu/memloft/pull/38), [#47](https://github.com/seanmccu/memloft/pull/47))
+  - `memloft init` sets up the first machine, and `memloft join` adds another ([#36](https://github.com/seanmccu/memloft/pull/36))
+  - `memloft sync` syncs now, and `status` and `diff` show what a sync would do ([#47](https://github.com/seanmccu/memloft/pull/47))
+  - Syncs by itself when a Claude Code session starts and after each turn ([#48](https://github.com/seanmccu/memloft/pull/48), [#75](https://github.com/seanmccu/memloft/pull/75))
+  - Keeps both versions when two machines changed the same file ([#38](https://github.com/seanmccu/memloft/pull/38))
+  - `memloft consolidate` has Claude Code settle conflicts and duplicates, as a pull request ([#46](https://github.com/seanmccu/memloft/pull/46), [#67](https://github.com/seanmccu/memloft/pull/67))
+  - Syncs your `~/.claude/CLAUDE.md` ([#41](https://github.com/seanmccu/memloft/pull/41), [#47](https://github.com/seanmccu/memloft/pull/47))
+  - Syncs your rules ([#71](https://github.com/seanmccu/memloft/pull/71))
+  - Syncs your skills that are only a `SKILL.md` ([#66](https://github.com/seanmccu/memloft/pull/66))
+  - Syncs each project's `CLAUDE.local.md` ([#43](https://github.com/seanmccu/memloft/pull/43), [#49](https://github.com/seanmccu/memloft/pull/49))
+  - `sync.instructions` turns syncing of `CLAUDE.md`, rules and skills off ([#70](https://github.com/seanmccu/memloft/pull/70), [#71](https://github.com/seanmccu/memloft/pull/71))
+  - Refuses a memory repo that is public, or that it can't tell is private ([#36](https://github.com/seanmccu/memloft/pull/36))
+  - `memloft status` names the files it leaves out, and why ([#65](https://github.com/seanmccu/memloft/pull/65), [#100](https://github.com/seanmccu/memloft/pull/100))
+  - Warns when Claude Code keeps a project's notes in your Claude account ([#92](https://github.com/seanmccu/memloft/pull/92))
+  - Deletes nothing when the memory repo was started over ([#101](https://github.com/seanmccu/memloft/pull/101))
+  - `memloft config` shows every setting and where its value came from ([#34](https://github.com/seanmccu/memloft/pull/34))
+  - Shows in a terminal what a command is doing ([#90](https://github.com/seanmccu/memloft/pull/90))
