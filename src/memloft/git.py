@@ -1,8 +1,10 @@
 """What git says about the paths sessions started in."""
 
 import os
+import re
 import subprocess
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from memloft import files
@@ -19,42 +21,89 @@ HOOK_VARIABLES = {
     "GIT_PREFIX",
 }
 
+# How many git commands run side by side
+AT_A_TIME = 8
+
+# A line of git remote --verbose. A partial clone has its filter in brackets at the end.
+FETCH_URL = re.compile(r"([^\t]+)\t(.+) \(fetch\)(?: \[.*\])?")
+
 
 class GitError(Exception):
     """git can't be run."""
 
 
+class Finder:
+    """Finds the checkouts around paths. Starting git is slow, above all on Windows, so it runs for several paths at a
+    time, and each checkout is asked for its remote only once."""
+
+    def __init__(self) -> None:
+        self._remotes: dict[str, str | None] = {}
+
+    def look(self, paths: Iterable[str]) -> dict[str, Location]:
+        """What is at each path. If it is gone, the checkout around it is still found: a deleted worktree inside a
+        checkout says where that checkout is."""
+        nearest = {path: _nearest_folder(path) for path in paths}
+        folders = list(dict.fromkeys(folder for folder in nearest.values() if folder))
+        roots = dict(zip(folders, _several(_root, folders), strict=True))
+        remotes = self.remotes({found[0]: folder for folder, found in roots.items() if found})
+
+        def location(path: str, folder: str | None) -> Location:
+            exists = folder == path
+            found = roots[folder] if folder else None
+            if found is None:
+                return Location(exists, None)
+            root, part = found
+            return Location(exists, Checkout(root, remotes[root]), part)
+
+        return {path: location(path, folder) for path, folder in nearest.items()}
+
+    def remotes(self, checkouts: Mapping[str, str]) -> dict[str, str | None]:
+        """The URL of each main checkout's remote. checkouts holds their paths, and for each a folder that belongs to
+        it, where git is asked."""
+        new = [root for root in checkouts if root not in self._remotes]
+        urls = _several(_remote_url, [checkouts[root] for root in new])
+        self._remotes.update(zip(new, urls, strict=True))
+        return {root: self._remotes[root] for root in checkouts}
+
+
 def look(path: str) -> Location:
-    """What is at path. If it is gone, the checkout around it is still found: a deleted worktree inside a checkout says
-    where that checkout is."""
-    here = Path(path)
-    exists = here.is_dir()
-    if not exists:
-        around = next((parent for parent in here.parents if parent.is_dir()), None)
-        if around is None:
-            return Location(False, None)
-        here = around
+    """What is at one path."""
+    return Finder().look([path])[path]
+
+
+def _several[T](ask: Callable[[str], T], folders: Sequence[str]) -> list[T]:
+    """What ask says about each folder, asked about several at a time."""
+    with ThreadPoolExecutor(AT_A_TIME) as pool:
+        return list(pool.map(ask, folders))
+
+
+def _nearest_folder(path: str) -> str | None:
+    """The path itself if it is a folder, or else the nearest folder around it."""
+    if os.path.isdir(path):
+        return path
+    return next((str(parent) for parent in Path(path).parents if parent.is_dir()), None)
+
+
+def _root(folder: str) -> tuple[str, Reason | None] | None:
+    """The path of the main checkout a folder belongs to, and which part of it the folder is, if not the root."""
+    here = Path(folder)
     answer = _git(here, "rev-parse", "--git-dir", "--git-common-dir", "--show-cdup")
     if answer is None:
-        return Location(exists, None)
+        return None
     # In a bare repo there is no third line
     git_dir, common_dir, up = [*answer.split("\n"), ""][:3]
     common = Path(os.path.normpath(here / common_dir))
-    part = None
     if not os.path.samefile(here / git_dir, common):
-        root, part = common.parent if common.name == ".git" else common, Reason.WORKTREE
-    else:
-        root = Path(os.path.normpath(here / up))
-        if up:
-            part = Reason.SUBFOLDER
-    return Location(exists, Checkout(str(root), remote_url(here)), part)
+        return str(common.parent if common.name == ".git" else common), Reason.WORKTREE
+    return os.path.normpath(here / up), Reason.SUBFOLDER if up else None
 
 
-def remote_url(checkout: Path) -> str | None:
+def _remote_url(folder: str) -> str | None:
     """The URL of origin, or of the only remote. With several and no origin, nothing says which one is the project."""
-    remotes = (_git(checkout, "remote") or "").split()
-    name = "origin" if "origin" in remotes else remotes[0] if len(remotes) == 1 else None
-    return _git(checkout, "remote", "get-url", name) if name else None
+    # One line for fetching and one for pushing, each a name, a tab, the URL and which of the two it is
+    lines = (_git(Path(folder), "remote", "--verbose") or "").split("\n")
+    urls = {match[1]: match[2] for line in lines if (match := FETCH_URL.fullmatch(line))}
+    return urls.get("origin") or (next(iter(urls.values())) if len(urls) == 1 else None)
 
 
 def tracked(checkout: Path, names: Iterable[str]) -> set[str] | None:

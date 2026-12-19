@@ -8,6 +8,7 @@ import subprocess
 from collections.abc import Callable
 from importlib.metadata import version
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -459,6 +460,39 @@ def test_sync_status_and_diff(home: Path, memory_repo: Path, capsys: pytest.Capt
     assert capsys.readouterr().out == "Nothing to sync.\n"
     assert main(["diff"]) == 0
     assert capsys.readouterr().out == "A sync would change nothing.\n"
+
+
+def test_sessions_in_worktrees_add_few_git_calls_to_a_sync(
+    home: Path, memory_repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Starting git is slow on Windows, and a checkout can have had sessions in dozens of worktrees."""
+    add_checkout(home, "app", {"build.md": "use make"})
+    monkeypatch.setenv("MEMLOFT_CHECKOUTS_FOLDERS", str(home / "app"))
+    main(["init", URL])
+    calls: list[object] = []
+    run = subprocess.run
+
+    def counted(command: list[str], **options: Any) -> Any:
+        calls.append(command)
+        return run(command, **options)
+
+    def git_calls_of_a_sync() -> int:
+        calls.clear()
+        with monkeypatch.context() as patch:
+            patch.setattr(subprocess, "run", counted)
+            assert main(["sync"]) == 0
+        return len(calls)
+
+    before = git_calls_of_a_sync()
+    git = ["git", "-C", str(home / "app")]
+    identity = ["-c", "user.name=t", "-c", "user.email=t@example.com"]
+    run([*git, *identity, "commit", "--quiet", "--allow-empty", "-m", "start"], check=True)
+    for number in range(4):
+        run([*git, "worktree", "add", "--quiet", "--detach", str(home / f"worktree{number}")], check=True)
+        claude_folder(home, home / f"worktree{number}")
+        claude_folder(home, home / "app" / f"deleted{number}")
+    # One for each worktree, to ask whose it is. The remote is known, and so is the folder around the deleted ones.
+    assert git_calls_of_a_sync() == before + 4
 
 
 def test_settings_are_shown_by_key_and_secrets_never(

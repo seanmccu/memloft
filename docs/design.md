@@ -410,10 +410,11 @@ seconds on one Windows computer even with nothing to pull, and memloft would hav
 session was told. Without it, an open session learns of another machine's notes when it is compacted, resumed or
 restarted.
 
-**The check after a turn has to be quick.** Working out what waits to sync asks git about every checkout, which takes
-seconds. So memloft first compares the sizes and times of the synced files with how they were when nothing waited, which
-takes milliseconds, and looks further only if they differ. It doesn't look at the files in checkouts here, since finding
-the checkouts is the slow part: a change to `CLAUDE.local.md` goes with the next push or pull.
+**The check after a turn has to be quick.** Working out what waits to sync starts git for every folder sessions ran in,
+which can take seconds on Windows. So memloft first compares the sizes and times of the synced files with how they were
+when nothing waited, which takes milliseconds, and looks further only if they differ. It doesn't look at the files in
+checkouts here, since finding the checkouts is the slow part: a change to `CLAUDE.local.md` goes with the next push or
+pull.
 
 **Telling Claude what arrived.** Some versions of Claude Code load `MEMORY.md` [before the `SessionStart` hook is
 done](#1-hook-order), so the hook's answer names what its own pull brought in. It names the files and doesn't repeat

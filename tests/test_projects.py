@@ -22,7 +22,8 @@ KEY = "github.com/you/app"
 def found(
     folders: Mapping[str, list[str]], locations: Mapping[str, Location] | None = None, ignore_case: bool = False
 ) -> Projects:
-    return find_projects(folders, (locations or {}).__getitem__, ignore_case=ignore_case)
+    known = locations or {}
+    return find_projects(folders, lambda paths: {path: known[path] for path in paths}, ignore_case=ignore_case)
 
 
 @pytest.mark.parametrize(

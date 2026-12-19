@@ -28,7 +28,7 @@ from memloft.agents import CLAUDE_CODE
 from memloft.checkouts import find_checkouts
 from memloft.claude_hooks import HooksError
 from memloft.consolidate import ConsolidateError
-from memloft.git import GitError, look, remote_url
+from memloft.git import Finder, GitError, look
 from memloft.home import Home
 from memloft.machine_sync import File, NotReady, Scope
 from memloft.manifest import ManifestError
@@ -486,9 +486,10 @@ def projects_here(home: Home, settings: Settings) -> Projects:
     if not claude_code_is_on(settings):
         return Projects({}, {})  # they are found through Claude Code's folders, and only for its files
     ignore_case = sys.platform in ("win32", "darwin")
-    projects = find_projects(transcripts.folders(home.claude_projects), look, ignore_case=ignore_case)
-    paths = (path for folder in settings.checkout_folders for path in find_checkouts(folder))
-    checkouts = [Checkout(str(path), remote_url(path)) for path in paths]
+    finder = Finder()
+    projects = find_projects(transcripts.folders(home.claude_projects), finder.look, ignore_case=ignore_case)
+    paths = [str(path) for folder in settings.checkout_folders for path in find_checkouts(folder)]
+    checkouts = [Checkout(path, remote) for path, remote in finder.remotes({path: path for path in paths}).items()]
     return add_checkouts(projects, checkouts, ignore_case=ignore_case)
 
 
