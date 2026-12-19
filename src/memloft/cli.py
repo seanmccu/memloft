@@ -1,4 +1,5 @@
-"""The memloft command. Only this module prints or reads the terminal; the rest of the package returns values."""
+"""The memloft command. Only this module prints or reads the terminal, and progress.py shows there what it is doing; the
+rest of the package returns values."""
 
 import argparse
 import io
@@ -33,6 +34,7 @@ from memloft.home import Home
 from memloft.machine_sync import File, NotReady, Scope
 from memloft.manifest import ManifestError
 from memloft.notes import Notes, gather, with_claude_md
+from memloft.progress import CHECKING, FETCHING, Progress
 from memloft.projects import Checkout, Projects, add_checkouts, find_projects, project_key
 from memloft.proposals import ANSWER, Ask, AskError, Task
 from memloft.remote import why_not_private
@@ -132,7 +134,7 @@ def main(argv: list[str] | None = None) -> int:
     for warning in settings.warnings:
         print(f"memloft: warning: {warning}", file=sys.stderr)
     try:
-        return run(args, home, settings)
+        return run(args, home, settings, progress_for(args))
     except SettingsError as e:
         for problem in e.problems:
             print(f"memloft: error: {problem}", file=sys.stderr)
@@ -151,19 +153,25 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
 
-def run(args: argparse.Namespace, home: Home, settings: Settings) -> int:
+def progress_for(args: argparse.Namespace) -> Progress:
+    """What shows that memloft is working: nothing for a script, or with --quiet."""
+    silent = args.quiet or getattr(args, "json", False) or sys.stderr is None or not sys.stderr.isatty()
+    return Progress(None if silent else sys.stderr)
+
+
+def run(args: argparse.Namespace, home: Home, settings: Settings, progress: Progress) -> int:
     if args.command == "init":
-        return init(home, settings, args.url, args.config, hooks=not args.no_hooks, quiet=args.quiet)
+        return init(home, settings, args.url, args.config, progress, hooks=not args.no_hooks, quiet=args.quiet)
     if args.command == "join":
-        return join(home, settings, args.url, args.config, hooks=not args.no_hooks, quiet=args.quiet)
+        return join(home, settings, args.url, args.config, progress, hooks=not args.no_hooks, quiet=args.quiet)
     if args.command == "sync":
-        return sync(home, settings, quiet=args.quiet)
+        return sync(home, settings, progress, quiet=args.quiet)
     if args.command == "status":
-        return status(home, settings, quiet=args.quiet, as_json=args.json)
+        return status(home, settings, progress, quiet=args.quiet, as_json=args.json)
     if args.command == "diff":
-        return diff(home, settings, quiet=args.quiet)
+        return diff(home, settings, progress, quiet=args.quiet)
     if args.command == "consolidate":
-        return consolidate_memories(home, settings, quiet=args.quiet)
+        return consolidate_memories(home, settings, progress, quiet=args.quiet)
     if args.command == "hooks":
         if args.hooks_command == "install":
             install_hooks(home, settings, args.config, quiet=args.quiet)
@@ -179,9 +187,11 @@ def run(args: argparse.Namespace, home: Home, settings: Settings) -> int:
     return 0
 
 
-def init(home: Home, settings: Settings, url: str, config: Path | None, *, hooks: bool, quiet: bool) -> int:
+def init(
+    home: Home, settings: Settings, url: str, config: Path | None, progress: Progress, *, hooks: bool, quiet: bool
+) -> int:
     check_settings(settings, url)
-    projects = projects_here(home, settings)
+    projects = projects_here(home, settings, progress)
 
     def collect() -> Notes:
         notes = gather(home.claude_projects, projects.found)
@@ -189,31 +199,43 @@ def init(home: Home, settings: Settings, url: str, config: Path | None, *, hooks
             with_claude_md(notes, home.claude) if settings.sync_instructions and claude_code_is_on(settings) else notes
         )
 
-    notes = setup.init(
-        home,
-        url,
-        config or home.config,
-        machine=settings.machine_name,
-        why_not_private=why_not_private,
-        gather=collect,
-    )
+    with progress.show(CHECKING):
+        notes = setup.init(
+            home,
+            url,
+            config or home.config,
+            machine=settings.machine_name,
+            why_not_private=why_not_private,
+            gather=collect,
+            step=progress.step,
+        )
     if not quiet:
         claude_md = " and your CLAUDE.md" if notes.has_claude_md else ""
         print(f"Set up the memory repo {url} with {notes.count} notes from {notes.projects} projects{claude_md}.")
-    return finish_setup(home, settings, projects, config, hooks=hooks, quiet=quiet)
+    return finish_setup(home, settings, projects, config, progress, hooks=hooks, quiet=quiet)
 
 
-def join(home: Home, settings: Settings, url: str, config: Path | None, *, hooks: bool, quiet: bool) -> int:
+def join(
+    home: Home, settings: Settings, url: str, config: Path | None, progress: Progress, *, hooks: bool, quiet: bool
+) -> int:
     check_settings(settings, url)
-    projects = projects_here(home, settings)
-    setup.join(home, url, config or home.config, why_not_private=why_not_private)
+    projects = projects_here(home, settings, progress)
+    with progress.show(CHECKING):
+        setup.join(home, url, config or home.config, why_not_private=why_not_private, step=progress.step)
     if not quiet:
         print(f"This machine now uses the memory repo {url}.")
-    return finish_setup(home, settings, projects, config, hooks=hooks, quiet=quiet)
+    return finish_setup(home, settings, projects, config, progress, hooks=hooks, quiet=quiet)
 
 
 def finish_setup(
-    home: Home, settings: Settings, projects: Projects, config: Path | None, *, hooks: bool, quiet: bool
+    home: Home,
+    settings: Settings,
+    projects: Projects,
+    config: Path | None,
+    progress: Progress,
+    *,
+    hooks: bool,
+    quiet: bool,
 ) -> int:
     """The last steps of init and join, once this machine has its working copy. One that fails doesn't stop the other:
     running init or join again is refused from here on."""
@@ -225,23 +247,24 @@ def finish_setup(
             problem = NotReady(
                 f"this machine is set up, but automatic sync isn't on: {e}. Then run memloft hooks install"
             )
-    code = first_sync(home, settings, projects, quiet=quiet)
+    code = first_sync(home, settings, projects, progress, quiet=quiet)
     if problem:
         raise problem
     return code
 
 
-def first_sync(home: Home, settings: Settings, projects: Projects, *, quiet: bool) -> int:
+def first_sync(home: Home, settings: Settings, projects: Projects, progress: Progress, *, quiet: bool) -> int:
     """The last step of init and join. It also records what both sides hold, which later syncs compare with."""
     try:
-        return sync_projects(home, settings, WorkingCopy(home.repo), projects, quiet=quiet, say_nothing_to_do=False)
+        copy = WorkingCopy(home.repo)
+        return sync_projects(home, settings, copy, projects, progress, quiet=quiet, say_nothing_to_do=False)
     except (GitError, ManifestError, OSError) as e:
         raise NotReady(f"this machine is set up, but its first sync failed: {e}. Run memloft sync to finish") from e
 
 
-def sync(home: Home, settings: Settings, *, quiet: bool) -> int:
+def sync(home: Home, settings: Settings, progress: Progress, *, quiet: bool) -> int:
     copy = machine_sync.open_repo(home, settings.repo_url)
-    return sync_projects(home, settings, copy, projects_here(home, settings), quiet=quiet)
+    return sync_projects(home, settings, copy, projects_here(home, settings, progress), progress, quiet=quiet)
 
 
 def sync_projects(
@@ -249,18 +272,21 @@ def sync_projects(
     settings: Settings,
     copy: WorkingCopy,
     projects: Projects,
+    progress: Progress,
     *,
     quiet: bool,
     say_nothing_to_do: bool = True,
 ) -> int:
-    done = machine_sync.sync(
-        home,
-        copy,
-        scope_of(settings, projects),
-        machine=settings.machine_name,
-        why_not_private=why_not_private,
-        waiting=lambda: _say_waiting(quiet),
-    )
+    with progress.show(FETCHING):
+        done = machine_sync.sync(
+            home,
+            copy,
+            scope_of(settings, projects),
+            machine=settings.machine_name,
+            why_not_private=why_not_private,
+            waiting=lambda: _say_waiting(progress, quiet),
+            step=progress.step,
+        )
     # So that the hooks don't say again what is said here
     hook_state.record(home, done)
     if not quiet and (done.changes or say_nothing_to_do):
@@ -271,11 +297,12 @@ def sync_projects(
     return _say_conflicts(done.conflicts)
 
 
-def status(home: Home, settings: Settings, *, quiet: bool, as_json: bool) -> int:
+def status(home: Home, settings: Settings, progress: Progress, *, quiet: bool, as_json: bool) -> int:
     # It works before init and join too
     copy = machine_sync.open_repo(home, settings.repo_url) if home.repo.exists() else None
-    projects = projects_here(home, settings)
-    state = machine_sync.state(home, copy, scope_of(settings, projects)) if copy else None
+    projects = projects_here(home, settings, progress)
+    with progress.show("comparing files"):
+        state = machine_sync.state(home, copy, scope_of(settings, projects)) if copy else None
     if as_json:
         print(report.status_json(projects, settings.machine_name, state))
     elif not quiet:
@@ -286,17 +313,24 @@ def status(home: Home, settings: Settings, *, quiet: bool, as_json: bool) -> int
     return 3 if state and state.conflicts else 0
 
 
-def diff(home: Home, settings: Settings, *, quiet: bool) -> int:
+def diff(home: Home, settings: Settings, progress: Progress, *, quiet: bool) -> int:
     copy = machine_sync.open_repo(home, settings.repo_url)
-    projects = projects_here(home, settings)
-    outlook = machine_sync.look_ahead(home, copy, scope_of(settings, projects), waiting=lambda: _say_waiting(quiet))
+    projects = projects_here(home, settings, progress)
+    with progress.show(FETCHING):
+        outlook = machine_sync.look_ahead(
+            home,
+            copy,
+            scope_of(settings, projects),
+            waiting=lambda: _say_waiting(progress, quiet),
+            step=progress.step,
+        )
     if not quiet:
         print(report.diff_text(outlook, projects))
     _warn_left_out(outlook.left_out)
     return _say_conflicts(outlook.conflicts)
 
 
-def consolidate_memories(home: Home, settings: Settings, *, quiet: bool) -> int:
+def consolidate_memories(home: Home, settings: Settings, progress: Progress, *, quiet: bool) -> int:
     def ask() -> Ask:
         command = claude_code.find()
         return lambda prompt: claude_code.ask(command, prompt, ANSWER)
@@ -304,26 +338,31 @@ def consolidate_memories(home: Home, settings: Settings, *, quiet: bool) -> int:
     def say_starting(tasks: list[Task]) -> None:
         if not quiet:
             names = ", ".join(consolidate.name_of(task.project) for task in tasks)
-            print(f"Asking Claude Code about {names}. This can take several minutes.", flush=True)
+            with progress.hidden():
+                print(f"Asking Claude Code about {names}. This can take several minutes.", flush=True)
 
     def say_keeping(notes: list[str]) -> None:
         if not quiet:
-            for note in notes:
-                print(f"Claude Code left {note} as it is, so it stays, though it had been deleted in one place.")
+            with progress.hidden():
+                for note in notes:
+                    print(f"Claude Code left {note} as it is, so it stays, though it had been deleted in one place.")
 
-    done = consolidate.run(
-        home,
-        machine_sync.open_repo(home, settings.repo_url).url(),
-        machine=settings.machine_name,
-        agents=settings.agents,
-        instructions=settings.sync_instructions,
-        why_not_private=why_not_private,
-        ask=ask,
-        pull_requests=github,
-        starting=say_starting,
-        keeping=say_keeping,
-        now=datetime.now(UTC),
-    )
+    url = machine_sync.open_repo(home, settings.repo_url).url()
+    with progress.show(CHECKING):
+        done = consolidate.run(
+            home,
+            url,
+            machine=settings.machine_name,
+            agents=settings.agents,
+            instructions=settings.sync_instructions,
+            why_not_private=why_not_private,
+            ask=ask,
+            pull_requests=github,
+            starting=say_starting,
+            keeping=say_keeping,
+            now=datetime.now(UTC),
+            step=progress.step,
+        )
     for failure in consolidate.failures(done.proposals.failed):
         print(f"memloft: warning: {failure}", file=sys.stderr)
     if quiet:
@@ -436,7 +475,7 @@ def run_hook(argv: Sequence[str]) -> int:
 def hook_work(home: Home, settings: Settings) -> hook_events.Work:
     """The slow things a hook may need, none of them done until it does."""
     # A hook can need them twice, and finding them asks git about every checkout
-    scope = cache(lambda: scope_of(settings, projects_here(home, settings)))
+    scope = cache(lambda: scope_of(settings, projects_here(home, settings, Progress(None))))
 
     def sync() -> machine_sync.Report:
         copy = machine_sync.open_repo(home, settings.repo_url)
@@ -453,9 +492,11 @@ def hook_work(home: Home, settings: Settings) -> hook_events.Work:
     return hook_events.Work(sync, has_changes, lambda: hook_events.fingerprint(home.claude), project)
 
 
-def _say_waiting(quiet: bool) -> None:
+def _say_waiting(progress: Progress, quiet: bool) -> None:
     if not quiet:
-        print("memloft: waiting for another memloft on this machine to finish", file=sys.stderr)
+        with progress.hidden():
+            print("memloft: waiting for another memloft on this machine to finish", file=sys.stderr)
+    progress.step("waiting for another memloft")
 
 
 def _warn_left_out(left_out: Mapping[File, str]) -> None:
@@ -478,7 +519,7 @@ def check_settings(settings: Settings, url: str) -> None:
         )
 
 
-def projects_here(home: Home, settings: Settings) -> Projects:
+def projects_here(home: Home, settings: Settings, progress: Progress) -> Projects:
     """Every project on this machine and its folders, including those a sync would create."""
     for folder in settings.checkout_folders:
         if not folder.is_dir():
@@ -487,10 +528,11 @@ def projects_here(home: Home, settings: Settings) -> Projects:
         return Projects({}, {})  # they are found through Claude Code's folders, and only for its files
     ignore_case = sys.platform in ("win32", "darwin")
     finder = Finder()
-    projects = find_projects(transcripts.folders(home.claude_projects), finder.look, ignore_case=ignore_case)
-    paths = [str(path) for folder in settings.checkout_folders for path in find_checkouts(folder)]
-    checkouts = [Checkout(path, remote) for path, remote in finder.remotes({path: path for path in paths}).items()]
-    return add_checkouts(projects, checkouts, ignore_case=ignore_case)
+    with progress.show("finding projects"):
+        projects = find_projects(transcripts.folders(home.claude_projects), finder.look, ignore_case=ignore_case)
+        paths = [str(path) for folder in settings.checkout_folders for path in find_checkouts(folder)]
+        checkouts = [Checkout(path, remote) for path, remote in finder.remotes({path: path for path in paths}).items()]
+        return add_checkouts(projects, checkouts, ignore_case=ignore_case)
 
 
 def config_json(settings: Settings) -> str:

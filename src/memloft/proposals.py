@@ -73,16 +73,28 @@ class Proposals:
         return {change.path: change.after for changes in self.changes.values() for change in changes}
 
 
-def consolidate(files: Files, tasks: Collection[Task], ask: Ask, *, claude_md: bool) -> Proposals:
+def consolidate(
+    files: Files,
+    tasks: Collection[Task],
+    ask: Ask,
+    *,
+    claude_md: bool,
+    asking: Callable[[str, int], None] = lambda _, __: None,
+) -> Proposals:
     """Have Claude Code settle each task, and collect what it proposes. Later tasks see what earlier ones changed.
 
-    claude_md says whether a rule may move into the user's own CLAUDE.md."""
+    claude_md says whether a rule may move into the user's own CLAUDE.md. asking is called before each question, with
+    the project and the task's number, from 1."""
     now = dict(files)
     changes: dict[str, tuple[Change, ...]] = {}
     failed: dict[str, str] = {}
-    for task in (left for task in tasks if (left := task.left(now))):
+    for number, whole in enumerate(tasks, 1):
+        task = whole.left(now)
+        if not task:
+            continue
         rules = claude_md and task.project != MY_SKILLS  # a skill has nothing for CLAUDE.md
         shown = _shown(task, now, rules)
+        asking(task.project, number)
         try:
             proposed = check(ask(prompt(task, now, shown, claude_md=rules)), now, shown, claude_md=rules)
         except AskError as e:
