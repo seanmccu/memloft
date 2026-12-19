@@ -184,6 +184,9 @@ left alone on both sides, with a warning, until its notes are local again. Its `
 It prints each file it moved and in which direction, and names every conflict that waits. Each project's `MEMORY.md` is
 [rebuilt from its notes](design.md#memorymd-is-rebuilt-never-merged).
 
+If the memory repo was [started over](design.md#how-a-sync-compares) since the last sync, it compares as on a first one,
+which deletes nothing, and says so. If the repo is empty again, it exits with 1 and says how to set it up.
+
 If the memory repo can't be reached, it exits with 1 and the changes wait for the next sync. If another memloft is
 syncing on this machine, it waits for that one to finish first. If another machine pushes at the same moment, it merges
 with that too and tries again.

@@ -13,7 +13,7 @@ from memloft.agents import CLAUDE_CODE
 from memloft.allowlist import allowed
 from memloft.git import GitError
 from memloft.home import Home
-from memloft.machine_sync import SKILL_FILES, Change, File, Kind, NotReady, Report
+from memloft.machine_sync import SKILL_FILES, STARTED_OVER, Change, File, Kind, NotReady, Report
 from memloft.manifest import ManifestError
 from memloft.rules import RULES
 from memloft.sync import Side
@@ -111,7 +111,7 @@ def _push(home: Home, work: Work) -> tuple[str, ...]:
     try:
         if work.has_changes():
             # Claude isn't told what it brought in: an answer to Stop would make it go on working
-            said = _conflicts(home, work.sync())
+            said = _worth_saying(home, work.sync())
     except FAILURES as e:
         # The change still waits, so every turn tries again. The same failure is only worth saying once.
         said = _failed(home, e)
@@ -124,7 +124,7 @@ def _pull(event: Event, home: Home, work: Work) -> Answer:
     """Sync, and tell Claude what that brought in, in the session's project or in ~/.claude itself."""
     try:
         done = work.sync()
-        said = _conflicts(home, done)
+        said = _worth_saying(home, done)
         # Not after every turn: it stays true until the user turns it off
         not_local = work.not_local()
     except FAILURES as e:
@@ -138,9 +138,11 @@ def _pull(event: Event, home: Home, work: Work) -> Answer:
     return Answer(describe(change for change in arrived if change.file.project in (project, None)), said)
 
 
-def _conflicts(home: Home, done: Report) -> tuple[str, ...]:
-    """What to tell the user about the conflicts that are new since the sync before."""
-    return tuple(f"conflict: {file} waits for consolidation" for file in _most(hook_state.record(home, done)))
+def _worth_saying(home: Home, done: Report) -> tuple[str, ...]:
+    """What to tell the user about a sync: conflicts that are new since the one before, and a memory repo that was
+    started over."""
+    found = tuple(f"conflict: {file} waits for consolidation" for file in _most(hook_state.record(home, done)))
+    return (STARTED_OVER, *found) if done.started_over else found
 
 
 def _failed(home: Home, problem: Exception) -> tuple[str, ...]:

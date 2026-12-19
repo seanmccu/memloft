@@ -45,6 +45,7 @@ class Pair:
 class Manifest:
     repo_url: str
     folders: Mapping[Pair, Entries] = field(default_factory=dict)
+    commit: str | None = None  # the memory repo's last one, after that sync
     last_sync: str | None = None  # when the last sync that finished did, in UTC: 2026-12-14T18:30:00Z
 
     def entries(self, pair: Pair) -> Entries:
@@ -84,6 +85,7 @@ def _to_json(manifest: Manifest) -> dict[str, Any]:
     return {
         "version": VERSION,
         "repo": manifest.repo_url,
+        "commit": manifest.commit,
         "last_sync": manifest.last_sync,
         "folders": [
             {
@@ -105,6 +107,7 @@ def _from_json(data: Any) -> Manifest:
             }
             for folder in data["folders"]
         },
+        commit=None if data.get("commit") is None else _typed(data["commit"], str),
         last_sync=None if data["last_sync"] is None else _typed(data["last_sync"], str),
     )
 
