@@ -14,7 +14,8 @@ memloft does three things with the memories Claude Code keeps:
 
 ## Claude Code first
 
-memloft starts with Claude Code. Other agents can come later, but nothing is built for them now.
+memloft starts with Claude Code. Other agents can come later. What is there for them now is a setting, `sync.agents`, and
+a [place in the memory repo](#adding-to-the-layout).
 
 Claude Code's auto memory is plain files in `~/.claude/projects/<folder>/memory/`:
 
@@ -250,10 +251,11 @@ words, but Claude sees all of a project's notes once it is asked about any of th
 
 **Claude Code runs without tools.** memloft puts the project's notes and the user's `CLAUDE.md` in the question, with
 only the names of the other projects, and takes back a list of changes: a path, the file's new contents or its deletion,
-and a reason. A question about skills holds only the ones to settle. So a note that holds instructions, whoever wrote them, can't make Claude read a file or run a command on
-the machine. It runs in an empty folder, without the user's hooks and instructions (`--safe-mode`) and without a
-transcript, so it leaves nothing in `~/.claude` and doesn't set off memloft's own hooks. Letting Claude edit the files
-itself was the alternative: it would need a shell to delete a note, and permissions to keep it inside the folder.
+and a reason. A question about skills holds only the ones to settle. So a note that holds instructions, whoever wrote
+them, can't make Claude read a file or run a command on the machine. It runs in an empty folder, without the user's
+hooks and instructions (`--safe-mode`) and without a transcript, so it leaves nothing in `~/.claude` and doesn't set off
+memloft's own hooks. Letting Claude edit the files itself was the alternative: it would need a shell to delete a note,
+and permissions to keep it inside the folder.
 
 **memloft makes the changes,** after checking each one. Claude can change or delete only files it was shown, and add only
 notes to projects that are in the memory repo. It can't delete `CLAUDE.md`. If one change isn't allowed, none of that
@@ -291,7 +293,8 @@ nothing wrote that field unless the user did, and putting it back meant that a s
 instead of merging the copies from each machine, so it can't conflict or drift from the notes it lists.
 
 A line is `- [name](file.md) — description`, from the note's frontmatter, and the lines are in order of file name, so
-every machine writes the same list. A title Claude wrote in the index itself is replaced by the note's name.
+every machine writes the same list. What Claude wrote in an index line itself isn't kept: the note's own name and
+description replace it, and a line for a note that isn't there goes.
 
 - **Other text in the file stays,** above the list. It isn't in any note, so dropping it would lose it. It stays on
   that machine, and `memloft status` says so. Titles don't count.
@@ -304,6 +307,10 @@ every machine writes the same list. A title Claude wrote in the index itself is 
 
 Each user syncs through a git repo of their own. It is never shared with other users, and memloft refuses to sync to
 a public repo.
+
+**Whoever can write to the repo can change what Claude does on every machine,** since notes, `CLAUDE.md`, rules and
+skills are instructions Claude follows, and a sync brings them without asking. memloft can't tell who wrote a change, so
+only the user, and nobody else, should have access.
 
 ### Layout
 
@@ -368,6 +375,9 @@ and no token.
 
 GitHub, GitLab, Codeberg and Bitbucket all answer this way (checked 2026-12-14). They answer 401 for a repo that doesn't
 exist too, but then git can't clone it or push to it.
+
+**"Private" here only means that a stranger can't read it.** A repo that a whole company can read asks a stranger to sign
+in too, so memloft would accept it. Who else has access is for the user to check.
 
 - For an SSH URL, memloft asks the same host and path over HTTPS. A host that only serves SSH, or a host alias from
   `~/.ssh/config`, can't be checked, so it is refused.

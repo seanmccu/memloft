@@ -1,8 +1,7 @@
 # memloft's command-line interface
 
-This is the interface memloft is built to: its commands, options, output, exit codes and settings. An installed
-version may not have all of it yet; `memloft --help` lists what it has. A change to the interface changes this file
-in the same pull request. Why memloft works the way it does is in [design.md](design.md).
+This is memloft's interface: its commands, options, output, exit codes and settings. A change to it changes this file in
+the same pull request. Why memloft works the way it does is in [design.md](design.md).
 
 From 0.1.0 on, renaming or removing anything here, or changing what it means, is a breaking change. Adding a command,
 an option, a setting or a JSON field isn't.
@@ -56,9 +55,9 @@ No option turns these off:
 - **Overwriting a change that isn't synced yet,** on this machine or in the memory repo. A sync replaces a local file
   only if it is unchanged since the last sync, or once its version is saved under another name next to it.
 - **Merging a consolidation pull request.** Only the user merges it.
-- **Sending anything from `~/.claude` that isn't on the [allowlist](design.md#an-allowlist).** The one other thing
-  memloft reads there is the folders recorded in session transcripts, to find each project's checkout. They stay on the
-  machine.
+- **Sending anything from `~/.claude` that isn't on the [allowlist](design.md#an-allowlist).** memloft reads three other
+  things there, which stay on the machine: the folders recorded in session transcripts, to find each project's checkout,
+  Claude Code's records of notes it moved to the user's account, and `settings.json`, for memloft's own hooks.
 - **Sending any other file from a checkout** than `CLAUDE.local.md`, or that one where the project has it committed.
 - **Sending Claude Code's settings,** [wherever they are](design.md#settings-files): `settings.json` or
   `settings.local.json`.
@@ -111,10 +110,10 @@ Sets up the first machine. The repo has to exist already and be private; it can 
 1. clones it into `~/.memloft`;
 2. adds memloft's layout, this machine's memories and the user's `~/.claude/CLAUDE.md` to the repo, and pushes;
 3. writes `repo.url` to `~/.memloft/config.toml`, or to the file `--config` names, which can be a new one;
-4. runs a first [`sync`](#sync), which sends the user's rules and skills and each checkout's `CLAUDE.local.md`
-   too, and records what later syncs compare with;
-5. installs the hooks, as [`hooks install`](#hooks-install) does, unless given `--no-hooks`. If it can't, the machine
-   is still set up: it says what to fix and exits with 1.
+4. installs the hooks, as [`hooks install`](#hooks-install) does, unless given `--no-hooks`. If it can't, it carries on
+   with the last step, then says what to fix and exits with 1;
+5. runs a first [`sync`](#sync), which sends the user's rules and skills and each checkout's `CLAUDE.local.md`
+   too, and records what later syncs compare with.
 
 This uploads memories, rules and skills as they are. To see first which projects memloft finds on this machine, run
 `memloft status`, which works before `init`.

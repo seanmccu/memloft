@@ -59,7 +59,7 @@ def set_up(tmp_path: Path, files: dict[str, bytes]) -> Home:
     home = Home(tmp_path / "home")
     home.user.mkdir()
     setup.init(
-        home, URL, home.config, machine="laptop-7", why_not_private=lambda _: None, gather=lambda: Notes(files, ())
+        home, URL, home.config, machine="laptop-7", why_not_private=lambda _: None, gather=lambda: Notes(files)
     )
     return home
 
