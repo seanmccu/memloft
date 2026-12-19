@@ -14,7 +14,6 @@ DEFAULTS = {
     "machine": {"name": ""},
     "sync": {"agents": ["claude-code"], "instructions": True},
     "checkouts": {"folders": []},
-    "settings": {"never_sync": []},
 }
 FILE = Path("config.toml")
 
@@ -58,7 +57,6 @@ def test_the_file_wins_over_the_defaults_one_key_at_a_time() -> None:
         "sync.agents": Source.DEFAULT,
         "sync.instructions": Source.DEFAULT,
         "checkouts.folders": Source.DEFAULT,
-        "settings.never_sync": Source.DEFAULT,
     }
 
 
@@ -72,14 +70,6 @@ def test_an_empty_variable_counts_as_not_set() -> None:
     settings = settled({"repo": {"url": "file"}}, {"MEMLOFT_REPO_URL": ""})
     assert settings.repo_url == "file"
     assert sources(settings)["repo.url"] is Source.FILE
-
-
-def test_keys_that_never_sync() -> None:
-    assert settled().never_sync == ()
-    assert settled({"settings": {"never_sync": ["model", "permissions.defaultMode"]}}).never_sync == (
-        "model",
-        "permissions.defaultMode",
-    )
 
 
 def test_the_users_instructions_are_synced_unless_a_setting_says_no() -> None:
@@ -195,7 +185,6 @@ def test_load_without_a_config_gives_the_packages_defaults_and_creates_nothing(t
         "sync.agents": ["claude-code"],
         "sync.instructions": True,
         "checkouts.folders": [],
-        "settings.never_sync": [],
     }
     assert list(tmp_path.iterdir()) == []
 

@@ -396,7 +396,6 @@ def scope_of(settings: Settings, projects: Projects) -> Scope:
         projects.found,
         instructions=settings.sync_instructions,
         checkouts=checkouts,
-        never_sync=settings.never_sync,
         agents=settings.agents,
     )
 

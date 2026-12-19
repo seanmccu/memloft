@@ -151,12 +151,11 @@ def _failed(home: Home, problem: Exception) -> tuple[str, ...]:
 def describe(changes: Iterable[Change]) -> str | None:
     """The line for Claude, with each note once: a sync that had to merge twice can have changed one twice.
 
-    settings.json isn't for it to read: it can hold secrets, and Claude Code applies it itself. Nor are skills, since a
-    session takes up changes to those itself."""
+    Skills aren't named, since a session takes up changes to those itself."""
     kinds: dict[File, Kind] = {}
     for change in changes:
         path = change.file.path
-        if not path.endswith(".md") or (change.file.project is None and path.startswith(SKILL_FILES)):
+        if change.file.project is None and path.startswith(SKILL_FILES):
             continue
         was_added = kinds.get(change.file) is Kind.ADDED
         kinds[change.file] = Kind.ADDED if was_added and change.kind is Kind.CHANGED else change.kind

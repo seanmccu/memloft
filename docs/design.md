@@ -31,7 +31,7 @@ Only files that belong to the user. Files committed in a project are never synce
 | Where | Files |
 |---|---|
 | Each checkout | `CLAUDE.local.md` |
-| Home folder | `~/.claude/CLAUDE.md`, `~/.claude/settings.json`, the user's [rules](#rules) in `~/.claude/rules/`, the `SKILL.md` of each of the user's [skills](#skills) in `~/.claude/skills/`, each project's auto memory (`~/.claude/projects/<folder>/memory/`) |
+| Home folder | `~/.claude/CLAUDE.md`, the user's [rules](#rules) in `~/.claude/rules/`, the `SKILL.md` of each of the user's [skills](#skills) in `~/.claude/skills/`, each project's auto memory (`~/.claude/projects/<folder>/memory/`) |
 
 Transcripts are never synced.
 
@@ -59,10 +59,21 @@ a note](#how-a-sync-compares). A checkout is the project's, not memloft's, so:
   it to the checkout's own `.git/info/exclude`, which git never commits.
 - **Only main checkouts get it,** not worktrees.
 
-**`.claude/settings.local.json` isn't synced.** It is mostly where Claude Code saves the approvals a user gives in one
-checkout. Many are for one command or name a local path, and synced, they would apply in every checkout on every
-machine, also where the user would have said no. What should hold everywhere belongs in `~/.claude/settings.json`. A
-setting to turn it on was the alternative, but few would use it, and it can still be added later.
+### Settings files
+
+**Claude Code's settings aren't synced,** neither `~/.claude/settings.json` nor a checkout's
+`.claude/settings.local.json`. memloft only adds its own hooks to the first, and takes them out.
+
+- **They aren't memories:** they say how Claude Code runs, not what it learned.
+- **They can hold secrets,** in `env`, but also in a permission rule or in the URL a hook posts to. memloft could only
+  guess which values those are.
+- **Their hooks run by themselves,** so whoever can write to the memory repo could run a command on every machine.
+- **The approvals in `settings.local.json`** are mostly for one command or name a local path. Synced, they would apply
+  on every machine, also where the user would have said no.
+
+Merging `settings.json` key by key and holding back what looked like a secret was the alternative, and memloft did that
+before its first release. A setting to turn it on would have kept all of that code for few users. It can still be added
+later. A `settings.json` that is in the memory repo from then stays there, and memloft leaves it alone.
 
 ### Rules
 
@@ -100,24 +111,6 @@ anybody looking at it; a script can hold a secret; and a folder would have to ar
 
 **A folder without a `SKILL.md` isn't a skill,** so memloft neither syncs nor reports it. Claude Code keeps folders of its
 own there: `synced/`, for skills it downloads, and `.trash/`.
-
-### Secrets in settings.json
-
-Secret values stay on the machine; the rest of the file syncs. In `settings.json`, memloft holds back:
-
-- the whole `env` block, whatever is in it;
-- any other value that looks like a secret, such as a token inside a permission rule or a hook's command.
-
-`memloft status` names the keys it held back, never their values. A sync leaves the values already on a machine as
-they are. Refusing the whole file was the alternative, but then one API key would stop every setting from syncing.
-
-**What looks like a secret:** a key whose name says so (`apiKey`, `authToken`, `Authorization`), and text with a known
-token format, a password or token given as an option, a variable or in a URL, or 32 or more letters and digits in a row.
-A reference such as `$TOKEN` isn't one. It is a guess that leans towards holding back: a setting held back by mistake
-only stays on one machine. It can still miss a secret that looks like ordinary text, so `env` is the place for those.
-
-**How much is held back:** in a list, the one item. Elsewhere the whole setting, such as `statusLine` or one
-marketplace, because Claude Code can reject a file where an object has only some of its keys.
 
 ## An allowlist
 
@@ -227,29 +220,6 @@ Some rules are there only so that nothing is lost:
 - **Some files are left out,** on both sides, and reported: links, names Windows can't have, and names that differ only
   in upper and lower case or in how accents are stored, which would overwrite each other on Windows and macOS.
 
-### settings.json merges key by key
-
-`settings.json` is compared the same three ways, but each key on its own, so two machines' changes to different settings
-both arrive. Objects are compared key by key all the way down.
-
-- **Lists merge item by item,** such as `permissions.allow`: what either side added is added, and what either side
-  removed is removed. The order of the items isn't compared and doesn't sync.
-- **A key both sides changed** keeps each machine's own value, and the repo keeps its own. It stays that way, and
-  `memloft status` lists it, until the values are the same again. To take the repo's value, delete the key and sync.
-- **A key one side deleted and the other changed** keeps the change.
-- **The first sync of a machine** has nothing to compare with, so it adds up both sides.
-
-These stay on the machine, and the merge never sees them, so it can't delete or overwrite them on either side:
-[secrets](#secrets-in-settingsjson), the keys in memloft's `settings.never_sync` setting, and memloft's own hooks. If
-memloft's hooks synced, `memloft hooks remove` on one machine would turn automatic sync off on all of them.
-
-A file that isn't a valid JSON object is left out, and so is one that is a link, since writing it would break the
-dotfiles tool that made the link. A file that is missing comes back; its keys aren't deleted elsewhere. A file on the
-machine that the merge doesn't change keeps its bytes.
-
-The manifest holds the values themselves for this file, not a hash, since it takes the old values to merge lists. It
-has only values that are in the repo too, so no secrets.
-
 ## The semantic pass
 
 `memloft consolidate` asks Claude Code one question for each project that has something to settle:
@@ -333,7 +303,6 @@ claude-code/
   .gitattributes
   home/
     CLAUDE.md
-    settings.json
     rules/
       <name>.md
     skills/
@@ -354,7 +323,6 @@ claude-code/
   differ only in line endings are the same: a sync leaves such a file on the machine as it is, and converts the one in
   the repo. `.gitattributes` keeps git from changing them back.
 - **`MEMORY.md` is not stored,** since each machine rebuilds it from the notes.
-- **`settings.json` is stored without the values held back** as secrets.
 - The folder per agent leaves room for other agents without moving anything. See [Adding to the
   layout](#adding-to-the-layout).
 - **The history names the machine, not the user:** each commit's author is `machine.name` with the address
@@ -404,7 +372,7 @@ memloft keeps its own files on each machine in `~/.memloft`. None of them are sy
 | `repo/` | memloft's working copy of the memory repo |
 | `consolidation/` | a clone of the memory repo, there only while `memloft consolidate` runs |
 | `repo.new/` | the working copy while `init` or `join` sets it up; it becomes `repo/` as the last step, so a machine with `repo/` is set up |
-| `manifest.json` | what every synced file looked like at the last sync, as a hash for a note and as the synced values for a settings file, when that was, and with which memory repo |
+| `manifest.json` | what every synced file looked like at the last sync, as a hash, when that was, and with which memory repo |
 | `hooks.json` | what the hooks remember between events: which conflicts and which failure the user was told about, and how the synced files looked when nothing waited to be pushed |
 | `lock`, `hooks.lock` | empty files, held while memloft syncs and while it changes `hooks.json` |
 
@@ -438,8 +406,8 @@ pull.
 done](#1-hook-order), so the hook's answer names what its own pull brought in. It names the files and doesn't repeat
 what is in them. A push can bring notes in too, but nothing can be said then: an answer to `Stop` would make Claude go
 on working. An open session finds those, and what another session pulled, in `MEMORY.md` [at its next
-compaction](#2-compaction). `settings.json` isn't named: it can hold secrets, and Claude Code applies it itself.
-Neither are skills, since [a session sees those](#7-skills-that-arrive-in-a-session) by itself.
+compaction](#2-compaction). Skills aren't named, since [a session sees those](#7-skills-that-arrive-in-a-session) by
+itself.
 
 **The hooks call `memloft` by name,** not by its full path: the line means the same in sh, Git Bash and PowerShell, and
 it keeps working when an update moves the program.

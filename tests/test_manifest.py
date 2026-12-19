@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 
 import pytest
@@ -15,6 +16,17 @@ def test_it_reads_back_what_it_saved(tmp_path: Path) -> None:
     save(path, manifest)
     assert load(path, URL) == manifest
     assert [p.name for p in path.parent.iterdir()] == ["manifest.json"]
+
+
+def test_what_an_earlier_memloft_kept_of_settings_is_dropped(tmp_path: Path) -> None:
+    path = tmp_path / "manifest.json"
+    manifest = Manifest(URL).updated(PAIR, ENTRIES)
+    save(path, manifest)
+    old = json.loads(path.read_bytes()) | {"settings": [{"machine": "a", "repo": "b", "values": {"model": "opus"}}]}
+    path.write_text(json.dumps(old), encoding="utf-8")
+    assert load(path, URL) == manifest
+    save(path, load(path, URL))
+    assert "opus" not in path.read_text(encoding="utf-8")
 
 
 def test_without_a_file_nothing_was_synced(tmp_path: Path) -> None:

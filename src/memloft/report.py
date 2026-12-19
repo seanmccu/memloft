@@ -7,7 +7,7 @@ from itertools import groupby
 from pathlib import Path
 
 from memloft.agents import AGENTS, CLAUDE_CODE
-from memloft.machine_sync import Change, Edit, File, Outlook, Report, Setting, SettingsEdit, State, place
+from memloft.machine_sync import Change, Edit, File, Outlook, Report, State, place
 from memloft.projects import Projects, Reason
 from memloft.sync import Side
 
@@ -53,12 +53,6 @@ def status_text(projects: Projects, machine: str, state: State | None, agents: C
         ):
             blocks.append(_table(title, _rows(state.waiting, origin)))
         blocks.append(_table("Conflicts waiting for consolidation", [(_owner(f), f.path) for f in state.conflicts]))
-        for title, settings in (
-            ("Changed on both sides, so this machine keeps its own value", state.own_values),
-            ("Kept on this machine, since it could be a secret", state.held_back),
-        ):
-            if settings:
-                blocks.append(_table(title, [(_owner(s.file), s.file.path, s.key) for s in settings]))
         if state.left_out:
             rows = [(_owner(file), file.path, reason) for file, reason in _by_place(state.left_out)]
             blocks.append(_table("Files that aren't synced", rows))
@@ -78,8 +72,6 @@ def status_json(projects: Projects, machine: str, state: State | None) -> str:
                 for change in (state.waiting if state else ())
             ],
             "conflicts": [_file(file) for file in (state.conflicts if state else ())],
-            "own_values": [_setting(setting) for setting in (state.own_values if state else ())],
-            "held_back": [_setting(setting) for setting in (state.held_back if state else ())],
             "left_out": [
                 {**_file(file), "reason": reason} for file, reason in (_by_place(state.left_out) if state else ())
             ],
@@ -89,20 +81,19 @@ def status_json(projects: Projects, machine: str, state: State | None) -> str:
 
 
 def diff_text(outlook: Outlook, projects: Projects) -> str:
-    """Every change a sync would make, line by line. Of a settings file only the keys, since a value can be private."""
-    every: list[Edit | SettingsEdit] = [*outlook.edits, *outlook.settings]
-    if not every:
+    """Every change a sync would make, line by line."""
+    if not outlook.edits:
         return "A sync would change nothing."
     blocks = []
     for here, edits in groupby(
-        sorted(every, key=lambda edit: edit.folder is not None), key=lambda edit: edit.folder is not None
+        sorted(outlook.edits, key=lambda edit: edit.folder is not None), key=lambda edit: edit.folder is not None
     ):
         blocks.append("On this machine:" if here else "In the memory repo:")
         for edit in edits:
             # Which checkout's folder, if the project has several here
             which = f"  ({edit.folder})" if here and len(projects.found.get(edit.file.project or "", [])) > 1 else ""
             title = f"{edit.kind}: {_owner(edit.file)}  {edit.file.path}{which}"
-            blocks.append("\n".join([title, *(_keys(edit) if isinstance(edit, SettingsEdit) else _text(edit))]))
+            blocks.append("\n".join([title, *_text(edit)]))
     return _blocks(blocks)
 
 
@@ -135,15 +126,6 @@ def hooks_json(agent: str, file: Path, events: Mapping[str, bool]) -> str:
     return json.dumps({"agents": [hooks]}, indent=2)
 
 
-def _keys(edit: SettingsEdit) -> list[str]:
-    keys = edit.edit
-    return [
-        f"  {kind}: {key}"
-        for kind, its_keys in (("added", keys.added), ("changed", keys.changed), ("deleted", keys.deleted))
-        for key in its_keys
-    ]
-
-
 def _text(edit: Edit) -> list[str]:
     """The lines that differ, with a few around them, as diff -u shows them."""
     before, after = edit.before or b"", edit.after or b""
@@ -173,10 +155,6 @@ def _by_place(left_out: Mapping[File, str]) -> list[tuple[File, str]]:
 def _file(file: File) -> dict[str, str | None]:
     """A file in the home folder has its full place: another agent can have a CLAUDE.md or a skill of the same name."""
     return {"project": file.project, "file": str(file) if file.project is None else file.path}
-
-
-def _setting(setting: Setting) -> dict[str, str | None]:
-    return {**_file(setting.file), "key": setting.key}
 
 
 def _blocks(blocks: Iterable[str]) -> str:

@@ -34,8 +34,8 @@ Entries = Mapping[str, Entry]
 
 @dataclass(frozen=True)
 class Pair:
-    """A folder or settings file on this machine, and the one in the memory repo it syncs with. machine is relative to
-    ~/.claude, or a full path if it isn't in there."""
+    """A folder on this machine, and the one in the memory repo it syncs with. machine is relative to ~/.claude, or a
+    full path if it isn't in there."""
 
     machine: str
     repo: str
@@ -45,8 +45,6 @@ class Pair:
 class Manifest:
     repo_url: str
     folders: Mapping[Pair, Entries] = field(default_factory=dict)
-    # The values in each settings file, without those that stay on this machine. Kept whole, since they merge by key.
-    settings: Mapping[Pair, Mapping[str, Any]] = field(default_factory=dict)
     last_sync: str | None = None  # when the last sync that finished did, in UTC: 2026-12-14T18:30:00Z
 
     def entries(self, pair: Pair) -> Entries:
@@ -57,14 +55,6 @@ class Manifest:
     def updated(self, pair: Pair, entries: Entries) -> "Manifest":
         others = {p: e for p, e in self.folders.items() if p.machine != pair.machine}
         return replace(self, folders={**others, pair: entries})
-
-    def settings_values(self, pair: Pair) -> Mapping[str, Any]:
-        """Empty if these two settings files never synced with each other."""
-        return self.settings.get(pair, {})
-
-    def with_settings(self, pair: Pair, values: Mapping[str, Any]) -> "Manifest":
-        others = {p: v for p, v in self.settings.items() if p.machine != pair.machine}
-        return replace(self, settings={**others, pair: values})
 
 
 def load(path: Path, repo_url: str) -> Manifest:
@@ -103,10 +93,6 @@ def _to_json(manifest: Manifest) -> dict[str, Any]:
             }
             for pair, entries in sorted(manifest.folders.items(), key=lambda item: item[0].machine)
         ],
-        "settings": [
-            {"machine": pair.machine, "repo": pair.repo, "values": values}
-            for pair, values in sorted(manifest.settings.items(), key=lambda item: item[0].machine)
-        ],
     }
 
 
@@ -118,10 +104,6 @@ def _from_json(data: Any) -> Manifest:
                 name: Entry(_typed(e["digest"], str), _typed(e["kept"], bool)) for name, e in folder["files"].items()
             }
             for folder in data["folders"]
-        },
-        settings={
-            Pair(_typed(file["machine"], str), _typed(file["repo"], str)): _typed(file["values"], dict)
-            for file in data.get("settings", [])  # a manifest from before settings synced has none
         },
         last_sync=None if data["last_sync"] is None else _typed(data["last_sync"], str),
     )
