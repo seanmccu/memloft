@@ -7,8 +7,8 @@ path can be turned into the name. So a path is only taken for a folder's checkou
 import re
 import string
 import unicodedata
-from collections.abc import Callable, Iterable, Mapping
-from dataclasses import dataclass, field
+from collections.abc import Callable, Collection, Iterable, Mapping
+from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from itertools import batched
 from urllib.parse import urlsplit
@@ -25,6 +25,7 @@ class Reason(StrEnum):
     NO_REMOTE = "no-remote"
     SUBFOLDER = "subfolder"
     WORKTREE = "worktree"
+    CLOUD_MEMORY = "cloud-memory"
 
 
 @dataclass(frozen=True)
@@ -48,7 +49,10 @@ class Location:
 class Projects:
     found: dict[str, list[str]]  # each project's key, and its folders
     skipped: dict[str, Reason]  # every other folder
-    checkouts: dict[str, str] = field(default_factory=dict)  # for each folder in found, its checkout's path
+    checkouts: dict[str, str] = field(default_factory=dict)  # for each folder in found or in_cloud, its checkout's path
+    # Each project's folders whose notes are in the user's Claude account. They are in skipped too, but the rest of the
+    # project still syncs
+    in_cloud: dict[str, list[str]] = field(default_factory=dict)
 
 
 def find_projects(
@@ -116,6 +120,17 @@ def add_checkouts(projects: Projects, checkouts: Iterable[Checkout], *, ignore_c
             found.setdefault(key, []).append(folder)
             places[folder] = paths[folder]
     return Projects({key: sorted(folders) for key, folders in sorted(found.items())}, skipped, places)
+
+
+def set_apart(projects: Projects, in_cloud: Collection[str]) -> Projects:
+    """The projects, with the folders whose notes are in the user's Claude account taken out of found."""
+    here: dict[str, list[str]] = {}
+    away: dict[str, list[str]] = {}
+    for key, folders in projects.found.items():
+        for folder in folders:
+            (away if folder in in_cloud else here).setdefault(key, []).append(folder)
+    skipped = projects.skipped | {folder: Reason.CLOUD_MEMORY for folders in away.values() for folder in folders}
+    return replace(projects, found=here, skipped=dict(sorted(skipped.items())), in_cloud=away)
 
 
 def _folder_for(path: str, existing: Iterable[str], *, ignore_case: bool) -> str:

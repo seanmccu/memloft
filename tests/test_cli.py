@@ -12,6 +12,7 @@ from typing import Any
 
 import pytest
 from conftest import Terminal
+from test_cloud_memory import put_record
 
 from memloft import __version__, cli, lock, machine_sync
 from memloft.cli import main
@@ -1129,3 +1130,63 @@ def test_a_conflict_is_consolidated_merged_and_gone_from_the_machine(
         assert (memory(home, checkout) / "build.md").read_bytes() == b"use ninja, not make\n"
         assert not (memory(home, checkout) / second.name).exists()
     assert (home / ".claude" / "CLAUDE.md").read_bytes() == b"Be brief.\n"
+
+
+def test_notes_in_the_cloud_are_left_alone_with_a_warning_until_they_are_back(
+    home: Path, memory_repo: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    first, second = home / "first", home / "second"
+    for machine, command in ((first, "init"), (second, "join")):
+        use_home(machine, monkeypatch)
+        add_checkout(machine, "app", {"build.md": "old", "gone.md": "old"} if machine == first else {})
+        assert main([command, URL, "--no-hooks"]) == 0
+
+    # Claude Code moves the first machine's notes to the account, and the second machine changes one
+    use_home(first, monkeypatch)
+    folder, aside = memory(first, "app").parent.name, first / "aside"
+    put_record(first / ".claude", folder, 1, "moved")
+    memory(first, "app").rename(aside)
+    use_home(second, monkeypatch)
+    (memory(second, "app") / "test.md").write_text("new")
+    assert main(["sync"]) == 0
+
+    use_home(first, monkeypatch)
+    (first / "app" / "CLAUDE.local.md").write_text("mine")
+    capsys.readouterr()
+    for arguments in (["diff"], ["sync"], ["sync", "--quiet"], ["status"], ["status", "--quiet"]):
+        assert main(arguments) == 0
+        out, err = capsys.readouterr()
+        assert "memory/" not in out
+        assert err.startswith("memloft: warning: notes not synced: ") and err.count("\n") == 1
+        assert "github.com/you/app" in err and "/memory" in err
+    assert not memory(first, "app").exists()
+    assert main(["status", "--json"]) == 0
+    status = json.loads(capsys.readouterr().out)
+    assert (status["projects"], status["waiting"]) == ([], [])
+    assert status["skipped"] == [{"folder": folder, "reason": "cloud-memory"}]
+    assert run_hook("SessionStart", monkeypatch, first) == 0
+    assert "memloft: notes not synced: " in json.loads(capsys.readouterr().out)["systemMessage"]
+    assert run_hook("Stop", monkeypatch, first) == 0
+    assert capsys.readouterr() == ("", "")
+
+    # The rest of the project synced, and the second machine still has every note
+    use_home(second, monkeypatch)
+    assert main(["sync"]) == 0
+    assert (second / "app" / "CLAUDE.local.md").read_text() == "mine"
+    assert {path.name for path in memory(second, "app").glob("*.md")} == {"build.md", "gone.md", "test.md", "MEMORY.md"}
+
+    # Back, with what changed in the account
+    use_home(first, monkeypatch)
+    aside.rename(memory(first, "app"))
+    (memory(first, "app") / "build.md").write_text("from the account")
+    (memory(first, "app") / "gone.md").unlink()
+    put_record(first / ".claude", folder, 2, "restored")
+    capsys.readouterr()
+    assert main(["sync"]) == 0
+    assert capsys.readouterr().err == ""
+    use_home(second, monkeypatch)
+    assert main(["sync"]) == 0
+    for machine in (first, second):
+        notes = {path.name: path.read_text() for path in memory(machine, "app").glob("*.md")}
+        del notes["MEMORY.md"]
+        assert notes == {"build.md": "from the account", "test.md": "new"}

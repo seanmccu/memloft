@@ -161,6 +161,21 @@ machine. A host alias from `~/.ssh/config` is taken as written, so it only match
 matching by folder name could join two unrelated projects. Its memory and personal files stay on the machine, not
 backed up, and `memloft status` lists it with the reason. Once it has a remote, the next sync includes it.
 
+## Notes in the user's Claude account
+
+Claude Code can keep a project's notes in the user's Claude account ("cloud memory for local sessions") and move the
+local memory folder away. memloft can't read them there.
+
+**memloft then skips that project's notes and warns.** Without that, the folder looks deleted, and a sync writes the old
+notes back, where Claude doesn't read them. Only warning was the alternative, but the old notes would keep coming back.
+Nothing changes on either side, and the manifest keeps what it has. So once the notes are local again, the next sync goes
+on from the last one, with what changed in the account. The project's `CLAUDE.local.md` is in the checkout and syncs on.
+
+**The warning comes with every sync, and when a session starts,** but not after every turn: it stays true until the user
+does something about it. It names the projects and says how to turn cloud memory off.
+
+How memloft can tell is [below](#9-notes-in-the-users-account).
+
 ## Two layers of consolidation
 
 1. **A mechanical merge on every sync.** No model is involved. A note changed on only one machine takes that change.
@@ -444,6 +459,7 @@ docs, so check them again when Claude Code changes in a way that touches memory.
 | 6. Are unknown frontmatter fields kept? | Yes, but their shape can change (2.1.345) | Yes, but Claude Code moves them under `metadata:` (2.1.345) | Yes, but their shape can change (2.1.347) |
 | 7. Does a session see a skill that arrives? | Yes, if `~/.claude/skills` was there when it started (2.1.325) | Not checked | Not checked |
 | 8. Which files in `~/.claude/rules` are loaded? | Every `.md` file, in folders too (2.1.325) | Not checked | Not checked |
+| 9. What shows that notes are in the user's account? | Records of each move (2.1.353) | Not checked | Not checked |
 
 **Where it was checked:** with the Claude Code versions in the table.
 
@@ -632,3 +648,21 @@ each file loaded when the session starts:
 [Claude Code's docs](https://code.claude.com/docs/en/memory) say that a rule with `paths:` is loaded once Claude works
 on a file that matches. Whether an open session sees a rule that changes wasn't checked, so memloft's hooks name the
 rules that arrived, as they do for `CLAUDE.md`.
+
+### 9. Notes in the user's account
+
+Seen on Windows (2.1.353), in the records of two projects whose notes went to the account and came back. Claude Code's
+docs don't mention the feature, and the choice itself seems to be saved in the account: no local setting for it was found.
+
+- Each memory folder that was moved has a folder in `~/.claude/.cloud-memory-backups`, named with a hash. In it,
+  `record-1/record.json`, `record-2/record.json` and so on say what happened, in order.
+- A record's `folder` is the memory folder, `projects/<folder>/memory`, in lowercase on Windows. Its `state` was `moved`,
+  then `restoring`, then `restored`.
+- `moved` was written before the move was finished, and `restoring` before the notes came back.
+
+So memloft takes a folder's notes to be in the account if its record with the highest number says `moved` or
+`restoring`. If it can't read a record or doesn't know the state, it takes the notes to be local. Guessing the other way
+could stop a project's sync for good over a format that changed.
+
+Not checked: whether a project that had no notes when the user turned cloud memory on gets a record. If it doesn't,
+memloft can't tell.
