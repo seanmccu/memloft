@@ -279,10 +279,11 @@ metadata:
 ---
 ```
 
-Claude writes this, if the user's `~/.claude/CLAUDE.md` asks for it; the README has a line for that. The description is
-in the note's line in `MEMORY.md`, which is loaded into every session, and that is what keeps Claude from taking the note
-for true elsewhere. memloft treats it like any other note, so a rewrite that drops those words is a change like any
-other. [The semantic pass](#the-semantic-pass) is told to keep them.
+Claude writes this, if the user's `~/.claude/CLAUDE.md` asks for it;
+[syncing.md](syncing.md#a-note-that-is-true-on-one-machine-only) has a line for that. The description is in the note's
+line in `MEMORY.md`, which is loaded into every session, and that is what keeps Claude from taking the note for true
+elsewhere. memloft treats it like any other note, so a rewrite that drops those words is a change like any other.
+[The semantic pass](#the-semantic-pass) is told to keep them.
 
 A `machine:` field that memloft read, showed in `MEMORY.md` and put back when it was dropped was the alternative. But
 nothing wrote that field unless the user did, and putting it back meant that a sync changed notes.
