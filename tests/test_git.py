@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from memloft.git import Finder, GitError, hide, look, tracked
+from memloft.git import Finder, GitError, hide, look, run, tracked
 from memloft.projects import Checkout, Location, Reason
 
 URL = "https://github.com/you/app.git"
@@ -113,6 +113,12 @@ def test_many_paths_at_once_each_get_their_own_answer(app: Path, tmp_path: Path)
 def test_a_git_hooks_variables_dont_change_the_answer(app: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("GIT_DIR", str(app.parent / "elsewhere"))
     assert look(str(app)) == Location(True, Checkout(str(app), URL))
+
+
+def test_git_is_run_so_that_it_cant_ask_anything(app: Path) -> None:
+    git(app, "config", "alias.asked", "!cat; echo $GIT_TERMINAL_PROMPT $GCM_INTERACTIVE $SSH_ASKPASS_REQUIRE")
+    assert run(app, ["asked"]).stdout.split() == [b"0", b"never", b"never"]
+    assert run(app, ["asked"], b"given ").stdout.split()[0] == b"given"
 
 
 def test_without_git_it_says_so(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
