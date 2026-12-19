@@ -15,7 +15,7 @@ from memloft.github import PullRequestError
 from memloft.home import Home
 from memloft.manifest import Manifest, Pair
 from memloft.proposals import HOME, MY_SKILLS, Ask, Change, Files, Proposals, Task, consolidate, find_tasks, project_of
-from memloft.versions import digest
+from memloft.versions import digest, lf
 from memloft.working_copy import WorkingCopy, real_url
 
 # Every branch memloft pushes for a pull request starts with this, so that a later run can find it
@@ -128,8 +128,8 @@ def _refuse_a_second(copy: WorkingCopy, url: str, pull_requests: PullRequests) -
 
 
 def read_files(root: Path, agents: Collection[str], *, instructions: bool) -> dict[str, bytes]:
-    """The files in the memory repo that consolidation is about, by their path in it. Those of an agent that is off
-    aren't."""
+    """The files in the memory repo that consolidation is about, by their path in it, with Linux line endings. Those of
+    an agent that is off aren't."""
     if CLAUDE_CODE.name not in agents:
         return {}
     found: dict[str, bytes] = {}
@@ -138,7 +138,7 @@ def read_files(root: Path, agents: Collection[str], *, instructions: bool) -> di
         name = path.relative_to(root).as_posix()
         # A link could lead to a file outside the repo
         if project_of(name) not in skipped and path.is_file() and not path.is_symlink():
-            found[name] = path.read_bytes()
+            found[name] = lf(path.read_bytes())
     return found
 
 

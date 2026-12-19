@@ -31,7 +31,7 @@ from memloft.notes import (
     read,
     repo_folder,
 )
-from memloft.versions import conflict_name, digest, original_name
+from memloft.versions import conflict_name, digest, lf, original_name
 
 # The files directly in ~/.claude
 HOME = Pair("", REPO_HOME)
@@ -332,27 +332,31 @@ def _step(name: str, machine: Snapshot, repo: Snapshot, last: Entries, left_out:
     mine, stored, entry = machine.notes.get(name), repo.notes.get(name), last.get(name)
     ours, theirs = (None if note is None else digest(note) for note in (mine, stored))
     before = entry.digest if entry else None
-    to_machine, to_repo = Write(Side.MACHINE, name, mine, stored), Write(Side.REPO, name, stored, mine)
+    # Whatever is written has Linux line endings. A file here that is the same but for those stays as it is
+    my_text, stored_text = (None if note is None else lf(note) for note in (mine, stored))
+    to_machine, to_repo = Write(Side.MACHINE, name, mine, stored_text), Write(Side.REPO, name, stored, my_text)
+    # The repo's are put right even if nothing else changes
+    tidy = () if stored == stored_text else (Write(Side.REPO, name, stored, stored_text),)
     if ours == theirs:
         unchanged = entry if ours == before else None
-        return Step((), {} if mine is None else {name: unchanged or _entry(mine)})
+        return Step(tidy, {} if mine is None else {name: unchanged or _entry(mine)})
     if ours == before:
-        return Step((to_machine,), {} if stored is None else {name: _entry(stored)})
+        return Step((to_machine, *tidy), {} if stored is None else {name: _entry(stored)})
     if theirs == before:
         return Step((to_repo,), {} if mine is None else {name: _entry(mine)})
 
     # Both sides changed it since the last sync: a conflict
-    if mine is None:
+    if my_text is None:
         assert stored is not None  # or ours == theirs
-        return Step((to_machine,), {name: _entry(stored, kept=True)})
+        return Step((to_machine, *tidy), {name: _entry(stored, kept=True)})
     if stored is None:
-        return Step((to_repo,), {name: _entry(mine, kept=True)})
+        return Step((to_repo,), {name: _entry(my_text, kept=True)})
     # The repo's version keeps the name, since other machines have it already. This machine's is safe under its own
     # name on both sides before its file is replaced.
-    copy = _copy_name(name, mine, machine, repo, left_out)
+    copy = _copy_name(name, my_text, machine, repo, left_out)
     return Step(
-        (Write(Side.MACHINE, copy, None, mine), Write(Side.REPO, copy, None, mine), to_machine),
-        {name: _entry(stored), copy: _entry(mine)},
+        (Write(Side.MACHINE, copy, None, my_text), Write(Side.REPO, copy, None, my_text), to_machine, *tidy),
+        {name: _entry(stored), copy: _entry(my_text)},
     )
 
 

@@ -9,9 +9,15 @@ BOOKKEEPING = (b"originSessionId:", b"modified:")
 _CONFLICT = re.compile(r"\.conflict-[0-9a-f]{12,64}(?=\.md$)")
 
 
+def lf(text: bytes) -> bytes:
+    """The text with Linux line endings, the only ones memloft syncs."""
+    return text.replace(b"\r\n", b"\n")
+
+
 def digest(note: bytes) -> str:
-    """What a note is compared by: equal for two copies that differ only in Claude Code's bookkeeping."""
-    return hashlib.sha256(_without_bookkeeping(note)).hexdigest()
+    """What a note is compared by: equal for two copies that differ only in line endings or Claude Code's
+    bookkeeping."""
+    return hashlib.sha256(_without_bookkeeping(lf(note))).hexdigest()
 
 
 def conflict_name(name: str, note: bytes, length: int = 12) -> str:
@@ -19,7 +25,7 @@ def conflict_name(name: str, note: bytes, length: int = 12) -> str:
 
     It comes from the contents, so every machine gives the same version the same name."""
     stem = original_name(name).removesuffix(".md")
-    return f"{stem}.conflict-{hashlib.sha256(note).hexdigest()[:length]}.md"
+    return f"{stem}.conflict-{hashlib.sha256(lf(note)).hexdigest()[:length]}.md"
 
 
 def original_name(name: str) -> str:

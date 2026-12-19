@@ -208,12 +208,11 @@ def test_claude_md_is_left_alone_if_it_isnt_synced() -> None:
     assert CLAUDE_MD not in prompt(task, FILES, [], claude_md=False)
 
 
-def test_a_rewritten_note_keeps_its_line_endings() -> None:
-    old = note("build", "Runs from D:").replace(b"\n", b"\r\n")
-    done = settle({**FILES, f"{APP}/build.md": old}, change(f"{APP}/build.md", note("build", "Runs from E:").decode()))
-    new = done.files()[f"{APP}/build.md"]
-    assert new is not None and b"E:" in new
-    assert new.count(b"\n") == new.count(b"\r\n")
+@pytest.mark.parametrize("lines", [-1, 2], ids=["windows", "mixed"])
+def test_a_rewritten_note_has_linux_line_endings(lines: int) -> None:
+    new = note("build", "Runs from E:")
+    done = settle(FILES, change(f"{APP}/build.md", new.replace(b"\n", b"\r\n", lines).decode()))
+    assert done.files()[f"{APP}/build.md"] == new
 
 
 def test_a_file_written_back_as_it_was_is_not_a_change() -> None:

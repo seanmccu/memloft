@@ -229,8 +229,8 @@ These stay on the machine, and the merge never sees them, so it can't delete or 
 memloft's hooks synced, `memloft hooks remove` on one machine would turn automatic sync off on all of them.
 
 A file that isn't a valid JSON object is left out, and so is one that is a link, since writing it would break the
-dotfiles tool that made the link. A file that is missing comes back; its keys aren't deleted elsewhere. A file the merge
-doesn't change keeps its bytes.
+dotfiles tool that made the link. A file that is missing comes back; its keys aren't deleted elsewhere. A file on the
+machine that the merge doesn't change keeps its bytes.
 
 The manifest holds the values themselves for this file, not a hash, since it takes the old values to merge lists. It
 has only values that are in the repo too, so no secrets.
@@ -261,8 +261,8 @@ itself was the alternative: it would need a shell to delete a note, and permissi
 
 **memloft makes the changes,** after checking each one. Claude can change or delete only files it was shown, and add only
 notes to projects that are in the memory repo. It can't delete `CLAUDE.md`. If one change isn't allowed, none of that
-answer is used, since half of one could delete a note without writing the one it was merged into. Windows
-line endings that Claude lost are put back.
+answer is used, since half of one could delete a note without writing the one it was merged into. The files it writes
+have Linux line endings, like everything in the memory repo.
 
 **Then it opens a pull request,** from a clone of its own, so a sync can run meanwhile. memloft never merges it. It
 doesn't start a second consolidation while one is open, since that would propose the same changes again.
@@ -333,8 +333,11 @@ claude-code/
 
 - **`memloft.json` marks the repo as memloft's** and holds the layout's version, `{"layout": 1}`. A memloft that
   doesn't know the version stops instead of guessing.
-- **Notes are kept byte for byte** as Claude Code wrote them. memloft's own bookkeeping stays out of them, and
-  `.gitattributes` keeps git from changing their line endings.
+- **Notes are kept as Claude Code wrote them,** but for their line endings. memloft's own bookkeeping stays out of them.
+- **Every file has Linux line endings (LF),** also when a sync writes it to a Windows machine. Claude Code writes its
+  notes that way on Windows too, so Windows line endings there would leave a folder with both kinds. Two copies that
+  differ only in line endings are the same: a sync leaves such a file on the machine as it is, and converts the one in
+  the repo. `.gitattributes` keeps git from changing them back.
 - **`MEMORY.md` is not stored,** since each machine rebuilds it from the notes.
 - **`settings.json` is stored without the values held back** as secrets.
 - The folder per agent leaves room for other agents without moving anything. See [Adding to the

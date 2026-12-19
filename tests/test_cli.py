@@ -288,9 +288,7 @@ def test_init_sends_claude_md_unless_a_setting_says_no(
     said = " and your CLAUDE.md" if synced else ""
     assert capsys.readouterr().out == f"Set up the memory repo {URL} with 1 notes from 1 projects{said}.\n"
     sent = home / ".memloft" / "repo" / "claude-code" / "home"
-    assert {file.name: file.read_bytes() for file in sent.glob("*")} == (
-        {"CLAUDE.md": b"my rules\r\n"} if synced else {}
-    )
+    assert {file.name: file.read_bytes() for file in sent.glob("*")} == ({"CLAUDE.md": b"my rules\n"} if synced else {})
 
 
 def test_init_sends_notes_of_a_checkout_only_the_search_finds(

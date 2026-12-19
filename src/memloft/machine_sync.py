@@ -34,7 +34,7 @@ from memloft.sync import (
     waiting_conflicts,
 )
 from memloft.trees import is_a_link
-from memloft.versions import original_name
+from memloft.versions import lf, original_name
 from memloft.working_copy import WorkingCopy
 
 # Where a project's notes are, as docs/cli.md writes it
@@ -365,14 +365,14 @@ def _waiting(project: str | None, prefix: str, preview: Preview) -> set[Change]:
     """What the next sync would move, as docs/cli.md lists it. A note changed on both sides is listed for both, and
     under its own name: the second version the sync will make of it doesn't exist yet."""
     here = {name for notes in preview.machine.values() for name in notes.before}
-    stored = preview.repo.before
+    stored = {name: lf(text) for name, text in preview.repo.before.items()}
     found = set()
 
     def add(name: str, kind: Kind, origin: Side) -> None:
         found.add(Change(File(project, prefix + name), kind, origin))
 
     for name, before, after in preview.repo.differences():
-        if name in here or after is None:
+        if name in here or before is not None:
             add(name, kind_of(before, after), Side.MACHINE)
         else:
             add(original_name(name), Kind.CHANGED, Side.MACHINE)

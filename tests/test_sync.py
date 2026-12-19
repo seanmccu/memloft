@@ -101,6 +101,42 @@ def test_each_case(
     assert again.writes == () and again.conflicts == result.conflicts
 
 
+@pytest.mark.parametrize("theirs", [b"one\ntwo\n", b"one\r\ntwo\r\n", b"one\r\ntwo\n"], ids=["lf", "crlf", "mixed"])
+@pytest.mark.parametrize("last", [None, b"one\ntwo\n", b"old\n"], ids=["added", "synced", "changed"])
+def test_other_line_endings_are_no_change_and_the_repo_gets_linux_ones(
+    machine: Machine, last: bytes | None, theirs: bytes
+) -> None:
+    ours = b"one\r\ntwo\r\n"
+    result = after(machine, last, ours, theirs)
+    assert result.conflicts == ()
+    assert machine.notes() == {"build.md": ours}  # the same text, so the user's file isn't touched
+    assert notes(machine.stored) == {"build.md": b"one\ntwo\n"}
+    assert machine.sync().writes == ()
+
+
+@pytest.mark.parametrize(
+    ("last", "ours", "theirs"),
+    [
+        pytest.param(None, b"ours\r\n", None, id="added here"),
+        pytest.param(None, None, b"theirs\r\n", id="added there"),
+        pytest.param(b"last\r\n", b"ours\r\n", b"last\r\n", id="changed here"),
+        pytest.param(b"last\r\n", b"last\r\n", b"theirs\r\n", id="changed there"),
+        pytest.param(b"last\r\n", b"ours\r\n", b"theirs\r\n", id="changed differently on both"),
+        pytest.param(b"last\r\n", None, b"theirs\r\n", id="deleted here, changed there"),
+        pytest.param(b"last\r\n", b"ours\r\n", None, id="changed here, deleted there"),
+    ],
+)
+def test_whatever_is_written_has_linux_line_endings(
+    machine: Machine, last: bytes | None, ours: bytes | None, theirs: bytes | None
+) -> None:
+    result = after(machine, last, ours, theirs)
+    assert result.writes
+    assert all(b"\r" not in (write.after or b"") for write in result.writes)
+    assert all(b"\r" not in text for text in notes(machine.stored).values())
+    assert machine.notes().keys() == notes(machine.stored).keys()
+    assert machine.sync().writes == ()
+
+
 def test_a_conflict_is_over_when_its_second_version_is_deleted(machine: Machine) -> None:
     after(machine, b"last", b"ours", b"theirs")
     put(machine.stored, "build.md", b"merged")

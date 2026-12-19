@@ -11,7 +11,7 @@ import pytest
 from conftest import LATER, URL
 
 from memloft import manifest, setup
-from memloft.consolidate import LONGEST_TEXT, ConsolidateError, Done, name_of, run, text
+from memloft.consolidate import LONGEST_TEXT, ConsolidateError, Done, name_of, read_files, run, text
 from memloft.git import GitError
 from memloft.github import PullRequestError
 from memloft.home import Home
@@ -136,6 +136,12 @@ def test_conflicts_become_a_pull_request_with_the_merged_notes(remote: Path, hom
     assert (branch, base) == (BRANCH, "trunk")
     assert "## Github.com" not in about and "## github.com/you/app\n" in about
     assert f"- **Changed** `{NOTE}`: Ninja is newer.\n- **Deleted** `{SECOND}`: Merged into build.md.\n" in about
+
+
+def test_claude_sees_and_changes_files_with_linux_line_endings(remote: Path, tmp_path: Path) -> None:
+    home = set_up(tmp_path, {NOTE: b"Run make.\r\nTwice.\n", SECOND: b"Run ninja.\r\n"})
+    found = read_files(home.repo, ["claude-code"], instructions=True)
+    assert found == {NOTE: b"Run make.\nTwice.\n", SECOND: b"Run ninja.\n"}
 
 
 def test_nothing_to_consolidate_asks_nothing(remote: Path, tmp_path: Path) -> None:

@@ -16,7 +16,7 @@ from memloft.notes import REPO_HOME, REPOS, is_claude_md, look_alikes, memory_pl
 from memloft.personal import LOCAL
 from memloft.rules import RULES
 from memloft.skills import SKILLS
-from memloft.versions import original_name
+from memloft.versions import lf, original_name
 
 CLAUDE_MD = f"{REPO_HOME}/CLAUDE.md"
 # These stand where a project's key does, for the files that belong to no project. A key always has a / in it
@@ -290,7 +290,7 @@ def check(answer: Any, files: Files, shown: Collection[str], *, claude_md: bool)
         if problem:
             raise AskError(f"Claude Code proposed a change memloft won't make, to {path}: {problem}")
         before = files.get(path)
-        after = None if content is None else _as_it_was_written(content, before)
+        after = None if content is None else _as_a_file(content)
         changes[path] = Change(path, before, after, " ".join(reason.split()))
     names = files.keys() | {path for path, change in changes.items() if change.after is not None}
     names -= {path for path, change in changes.items() if change.after is None}
@@ -322,15 +322,11 @@ def _projects(files: Files) -> set[str]:
     return {project for path in files if (project := project_of(path)) not in (None, HOME, MY_SKILLS)}
 
 
-def _as_it_was_written(content: str, before: bytes | None) -> bytes:
-    """The new text with what Claude tends to lose put back: the file's line endings."""
-    after = content.replace("\r\n", "\n").encode("utf-8", "replace")
-    if not after.endswith(b"\n"):
-        after += b"\n"
-    if before is None:
-        return after
-    return after.replace(b"\n", b"\r\n") if b"\r\n" in before else after
+def _as_a_file(content: str) -> bytes:
+    """The new text with Linux line endings, also at its end, where Claude tends to leave it out."""
+    after = lf(content.encode("utf-8", "replace"))
+    return after if after.endswith(b"\n") else after + b"\n"
 
 
 def _text(note: bytes) -> str:
-    return note.decode("utf-8-sig", "replace").replace("\r\n", "\n")
+    return note.decode("utf-8-sig", "replace")
