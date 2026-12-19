@@ -23,25 +23,11 @@ env:
   GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
 
 jobs:
-  # Where each job runs: on the maintainer's machines (runshed, a fresh sandbox per job) while their heartbeat is fresh,
-  # else on GitHub's runners named here. github.com/seanmccu/runshed, pinned at the v0.3.1 release.
-  pick:
-    uses: seanmccu/runshed/.github/workflows/pick.yml@9da3783d77b4f7ddfd979ed972186bf7c029d666 # v0.3.1
-    # Only for the comment on a PR whose jobs ran on GitHub's runners instead
-    permissions:
-      pull-requests: write
-    with:
-      vars: ${{ toJSON(vars) }}
-      linux-hosted: ubuntu-24.04
-      windows-hosted: windows-latest
-      macos-hosted: macos-latest
-
   python:
     # memloft runs on Linux, Windows and macOS, so the checks run on each: with the Python in .python-version, and
     # on Linux also with 3.12, the oldest pyproject.toml allows. Then the package is built and run from its wheel,
     # outside the checkout, as a user would install it.
     name: "Python ${{ matrix.python || 'from .python-version' }} (${{ matrix.system }})"
-    needs: pick
     strategy:
       fail-fast: false
       matrix:
@@ -50,7 +36,7 @@ jobs:
         include:
           - system: linux
             python: "3.12"
-    runs-on: ${{ fromJSON(needs.pick.outputs[matrix.system]) }}
+    runs-on: ${{ fromJSON('{"linux":"ubuntu-24.04","windows":"windows-latest","macos":"macos-latest"}')[matrix.system] }}
     timeout-minutes: 15
     defaults:
       run:
@@ -89,8 +75,7 @@ jobs:
 
   secrets:
     name: Secret scan
-    needs: pick
-    runs-on: ${{ fromJSON(needs.pick.outputs.linux) }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -109,7 +94,7 @@ jobs:
   # job here needs no change to the ruleset.
   all:
     name: "memloft: all checks"
-    needs: [pick, python, secrets]
+    needs: [python, secrets]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
