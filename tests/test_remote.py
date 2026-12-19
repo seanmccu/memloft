@@ -41,6 +41,9 @@ def test_https_and_ssh_urls_are_taken(url: str, address: str) -> None:
         "https://github.com",
         "https://github.com/you/memories?token=secret",
         "git@github.com:you/memories\nx",
+        "git@github.com:you/memories?x",
+        "me@example.com@github.com:you/memories",
+        "@github.com:you/memories",
         "--upload-pack=x",
     ],
 )

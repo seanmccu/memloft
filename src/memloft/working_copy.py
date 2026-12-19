@@ -4,14 +4,13 @@ import json
 import os
 import shutil
 import stat
-import subprocess
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
 from memloft.agents import CLAUDE_CODE
 from memloft.files import any_length
-from memloft.git import HOOK_VARIABLES, GitError
+from memloft.git import GitError, run
 
 LAYOUT = 1
 # Says the repo is memloft's, and which layout it has
@@ -239,21 +238,8 @@ def git(folder: Path, *arguments: str, **environ: str) -> str:
 
 
 def _run(folder: Path, arguments: Sequence[str], stdin: bytes = b"", environ: Mapping[str, str] = {}) -> bytes:
-    """What a git command prints. It never stops to ask for a password: the user's git has to be signed in already."""
-    env = {name: value for name, value in os.environ.items() if name not in HOOK_VARIABLES}
-    env |= {"GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never", "SSH_ASKPASS_REQUIRE": "never", **environ}
-    try:
-        done = subprocess.run(
-            ["git", "-C", str(folder), *arguments],
-            input=stdin,
-            capture_output=True,
-            env=env,
-            # Away from the terminal, where ssh would ask for a passphrase
-            start_new_session=True,
-            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-        )
-    except FileNotFoundError as e:
-        raise GitError("git isn't installed, or isn't on the PATH") from e
+    """What a git command prints, as it is. If it fails, raises GitError with what git said."""
+    done = run(folder, arguments, stdin, environ)
     if done.returncode:
         said = done.stderr.decode("utf-8", "replace").strip()
         raise GitError(f"git {arguments[0]} failed: {said or f'exit code {done.returncode}'}")
