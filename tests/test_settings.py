@@ -266,7 +266,7 @@ def test_a_file_that_cant_be_read_is_an_error(tmp_path: Path) -> None:
         load(home, {})
 
 
-def test_the_readme_lists_every_setting(tmp_path: Path) -> None:
-    readme = (Path(__file__).parents[1] / "README.md").read_text(encoding="utf-8")
+def test_the_docs_list_every_setting(tmp_path: Path) -> None:
+    docs = (Path(__file__).parents[1] / "docs" / "cli.md").read_text(encoding="utf-8")
     for setting in load(Home(tmp_path), {}).all:
-        assert f"| `{setting.key}` | `{env_name(setting.key)}` |" in readme
+        assert f"| `{setting.key}` | `{env_name(setting.key)}` |" in docs

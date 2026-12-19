@@ -1,6 +1,7 @@
 # Working on this repo
 
-Rules for any coding agent changing this repo. `README.md` says what the project is and how it's laid out.
+Rules for any coding agent changing this repo. `README.md` says what the project is, and
+`CONTRIBUTING.md` how the repo is laid out.
 
 ## Build, test and lint
 
@@ -43,7 +44,8 @@ A change isn't done until all of these pass. CI runs them on every pull request;
 ## Commits and pull requests
 
 - One logical change per commit. The subject says what changed; the body says why and how it was checked.
-- Update `README.md` in the same change when commands, layout or behavior it describes change.
+- Update `README.md`, `CONTRIBUTING.md` and the pages in `docs/` in the same change when commands, layout or behavior
+  they describe change. The README links to files by their full URL, since PyPI shows it too.
 - Write docs and messages in plain, direct language.
 
 ## Agent skills

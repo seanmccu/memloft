@@ -1,0 +1,130 @@
+# Troubleshooting
+
+Start with these. They change nothing:
+
+```sh
+memloft status          # what is synced, what isn't and why, what waits, and conflicts
+memloft hooks status    # whether automatic sync is on
+memloft config          # the settings, and where each one came from
+```
+
+Then run `memloft sync`. If it fails, it says why.
+
+## Nothing syncs by itself
+
+- **The hooks aren't installed:** `memloft hooks status` says so. Run `memloft hooks install`.
+- **Claude Code can't find memloft:** the hooks run the `memloft` command, so it has to be on your PATH. Run
+  `uv tool update-shell`, then restart your terminal and the Claude app.
+- **The sync fails:** Claude Code shows the reason, once for each reason. `memloft sync` shows it again.
+- **`CLAUDE_CONFIG_DIR` is set:** memloft only looks in `~/.claude`, and warns you. It doesn't sync what is in another
+  folder.
+- **The session was open all along:** an open session gets other machines' notes when it is compacted or resumed.
+
+## Git can't sign in
+
+memloft never stops to ask for a password or a passphrase, since nobody would see the question. So git has to reach the
+repo without one:
+
+```sh
+git ls-remote <repo-url>
+```
+
+Run it twice. If the second one still asks:
+
+- **HTTPS on GitHub:** run `gh auth login`, then `gh auth setup-git`.
+- **SSH with a passphrase on your key:** add the key to your SSH agent with `ssh-add`.
+
+## "memloft can't tell whether the memory repo is private"
+
+Before every push, memloft asks the host for the repo over HTTPS, without signing in. Only the answer "sign in first"
+counts as private. It can't get that answer if:
+
+- you are offline, or a proxy answers instead of the host;
+- the host serves git only over SSH;
+- the URL has a host alias from your `~/.ssh/config`. Use the host's real name.
+
+If it says that the repo **is public,** make it private. Assume that others have read what was in it.
+
+## A project isn't synced
+
+`memloft status` lists it under "Not synced", with one of these reasons:
+
+| Reason | What to do |
+|---|---|
+| its checkout has no git remote that another machine could match | add a remote. If it has several, one has to be called `origin` |
+| nothing in it says which checkout it belongs to | start a Claude Code session in the checkout, or add the folder around it to [`checkouts.folders`](cli.md#settings) |
+| its checkout was deleted or moved | nothing, if you deleted it. If you moved it, start a session in its new place |
+| it is a worktree, or it is inside a checkout | nothing: it uses the main checkout's notes |
+| its git remote has a name in it that Windows doesn't allow | rename the repo |
+| Claude Code keeps its notes in your Claude account | [see below](#claude-code-keeps-your-notes-in-your-claude-account) |
+
+If it isn't in either list, Claude Code hasn't been used in it on this machine yet. Start a session in it, or add the
+folder around it to `checkouts.folders`.
+
+## Claude Code keeps your notes in your Claude account
+
+Claude Code can keep notes in your Claude account instead of in files ("cloud memory for local sessions"), and then
+memloft can't see them. It leaves such a project's notes alone, on this machine and in the memory repo, and warns you at
+every sync and when a session starts. The rest still syncs.
+
+To sync the notes again, turn cloud memory off with `/memory` in a terminal, or in Settings on claude.ai. Claude Code
+puts a project's notes back the next time you use it, and the next sync goes on from there. memloft knows this from
+records Claude Code leaves when it moves notes away, so it may not notice a project that had no notes yet.
+
+## A conflict waits
+
+Nothing is lost, and everything else still syncs. Settle it [by hand](syncing.md#conflicts), or with
+[`memloft consolidate`](consolidating.md).
+
+If `memloft consolidate` finds nothing to settle though a machine reports a conflict, run it on that machine: when one
+side deleted a note and the other changed it, only the machine that noticed knows about it.
+
+## A machine was away a long time
+
+Update memloft on it, and use it as usual. The next sync compares each file with how it was when this machine last
+synced, however long ago that is:
+
+- what changed or was deleted elsewhere is changed or deleted here;
+- what changed only here goes to the other machines;
+- what changed on both sides is a conflict, and both versions are kept.
+
+To see it first, run `memloft diff`.
+
+**A project may be listed as "nothing in it says which checkout it belongs to".** Claude Code deletes old transcripts,
+after 30 days by default, and memloft finds a project's folder through them. Start a session in the project, or add the
+folder around it to [`checkouts.folders`](cli.md#settings).
+
+**"update memloft"** in an error means that a newer memloft changed how the memory repo is laid out. Run
+`uv tool upgrade memloft`.
+
+## A machine is lost or was reinstalled
+
+Set it up again with `memloft join <repo-url>`, as in the [README](../README.md#every-other-machine). It gets everything
+that was synced.
+
+If it was stolen, take away its access to your git host too: its SSH key, its tokens and its sessions.
+
+## A note is gone or has the wrong text
+
+Every version that was synced is in the memory repo's history. On GitHub, open the repo, then the project's folder,
+`claude-code/repos/<host>/<owner>/<name>/memory`, and choose History. Copy the text you want back into the note in
+`~/.claude/projects/<folder>/memory` on any machine, and run `memloft sync`. `memloft status` names the folder.
+
+Don't edit the files in `~/.memloft/repo`: that is memloft's own copy, and the next sync drops what you change there.
+
+## Starting the memory repo over
+
+A secret you delete from a note is still in the memory repo's history. Change the secret first, since somebody could
+have seen it. Then, to be rid of the history:
+
+1. Take the secret out of the note, and run `memloft sync` on every machine. A machine you leave out brings the old note
+   back.
+2. Delete the memory repo, and create an empty private one at the same URL.
+3. On one machine, delete the folder `~/.memloft/repo` and run `memloft init <repo-url>`.
+
+The other machines go on by themselves. Their next sync says that the repo was started over, and deletes nothing: a note
+that only one side has ends up on both.
+
+## Asking for help
+
+Open an issue. [CONTRIBUTING.md](../CONTRIBUTING.md) says what to put in it, and what to leave out.

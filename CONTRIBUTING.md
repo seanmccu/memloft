@@ -1,0 +1,73 @@
+# Contributing to memloft
+
+- **Bug reports and questions** are welcome, as an issue. Say which system you use, and paste what the command printed.
+  `memloft status` and `memloft config` help too, but they name your projects, your folders and your memory repo, so
+  take out what you don't want to share.
+- **Small fixes** are welcome as a pull request right away.
+- **Anything larger** starts as an issue, so you don't write something that doesn't fit. What is planned is in the
+  [open issues](https://github.com/seanmccu/memloft/issues).
+
+One person maintains this, so an answer can take a while. Report a vulnerability privately: [SECURITY.md](SECURITY.md).
+
+[AGENTS.md](AGENTS.md) has the rules for a change, for people and agents alike.
+
+## Working on it
+
+Needs [uv](https://docs.astral.sh/uv/). It installs the newest patch of the Python version in `.python-version` and
+the tools pinned in `uv.lock`.
+
+```
+uv sync                   # install
+uv run memloft --help     # run
+uv run pytest             # tests, in parallel (-n 0 runs them one at a time), with their coverage
+uv run ruff check         # lint
+uv run ruff format        # format
+uv run mypy               # types
+```
+
+The tests fail if they cover less than 95% of the lines and branches. To run only some of them, add `--no-cov`:
+`uv run pytest tests/test_sync.py --no-cov`.
+
+CI (`.github/workflows/ci.yml`) runs the same checks on Linux, Windows and macOS, plus a secret scan, on every pull
+request into any branch and on every push to `main`. One job, `memloft: all checks`, passes only when all the others
+do; it's the check `main` requires. Renovate (`renovate.json`) opens weekly update PRs, grouped, for versions at
+least 14 days old.
+
+## Docs
+
+PyPI shows the README too, where a link to a file in this repo doesn't work. So the README links to files by their full
+URL, `https://github.com/seanmccu/memloft/blob/main/<path>`. The other pages use relative links. `pytest` checks that
+every link between them leads somewhere.
+
+## Releases
+
+`.github/workflows/release.yml` publishes to PyPI through trusted publishing, so no token is stored anywhere. Each
+file carries a [PEP 740](https://peps.python.org/pep-0740/) attestation saying which repo, workflow and tag built it,
+which PyPI shows and anyone can verify.
+
+- **A release:** push a tag `vX.Y.Z` matching the version in `pyproject.toml`. Only the repo's admins can push `v*`
+  tags.
+- **The name placeholder:** run the workflow by hand with `placeholder` on. It publishes a `0.0.0` that only holds the
+  name `memloft` on PyPI, and refuses once the name has any release.
+
+Both run in the `pypi` environment, which only runs from `main` and `v*` tags.
+
+## Layout
+
+| Path | What |
+|---|---|
+| `src/memloft/` | the package; `cli.py` is the `memloft` command, `defaults.toml` the settings and their defaults |
+| `tests/` | its tests (pytest); `check_skills.py` checks the skills for coding agents working here, if there are any |
+| `README.md` | what memloft is and how to set it up; PyPI shows it too |
+| `docs/syncing.md`, `docs/consolidating.md`, `docs/troubleshooting.md` | how to use it |
+| `docs/cli.md` | the command-line interface: commands, options, output, exit codes, settings |
+| `docs/design.md` | the design |
+| `pyproject.toml`, `uv.lock` | the project, its tools, and their pinned versions |
+| `.python-version` | the Python version uv uses (patch releases are taken as they come) |
+| `AGENTS.md` | rules for coding agents working here |
+| `SECURITY.md` | how to report a vulnerability privately |
+| `LICENSE` | MIT |
+| `.github/workflows/ci.yml` | CI |
+| `.github/workflows/release.yml` | releases to PyPI |
+| `.github/CODEOWNERS` | who approves changes |
+| `renovate.json` | dependency updates |

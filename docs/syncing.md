@@ -1,0 +1,115 @@
+# Syncing
+
+What memloft syncs, when, and what it does when two machines changed the same file. Setting it up is in the
+[README](../README.md#getting-started), and every command and option in [cli.md](cli.md).
+
+## When it syncs
+
+With automatic sync on, memloft runs from Claude Code's own hooks. You don't have to start it when you log in, and
+nothing keeps running in the background. Each time, it syncs and exits:
+
+- **When a session starts, resumes or was compacted,** it syncs, and tells Claude which notes are new.
+- **After every turn,** it syncs if a note, your `CLAUDE.md`, a rule or a skill changed.
+
+So some changes take a while to arrive:
+
+- **A session that stays open** learns of another machine's notes when it is compacted or resumed. Sending a message
+  never waits for memloft.
+- **A change to a `CLAUDE.local.md`** goes with the next sync, but doesn't start one.
+- **Opening the Claude app** doesn't sync: starting or resuming a session does.
+- **A file you edit yourself** with no session open goes with the next session, or when you run `memloft sync`.
+
+If the memory repo can't be reached, nothing changes and the next sync finishes the work.
+
+`memloft hooks remove` turns this off on one machine, `memloft hooks install` turns it on, and `memloft hooks status`
+says which it is. They change only memloft's own hooks in `~/.claude/settings.json`. The hooks run `memloft`, so it has
+to be on your PATH.
+
+## Syncing by hand
+
+```sh
+memloft status     # what is synced, waiting or in conflict; changes nothing
+memloft diff       # what a sync would change, line by line; changes no memories
+memloft sync       # pull, merge and push everything now
+```
+
+- **`status`** lists each project and its folders, and the folders and files that aren't synced and why. It doesn't use
+  the network, so it knows the memory repo as of the last `sync` or `diff`.
+- **`diff`** looks at the memory repo as it is now.
+- **`sync`** gives each side what changed on the other since the last sync.
+
+In a script, use the [exit codes](cli.md#exit-codes): 0 when all is well, 1 on an error, 3 while a conflict waits.
+
+## Projects
+
+Claude Code keeps a project's notes in a folder named after the checkout's path, so every clone has notes of its own.
+memloft matches the folders by the checkout's git remote instead. All clones of a project share one set of notes, on one
+machine or on several, whether they use HTTPS or SSH. Worktrees share their main checkout's notes already.
+
+`memloft status` lists the folders it leaves out, under "Not synced". The reasons, and what to do about each, are in
+[troubleshooting.md](troubleshooting.md#a-project-isnt-synced).
+
+## Notes
+
+**Only notes are synced and backed up:** the `.md` files directly in a project's `memory` folder. These stay on their
+machine, and `status` names them:
+
+- files in a folder inside the `memory` folder;
+- files of another kind than `.md`;
+- text that is only in `MEMORY.md`, and not in a note;
+- a `memory` folder that is a link.
+
+`MEMORY.md` lists the notes, and Claude Code loads it into every session. memloft writes that list again from each
+note's own name and description, so what Claude wrote only in such a line is lost.
+
+### A note that is true on one machine only
+
+Such a note, for example which drive the build runs from, still syncs to every machine. To have Claude say which machine
+it means, add this line to your `~/.claude/CLAUDE.md`, which syncs too:
+
+```
+When a memory is true on one machine only, start its description with "Only on <hostname>:".
+```
+
+## Your instructions
+
+- **`~/.claude/CLAUDE.md`,** your instructions for every project, syncs as one file. If it is a link, as some dotfiles
+  tools make it, memloft leaves it alone.
+- **Rules** are the `.md` files in `~/.claude/rules` and the folders in it. A rule that is a link, or is in a folder
+  that is one, stays as it is.
+- **Skills** are the folders in `~/.claude/skills`. Only a skill that is nothing but a `SKILL.md` syncs. One with
+  scripts or other files stays on its machine, because its steps could need them, and so does one that is a link.
+- **`CLAUDE.local.md`,** your own instructions for one project, syncs between the project's clones. memloft leaves it
+  alone where the project has it committed. Where it creates the file, it adds it to the clone's `.git/info/exclude`, so
+  that you don't commit it by accident. Deleting the file doesn't last, because `git clean` or a new clone can take it
+  away too: it comes back. To be rid of it, empty it.
+
+The setting [`sync.instructions`](cli.md#settings) turns the first three off together.
+
+A session that is open sees a skill that arrives, with one exception: if the machine had no `~/.claude/skills` folder
+when the session started, restart it.
+
+## Conflicts
+
+A conflict is a file that changed on two machines since they last synced. It loses nothing, and everything else still
+syncs. memloft names each one when a session starts, in `memloft sync` and in `memloft status`.
+
+**Both machines changed the file.** The version that reached the repo first keeps the name. The other one is next to it,
+as `<name>.conflict-<hash>.md`, on every machine. To settle it:
+
+1. Put what you want to keep in the file with the normal name.
+2. Delete the `.conflict-` file.
+3. Run `memloft sync`, or let the next turn do it.
+
+**One machine deleted the file and the other changed it.** The changed version is kept. The machine that noticed reports
+it as a conflict until you change the file or delete it again.
+
+Or have Claude Code settle all of them at once, with [`memloft consolidate`](consolidating.md).
+
+Until it is settled, Claude works with what it finds:
+
+| File | While the conflict waits |
+|---|---|
+| a note | both versions are in the project's `MEMORY.md` |
+| a rule | Claude Code loads both versions, since it loads every `.md` file in the folder |
+| `CLAUDE.md`, `CLAUDE.local.md`, a skill | Claude Code uses only the one with the normal name |
