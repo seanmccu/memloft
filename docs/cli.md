@@ -82,6 +82,11 @@ changes nothing, says what to do, and exits with 1.
 Results go to standard output; errors and warnings go to standard error. The text is for people and can change in any
 version. Scripts use `--json` or the exit code.
 
+In a terminal, `init`, `join`, `sync`, `status`, `diff` and `consolidate` show what they are doing once they have run for
+about a second, such as `memloft: fetching the memory repo... 2s`. It is one line that changes, and it is gone when the
+command is done. It goes to standard error, and only when that is a terminal. `--quiet` and `--json` turn it off, and the
+hooks never show it.
+
 `--json` is on `status`, `config` and `hooks status`. It prints one JSON object, in UTF-8, and nothing else on standard
 output, and `--quiet` doesn't hide it. The exit code is the same as without it. On an error, standard output is empty.
 

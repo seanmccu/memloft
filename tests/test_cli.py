@@ -11,8 +11,9 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from conftest import Terminal
 
-from memloft import __version__, cli, machine_sync
+from memloft import __version__, cli, lock, machine_sync
 from memloft.cli import main
 from memloft.consolidate import Done
 from memloft.git import GitError
@@ -391,6 +392,101 @@ def test_init_refuses_a_url_the_environment_overrules(
     monkeypatch.setenv("MEMLOFT_REPO_URL", "https://example.com/you/other.git")
     assert main(["init", URL]) == 1
     assert "another memory repo, https://example.com/you/other.git" in capsys.readouterr().err
+
+
+@pytest.fixture
+def slow(monkeypatch: pytest.MonkeyPatch) -> None:
+    """As if every command took long enough to show what it is doing."""
+    monkeypatch.setattr("memloft.progress.DELAY_SECONDS", 0)
+
+
+def steps(command: list[str], code: int, monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """What a command that ends with this code shows in a terminal, one after another. All of it has to be gone in the
+    end."""
+    terminal = Terminal()
+    with monkeypatch.context() as patch:
+        patch.setattr("sys.stderr", terminal)
+        assert main(command) == code
+    assert terminal.screen() == ""
+    return terminal.steps()
+
+
+def test_a_terminal_shows_what_every_slow_command_is_doing(
+    home: Path, memory_repo: Path, slow: None, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    add_checkout(home, "app", {"build.md": "use make"})
+    privacy, clone = "checking that the memory repo is private", "cloning the memory repo"
+    fetch, push = "fetching the memory repo", "pushing to the memory repo"
+    assert steps(["init", URL], 0, monkeypatch) == [
+        *("finding projects", privacy, "reading this machine's notes", clone, push),
+        *(fetch, "merging"),
+    ]
+    (memory(home, "app") / "build.md").write_text("use ninja")
+    assert steps(["status"], 0, monkeypatch) == ["finding projects", "comparing files"]
+    assert steps(["diff"], 0, monkeypatch) == ["finding projects", fetch, "comparing files"]
+    assert steps(["sync"], 0, monkeypatch) == ["finding projects", fetch, "merging", push]
+
+    second = use_home(home / "second", monkeypatch)
+    add_checkout(second, "app", {"build.md": "use make"})
+    capsys.readouterr()
+    terminal = Terminal()
+    with monkeypatch.context() as patch:
+        patch.setattr("sys.stderr", terminal)
+        assert main(["join", URL]) == 3
+    assert terminal.steps() == ["finding projects", privacy, clone, fetch, "merging", push]
+    assert terminal.screen() == "memloft: conflict: github.com/you/app: memory/build.md waits for consolidation"
+
+    monkeypatch.setattr("memloft.claude_code.find", lambda: "claude")
+    monkeypatch.setattr("memloft.claude_code.ask", lambda *_: {"changes": []})
+    monkeypatch.setattr("memloft.github.open_pull_requests", lambda _: {})
+    assert steps(["consolidate"], 0, monkeypatch) == [
+        *(privacy, clone, "looking for an earlier consolidation", "looking for conflicts and duplicates"),
+        "waiting for Claude Code: github.com/you/app (1 of 1)",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("command", "terminal"),
+    [(["sync"], False), (["sync", "--quiet"], True), (["status"], False), (["status", "--json"], True)],
+)
+def test_scripts_and_quiet_get_no_progress(
+    home: Path, memory_repo: Path, slow: None, command: list[str], terminal: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert main(["init", URL]) == 0
+    stderr = Terminal() if terminal else io.StringIO()
+    monkeypatch.setattr("sys.stderr", stderr)
+    assert main(command) == 0
+    assert stderr.getvalue() == ""
+
+
+def test_the_hooks_show_no_progress(
+    home: Path, memory_repo: Path, slow: None, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    add_checkout(home, "app", {})
+    assert main(["init", URL]) == 0
+    capsys.readouterr()
+    terminal = Terminal()
+    monkeypatch.setattr("sys.stderr", terminal)
+    assert run_hook("SessionStart", monkeypatch, home) == 0
+    assert (capsys.readouterr().out, terminal.getvalue()) == ("", "")
+
+
+def test_a_sync_that_waits_for_another_says_so_on_a_line_of_its_own(
+    home: Path, memory_repo: Path, slow: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def give_up(_: float) -> None:
+        raise GitError("still waiting")
+
+    assert main(["init", URL]) == 0
+    terminal = Terminal()
+    monkeypatch.setattr("sys.stderr", terminal)
+    with lock.hold(Home(home).lock):
+        monkeypatch.setattr("memloft.lock.time.sleep", give_up)
+        assert main(["sync"]) == 1
+    assert terminal.steps()[-1] == "waiting for another memloft"
+    assert terminal.screen() == (
+        "memloft: waiting for another memloft on this machine to finish\nmemloft: error: still waiting"
+    )
 
 
 @pytest.mark.parametrize("command", ["sync", "diff", "consolidate"])
@@ -879,10 +975,6 @@ def test_hooks_run_reports_what_nobody_expected(
 def test_hooks_run_by_hand_doesnt_wait_for_an_event(
     home: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    class Terminal(io.StringIO):
-        def isatty(self) -> bool:
-            return True
-
     monkeypatch.setattr("sys.stdin", Terminal())
     assert main(["hooks", "run"]) == 0
     assert "run memloft sync" in capsys.readouterr().out

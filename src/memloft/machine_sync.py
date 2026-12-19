@@ -18,6 +18,7 @@ from memloft.home import Home
 from memloft.manifest import Manifest
 from memloft.notes import REPO_HOME, is_claude_md, memory_place, project_folder, repo_folder, sort_out
 from memloft.personal import checkout_conflicts, preview_checkouts, sync_checkouts
+from memloft.progress import FETCHING, PUSHING, Step
 from memloft.rules import RULES
 from memloft.skills import SKILLS
 from memloft.sync import (
@@ -187,17 +188,20 @@ def sync(
     machine: str,
     why_not_private: Callable[[str], str | None],
     waiting: Callable[[], None] = lambda: None,
+    step: Step = lambda _: None,
     now: Callable[[], datetime] = lambda: datetime.now(UTC),
 ) -> Report:
     """Pull, merge, write the result to this machine, and push. waiting is called if another memloft has to finish
-    first."""
+    first, and step with what is done next."""
     with lock.hold(home.lock, waiting):
         last = manifest.load(home.manifest, copy.url())
         arrived: set[Change] = set()
         earlier = last
         for attempt in range(1, ATTEMPTS + 1):
+            step(FETCHING)
             copy.pull()
             base = copy.upstream()
+            step("merging")
             # Always from the last sync that finished: until a push goes through, the repo has nothing of this one
             new, report = _merge(home, copy, scope, last)
             new = _keep_flags(earlier, new)
@@ -205,6 +209,7 @@ def sync(
             arrived |= {change for change in report.changes if change.origin is Side.REPO}
             try:
                 if copy.commit_changes(_message(report), machine):
+                    step(PUSHING)
                     copy.push(why_not_private)
                 break
             except GitError:
@@ -237,11 +242,19 @@ def state(home: Home, copy: WorkingCopy, scope: Scope) -> State:
     )
 
 
-def look_ahead(home: Home, copy: WorkingCopy, scope: Scope, waiting: Callable[[], None] = lambda: None) -> Outlook:
+def look_ahead(
+    home: Home,
+    copy: WorkingCopy,
+    scope: Scope,
+    waiting: Callable[[], None] = lambda: None,
+    step: Step = lambda _: None,
+) -> Outlook:
     """Fetch, and work out what a sync would do. Changes no memories, only memloft's working copy."""
     with lock.hold(home.lock, waiting):
         last = manifest.load(home.manifest, copy.url())
+        step(FETCHING)
         copy.pull()
+        step("comparing files")
         previews = _previews(home, copy, scope, last)
         edits = [edit for preview in previews.files for edit in _edits(home, *preview)]
     return Outlook(

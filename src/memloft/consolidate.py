@@ -14,6 +14,7 @@ from memloft.agents import CLAUDE_CODE
 from memloft.github import PullRequestError
 from memloft.home import Home
 from memloft.manifest import Manifest, Pair
+from memloft.progress import CHECKING, CLONING, PUSHING, Step
 from memloft.proposals import HOME, MY_SKILLS, Ask, Change, Files, Proposals, Task, consolidate, find_tasks, project_of
 from memloft.versions import digest
 from memloft.working_copy import WorkingCopy, real_url
@@ -59,16 +60,20 @@ def run(
     starting: Callable[[list[Task]], None],
     keeping: Callable[[list[str]], None],
     now: datetime,
+    step: Step = lambda _: None,
 ) -> Done:
     """Consolidate what is in the memory repo now.
 
     url is the one this machine is set up with; agents names those that are on; instructions says whether the user's
     CLAUDE.md, rules and skills are synced; ask gives what asks Claude Code, once there is something to ask; starting is
-    told what it is about to be asked; keeping is told which notes stay though one side had deleted them."""
+    told what it is about to be asked; keeping is told which notes stay though one side had deleted them; step is told
+    what is done next."""
+    step(CHECKING)
     real = real_url(url)
     problem = why_not_private(real)
     if problem:
         raise ConsolidateError(problem)
+    step(CLONING)
     copy = WorkingCopy(home.consolidation)
     copy.delete()  # one left from a run that was cut off
     try:
@@ -76,18 +81,24 @@ def run(
         if not copy.has_layout():
             raise ConsolidateError("the memory repo isn't set up yet: run memloft init")
         base = copy.branch()
+        step("looking for an earlier consolidation")
         _refuse_a_second(copy, real, pull_requests)
+        step("looking for conflicts and duplicates")
         files = read_files(copy.files, agents, instructions=instructions)
         tasks = find_tasks(files, kept_notes(manifest.load(home.manifest, url)))
         if not tasks:
             return Done(None, 0, Proposals())
         asking = ask()
         starting(tasks)
-        proposals = consolidate(files, tasks, asking, claude_md=instructions)
+
+        def say_asking(project: str, number: int) -> None:
+            step(f"waiting for Claude Code: {name_of(project)} ({number} of {len(tasks)})")
+
+        proposals = consolidate(files, tasks, asking, claude_md=instructions, asking=say_asking)
         changes = {path: after for path, after in proposals.files().items() if after != files.get(path)}
         kept = kept_as_they_are(tasks, proposals, changes, files)
         if not changes:
-            _settle(home, url, kept, keeping)
+            _settle(home, url, kept, keeping, step)
             if proposals.failed:
                 reasons = set(proposals.failed.values())  # often the same one for all, such as no sign-in
                 raise ConsolidateError(reasons.pop() if len(reasons) == 1 else "; ".join(failures(proposals.failed)))
@@ -95,8 +106,10 @@ def run(
         branch = f"{BRANCH}{now.astimezone(UTC):%Y%m%d-%H%M%S}"
         copy.start_branch(branch)
         copy.commit(changes, TITLE, machine)
+        step(PUSHING)
         copy.push(why_not_private)
-        _settle(home, url, kept, keeping)
+        _settle(home, url, kept, keeping, step)
+        step("opening the pull request")
         try:
             link = pull_requests.create(real, branch, base, TITLE, text(proposals))
         except PullRequestError as e:
@@ -164,7 +177,7 @@ def kept_as_they_are(
     return {path: digest(files[path]) for task in answered for path in task.kept if path not in changes}
 
 
-def _settle(home: Home, url: str, kept: Mapping[str, str], keeping: Callable[[list[str]], None]) -> None:
+def _settle(home: Home, url: str, kept: Mapping[str, str], keeping: Callable[[list[str]], None], step: Step) -> None:
     """Take the flags off what Claude left as it is. Otherwise it would stay a conflict, and every consolidation would
     ask about it again.
 
@@ -172,7 +185,7 @@ def _settle(home: Home, url: str, kept: Mapping[str, str], keeping: Callable[[li
     if not kept:
         return
     stay: set[str] = set()
-    with lock.hold(home.lock):
+    with lock.hold(home.lock, lambda: step("waiting for another memloft")):
         last = manifest.load(home.manifest, url)  # a sync may have saved it since
         folders = {pair: dict(entries) for pair, entries in last.folders.items()}
         for pair, name, path in _flags(last):

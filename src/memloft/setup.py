@@ -9,6 +9,7 @@ from pathlib import Path
 from memloft.git import GitError
 from memloft.home import Home
 from memloft.notes import Notes
+from memloft.progress import CHECKING, CLONING, PUSHING, Step
 from memloft.remote import url_problem
 from memloft.settings import with_repo_url
 from memloft.working_copy import LAYOUT_FILES, WorkingCopy, real_url
@@ -21,24 +22,38 @@ class SetupError(Exception):
 
 
 def init(
-    home: Home, url: str, config: Path, *, machine: str, why_not_private: PrivacyCheck, gather: Callable[[], Notes]
+    home: Home,
+    url: str,
+    config: Path,
+    *,
+    machine: str,
+    why_not_private: PrivacyCheck,
+    gather: Callable[[], Notes],
+    step: Step = lambda _: None,
 ) -> Notes:
-    """Set up the first machine: put memloft's layout and this machine's notes in the memory repo. Returns the notes."""
+    """Set up the first machine: put memloft's layout and this machine's notes in the memory repo. Returns the notes.
+    step is called with what is done next."""
+    step(CHECKING)
     new_config = _check(home, url, config, why_not_private)
+    step("reading this machine's notes")
     notes = gather()
     draft = WorkingCopy(home.repo_draft)
+    step(CLONING)
     if not _was_pushed(draft, url):
         _start(draft, url, set_up=False)
         draft.commit({**LAYOUT_FILES, **notes.files}, "Set up the memory repo", machine)
+        step(PUSHING)
         draft.push(why_not_private)
     _finish(home, draft, config, new_config)
     return notes
 
 
-def join(home: Home, url: str, config: Path, *, why_not_private: PrivacyCheck) -> None:
-    """Add this machine to a memory repo another one set up."""
+def join(home: Home, url: str, config: Path, *, why_not_private: PrivacyCheck, step: Step = lambda _: None) -> None:
+    """Add this machine to a memory repo another one set up. step is called with what is done next."""
+    step(CHECKING)
     new_config = _check(home, url, config, why_not_private)
     draft = WorkingCopy(home.repo_draft)
+    step(CLONING)
     _start(draft, url, set_up=True)
     _finish(home, draft, config, new_config)
 
