@@ -4,6 +4,8 @@ name = "memloft"
 version = "0.0.0"
 description = "Back up Claude Code's memories, sync them across your machines, and consolidate what each one learned, through a private git repo of your own"
 readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
 requires-python = ">=3.12"
 dependencies = []
 

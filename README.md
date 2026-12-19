@@ -197,6 +197,21 @@ memloft reads the defaults that ship with it first, then this file, then the env
 `memloft config` shows every setting, its value, and where the value came from; `--json` prints the same for scripts.
 `--config FILE` reads another settings file.
 
+## Contributing
+
+- **Bug reports and questions** are welcome, as an issue. Say which system you use, and paste what the command printed.
+  `memloft status` and `memloft config` help too, but they name your projects, your folders and your memory repo, so
+  take out what you don't want to share.
+- **Small fixes** are welcome as a pull request right away.
+- **Anything larger** starts as an issue, so you don't write something that doesn't fit. What is planned is in the
+  [open issues](https://github.com/seanmccu/memloft/issues).
+
+One person maintains this, so an answer can take a while. Report a vulnerability privately:
+[SECURITY.md](https://github.com/seanmccu/memloft/blob/main/SECURITY.md).
+
+[AGENTS.md](https://github.com/seanmccu/memloft/blob/main/AGENTS.md) has the rules for a change, for people and agents
+alike.
+
 ## Working on it
 
 Needs [uv](https://docs.astral.sh/uv/). It installs the newest patch of the Python version in `.python-version` and
@@ -243,7 +258,13 @@ Both run in the `pypi` environment, which only runs from `main` and `v*` tags.
 | `pyproject.toml`, `uv.lock` | the project, its tools, and their pinned versions |
 | `.python-version` | the Python version uv uses (patch releases are taken as they come) |
 | `AGENTS.md` | rules for coding agents working here |
+| `SECURITY.md` | how to report a vulnerability privately |
+| `LICENSE` | MIT |
 | `.github/workflows/ci.yml` | CI |
 | `.github/workflows/release.yml` | releases to PyPI |
 | `.github/CODEOWNERS` | who approves changes |
 | `renovate.json` | dependency updates |
+
+## License
+
+[MIT](https://github.com/seanmccu/memloft/blob/main/LICENSE)
