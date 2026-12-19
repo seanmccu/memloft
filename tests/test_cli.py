@@ -35,6 +35,7 @@ def home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.delenv("MEMLOFT_CHECKOUTS_FOLDERS", raising=False)
     monkeypatch.delenv("MEMLOFT_SYNC_AGENTS", raising=False)
     monkeypatch.delenv("CLAUDE_PROJECT_DIR", raising=False)
+    monkeypatch.delenv("CLAUDE_CONFIG_DIR", raising=False)
     monkeypatch.setattr(cli, "which", lambda command: command)  # memloft is on the PATH
     return tmp_path
 
@@ -76,6 +77,38 @@ def test_an_unknown_option_is_refused(capsys: pytest.CaptureFixture[str]) -> Non
         main(["--no-such-option"])
     assert stop.value.code == 2
     assert "unrecognized arguments" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("argv", [["status", "--quie"], ["config", "--js"], ["--conf", "x.toml", "config"]])
+def test_a_shortened_option_is_refused(home: Path, argv: list[str], capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit) as stop:
+        main(argv)
+    assert stop.value.code == 2
+
+
+def test_ctrl_c_stops_without_a_traceback(
+    home: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def stop(*_: object, **__: object) -> None:
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(cli, "projects_here", stop)
+    assert main(["status"]) == 130
+    assert capsys.readouterr() == ("", "memloft: stopped\n")
+    monkeypatch.setattr("memloft.hook_events.handle", stop)
+    assert run_hook("Stop", monkeypatch, home) == 0
+
+
+def test_a_claude_folder_memloft_doesnt_look_in_is_a_warning(
+    home: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(home / ".claude"))
+    assert main(["config"]) == 0
+    assert capsys.readouterr().err == ""
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(home / "elsewhere"))
+    assert main(["config"]) == 0
+    err = capsys.readouterr().err
+    assert err.startswith("memloft: warning: CLAUDE_CONFIG_DIR ") and str(home / "elsewhere") in err
 
 
 def test_config_shows_each_value_and_where_it_came_from(
@@ -884,6 +917,9 @@ def test_the_hooks_dont_repeat_a_conflict_a_sync_by_hand_named(
         ["hooks", "run", "--config", "missing.toml"],
         ["hooks", "run", "--help"],
         ["hooks", "run", "--config", "--help"],
+        ["--conf", "missing.toml", "hooks", "run"],
+        ["--a-later-option", "its-value", "hooks", "run"],
+        ["hooks", "--quiet", "run"],
     ],
 )
 @pytest.mark.parametrize("data", [b"", b"nonsense", b'{"hook_event_name": "Stop", "session_id": "1", "cwd": "."}'])

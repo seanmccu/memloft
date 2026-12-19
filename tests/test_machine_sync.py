@@ -656,6 +656,12 @@ def test_settings_that_name_another_memory_repo_stop_it(first: Machine) -> None:
     assert machine_sync.open_repo(first.home, None).url() == URL
 
 
+def test_a_git_error_names_the_command_that_failed(first: Machine) -> None:
+    copy = machine_sync.open_repo(first.home, URL)
+    with pytest.raises(GitError, match="^git commit failed: "):
+        copy.commit({"claude-code/home/CLAUDE.md": b"new"}, "A name git refuses", "<>")
+
+
 def test_a_layout_from_a_newer_memloft_stops_it(first: Machine, second: Machine) -> None:
     copy = machine_sync.open_repo(first.home, URL)
     copy.commit({"memloft.json": json.dumps({"layout": 2}).encode()}, "Newer", "pc")

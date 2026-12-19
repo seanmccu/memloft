@@ -32,6 +32,11 @@ is private.
 
 Both also turn [automatic sync](#automatic-sync) on. Give them `--no-hooks` to leave it off.
 
+### Keep Claude Code's files in `~/.claude`
+
+memloft doesn't look anywhere else. If `CLAUDE_CONFIG_DIR` names another folder, memloft warns you and doesn't sync what is
+in there.
+
 ### Keep Claude Code's memory local
 
 memloft syncs the notes in Claude Code's local files. Claude Code can keep them in your Claude account instead ("cloud
