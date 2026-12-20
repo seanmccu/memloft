@@ -1000,6 +1000,7 @@ def consolidated(machine: Machine, changes: dict[str, str]) -> tuple[int, list[s
             agents=["claude-code"],
             instructions=True,
             why_not_private=private,
+            asked="Claude Code",
             ask=lambda: ask,
             pull_requests=NoPullRequests(),
             starting=lambda _: None,

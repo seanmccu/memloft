@@ -12,14 +12,18 @@ from memloft import setup
 from memloft.home import Home
 from memloft.notes import Notes
 from memloft.projects import Projects, Reason, folder_name, full_folder_name
+from memloft.proposals import AskError
 from memloft.settings import Settings
-from memloft.this_machine import hook_work, missing_folders, projects_here, scope_of
+from memloft.this_machine import agent_to_ask, hook_work, missing_folders, projects_here, scope_of
 
 APP = "github.com/you/app"
+BOTH = ("claude-code", "copilot-cli")
 
 
-def settings(*folders: Path, instructions: bool = True, agents: tuple[str, ...] = ("claude-code",)) -> Settings:
-    return Settings(None, (), (), None, "pc", folders, instructions, agents)
+def settings(
+    *folders: Path, instructions: bool = True, agents: tuple[str, ...] = ("claude-code",), asked: str | None = None
+) -> Settings:
+    return Settings(None, (), (), None, "pc", folders, instructions, agents, asked)
 
 
 def git(*arguments: str) -> None:
@@ -44,6 +48,32 @@ def app(home: Home, monkeypatch: pytest.MonkeyPatch) -> Path:
     (folder / "session.jsonl").write_text(json.dumps({"cwd": str(checkout)}), encoding="utf-8")
     (folder / "memory" / "build.md").write_text("use make", encoding="utf-8")
     return checkout
+
+
+@pytest.mark.parametrize(
+    ("on", "installed", "named", "asked"),
+    [
+        (BOTH, ("claude", "copilot"), None, "claude-code"),
+        (BOTH, ("copilot",), None, "copilot-cli"),
+        (BOTH, (), None, "claude-code"),
+        (("claude-code",), ("copilot",), None, "claude-code"),  # Copilot CLI is off, so it doesn't get the notes
+        (("copilot-cli",), ("claude",), None, "copilot-cli"),
+        (BOTH, ("claude", "copilot"), "copilot-cli", "copilot-cli"),
+        (BOTH, ("copilot",), "claude-code", "claude-code"),  # the user's choice stands
+        (("copilot-cli",), ("claude", "copilot"), "claude-code", "claude-code"),
+        ((), ("claude", "copilot"), None, "claude-code"),
+    ],
+)
+def test_an_installed_agent_that_is_on_consolidates_unless_the_user_names_one(
+    on: tuple[str, ...], installed: tuple[str, ...], named: str | None, asked: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("memloft.this_machine.which", lambda command: command if command in installed else None)
+    assert agent_to_ask(settings(agents=on, asked=named)).name == asked
+
+
+def test_no_other_agent_is_asked_for_one_memloft_doesnt_know() -> None:
+    with pytest.raises(AskError, match="consolidate.agent names 'codex'"):
+        agent_to_ask(settings(asked="codex"))
 
 
 def test_projects_are_found_by_their_sessions_and_in_the_folders_to_search(home: Home, app: Path) -> None:

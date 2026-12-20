@@ -60,7 +60,7 @@ environment, which only runs from `main` and `v*` tags.
 | `tests/` | its tests (pytest); `check_skills.py` checks the skills below, and `live.py` tests memloft in the real Copilot CLI |
 | `.agents/skills/`, `.claude/skills/` | skills for coding agents working here: `live-test` |
 | `README.md` | what memloft is and how to set it up; PyPI shows it too |
-| `docs/syncing.md`, `docs/consolidating.md`, `docs/troubleshooting.md` | how to use it |
+| `docs/syncing.md`, `docs/multiple-agents.md`, `docs/consolidating.md`, `docs/troubleshooting.md` | how to use it |
 | `docs/cli.md` | the command-line interface: commands, options, output, exit codes, settings |
 | `docs/design.md` | the design |
 | `pyproject.toml`, `uv.lock` | the project, its tools, and their pinned versions |

@@ -13,6 +13,7 @@ DEFAULTS = {
     "repo": {"url": ""},
     "machine": {"name": ""},
     "sync": {"agents": ["claude-code"], "instructions": True},
+    "consolidate": {"agent": ""},
     "checkouts": {"folders": []},
 }
 FILE = Path("config.toml")
@@ -56,6 +57,7 @@ def test_the_file_wins_over_the_defaults_one_key_at_a_time() -> None:
         "machine.name": Source.DEFAULT,
         "sync.agents": Source.DEFAULT,
         "sync.instructions": Source.DEFAULT,
+        "consolidate.agent": Source.DEFAULT,
         "checkouts.folders": Source.DEFAULT,
     }
 
@@ -164,6 +166,14 @@ def test_an_agent_memloft_doesnt_know_is_a_warning_and_the_others_stay_on() -> N
     assert (named.agents, named.warnings) == ((), (f"MEMLOFT_SYNC_AGENTS {says}",))
 
 
+def test_the_agent_that_consolidates_is_the_one_the_user_names() -> None:
+    assert settled().consolidate_agent is None
+    assert settled({"consolidate": {"agent": "copilot-cli"}}).consolidate_agent == "copilot-cli"
+    named = settled({}, {"MEMLOFT_CONSOLIDATE_AGENT": "codex"})
+    says = "has 'codex', which isn't an agent memloft knows: it knows claude-code, copilot-cli"
+    assert (named.consolidate_agent, named.warnings) == ("codex", (f"MEMLOFT_CONSOLIDATE_AGENT {says}",))
+
+
 def write_config(home: Home, data: bytes) -> None:
     home.root.mkdir()
     home.config.write_bytes(data)
@@ -186,6 +196,7 @@ def test_load_without_a_config_gives_the_packages_defaults_and_creates_nothing(t
         "machine.name": socket.gethostname(),
         "sync.agents": ["claude-code"],
         "sync.instructions": True,
+        "consolidate.agent": None,
         "checkouts.folders": [],
     }
     assert list(tmp_path.iterdir()) == []

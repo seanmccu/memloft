@@ -81,13 +81,15 @@ def consolidate(
     agents: tuple[str, ...] = ("claude-code",),
     instructions: bool = True,
     keeping: Callable[[list[str]], None] = lambda _: None,
+    asked: str = "Claude Code",
+    step: Callable[[str], None] = lambda _: None,
 ) -> tuple[Done, list[str], list[Task]]:
     """Run it. Also returns the questions Claude Code was asked, and the tasks that were announced."""
-    asked: list[str] = []
+    questions: list[str] = []
     announced: list[Task] = []
 
     def ask(question: str) -> Any:
-        asked.append(question)
+        questions.append(question)
         if isinstance(answer, Exception):
             raise answer
         return answer() if callable(answer) else answer
@@ -102,13 +104,15 @@ def consolidate(
         agents=agents,
         instructions=instructions,
         why_not_private=lambda _: "it is public" if public else None,
+        asked=asked,
         ask=asker,
         pull_requests=host or Host(),
         starting=announced.extend,
         keeping=keeping,
         now=NOW,
+        step=step,
     )
-    return done, asked, announced
+    return done, questions, announced
 
 
 def in_remote(remote: Path, *arguments: str) -> str:
@@ -351,10 +355,17 @@ def test_a_push_that_fails_leaves_no_copy(remote: Path, home: Home, monkeypatch:
         consolidate(home)
 
 
+def test_the_user_is_told_which_agent_is_asked(remote: Path, home: Home) -> None:
+    said: list[str] = []
+    consolidate(home, asked="Copilot CLI", step=said.append)
+    assert "waiting for Copilot CLI: github.com/you/app (1 of 1)" in said
+
+
 def test_the_text_says_what_was_not_done_and_fits_in_a_pull_request() -> None:
     changes = tuple(Change(f"{MEMORY}/{n}.md", None, b"x", "why " * 50) for n in range(1000))
-    short = text(Proposals({"": changes[:1]}, {"github.com/you/app": "too long"}))
+    short = text(Proposals({"": changes[:1]}, {"github.com/you/app": "too long"}), "Copilot CLI")
+    assert "had Copilot CLI propose these changes" in short
     assert "## Your CLAUDE.md and rules\n" in short and "**Added**" in short
     assert "## Not done\n\n- nothing proposed for github.com/you/app: too long\n" in short
-    long = text(Proposals({"github.com/you/app": changes}))
+    long = text(Proposals({"github.com/you/app": changes}), "Claude Code")
     assert len(long) < LONGEST_TEXT + 100 and "the diff has the rest" in long

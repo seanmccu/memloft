@@ -1,6 +1,6 @@
-"""What to ask Claude Code to consolidate, and which of the changes it proposes are ones it may make.
+"""What to ask a coding agent to consolidate, and which of the changes it proposes are ones it may make.
 
-Files are named by their path in the memory repo. Nothing here reads or writes one, or runs Claude Code."""
+Files are named by their path in the memory repo. Nothing here reads or writes one, or runs an agent."""
 
 import json
 import posixpath
@@ -45,7 +45,7 @@ Ask = Callable[[str], Any]
 
 
 class AskError(Exception):
-    """Claude Code gave no answer, or one memloft won't use."""
+    """The agent gave no answer, or one memloft won't use."""
 
 
 @dataclass(frozen=True)
@@ -79,7 +79,7 @@ class Change:
 @dataclass(frozen=True)
 class Proposals:
     changes: Mapping[str, tuple[Change, ...]] = field(default_factory=dict)  # by project
-    failed: Mapping[str, str] = field(default_factory=dict)  # projects Claude Code gave no usable answer for, and why
+    failed: Mapping[str, str] = field(default_factory=dict)  # projects the agent gave no usable answer for, and why
 
     def files(self) -> dict[str, bytes | None]:
         """What to write to each file, or None to delete it. A file changed for two projects ends as the later one
@@ -95,7 +95,7 @@ def consolidate(
     claude_md: bool,
     asking: Callable[[str, int], None] = lambda _, __: None,
 ) -> Proposals:
-    """Have Claude Code settle each task, and collect what it proposes. Later tasks see what earlier ones changed.
+    """Have the agent settle each task, and collect what it proposes. Later tasks see what earlier ones changed.
 
     claude_md says whether a rule may move into the user's own CLAUDE.md. asking is called before each question, with
     the project and the task's number, from 1."""
@@ -208,7 +208,7 @@ def _is_local(path: str) -> bool:
     return original_name(posixpath.basename(path)) == LOCAL
 
 
-# The answer Claude Code has to give, as a JSON Schema. A change with no content deletes the file.
+# The answer the agent has to give, as a JSON Schema. A change with no content deletes the file.
 ANSWER = {
     "type": "object",
     "properties": {
@@ -294,7 +294,7 @@ ABOUT = {HOME: RULE, COPILOT_HOME: COPILOT_RULE} | {
 
 
 def prompt(task: Task, files: Files, shown: Collection[str], *, claude_md: bool) -> str:
-    """Everything Claude Code is told about one task. It has no tools, so what isn't here it can't know."""
+    """Everything the agent is told about one task. It has no tools, so what isn't here it can't know."""
     lists = [
         ("Projects", sorted(_projects(files))),
         ("Conflicts", [f"{path} (with {original_name(path)})" for path in task.conflicts]),
@@ -311,33 +311,33 @@ def prompt(task: Task, files: Files, shown: Collection[str], *, claude_md: bool)
 
 
 def check(answer: Any, files: Files, shown: Collection[str], *, claude_md: bool) -> tuple[Change, ...]:
-    """The changes in Claude Code's answer. Raises AskError if any of them isn't one it may make: half of an answer
+    """The changes in the agent's answer. Raises AskError if any of them isn't one it may make: half of an answer
     could delete a note and not write the one it was merged into."""
     try:
         wanted = [(item["path"], item["content"], item["reason"]) for item in answer["changes"]]
     except (KeyError, TypeError) as e:
-        raise AskError("Claude Code's answer isn't a list of changes") from e
+        raise AskError("the answer isn't a list of changes") from e
     changes: dict[str, Change] = {}
     for path, content, reason in wanted:
         if not (isinstance(path, str) and isinstance(reason, str) and isinstance(content, str | None)):
-            raise AskError("Claude Code's answer isn't a list of changes")
+            raise AskError("the answer isn't a list of changes")
         problem = _problem(path, content, files, shown, claude_md)
         if path in changes:
             problem = problem or "it has two changes"
         if problem:
-            raise AskError(f"Claude Code proposed a change memloft won't make, to {path}: {problem}")
+            raise AskError(f"the answer has a change memloft won't make, to {path}: {problem}")
         before = files.get(path)
         after = None if content is None else _as_a_file(content)
         changes[path] = Change(path, before, after, " ".join(reason.split()))
     names = files.keys() | {path for path, change in changes.items() if change.after is not None}
     names -= {path for path, change in changes.items() if change.after is None}
     if look_alikes(names) - look_alikes(files):
-        raise AskError("Claude Code proposed a file whose name differs from another's only in upper and lower case")
+        raise AskError("the answer has a file whose name differs from another's only in upper and lower case")
     return tuple(change for change in changes.values() if change.after != change.before)
 
 
 def _problem(path: str, content: str | None, files: Files, shown: Collection[str], claude_md: bool) -> str | None:
-    """Why Claude Code may not make a change, or None if it may."""
+    """Why the agent may not make a change, or None if it may."""
     if content is None:
         if path not in shown:
             return "it can only delete a file it was shown"

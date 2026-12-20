@@ -1,7 +1,7 @@
 # Consolidating
 
 A sync never decides what a note means. A note two machines changed is kept twice, and notes that say the same thing
-pile up. `memloft consolidate` has Claude Code settle those, and opens a pull request in your memory repo with what it
+pile up. `memloft consolidate` has a coding agent settle those, and opens a pull request in your memory repo with what it
 proposes. Nothing reaches a machine until you merge it and that machine syncs.
 
 It proposes to:
@@ -17,16 +17,17 @@ It proposes to:
 It never runs by itself. Run it when:
 
 - memloft reports a conflict that you don't want to settle [by hand](syncing.md#conflicts);
-- you have used Claude Code on several machines for a few weeks, since duplicates cause no warning;
+- you have used your agent on several machines for a few weeks, since duplicates cause no warning;
 - a note keeps turning up in the wrong project.
 
-It uses your Claude account, with one question for each project that has something to settle. If nothing has, it asks
-nothing.
+It uses your account with the agent it asks, with one question for each project that has something to settle. If nothing
+has, it asks nothing.
 
 ## Before you run it
 
 - **Run `memloft sync` on the machines you use,** so that it works from their latest notes.
-- **The `claude` command** has to be installed and signed in.
+- **The agent's command** has to be installed and signed in: `claude`, or `copilot` if memloft asks [Copilot
+  CLI](#which-agent-it-asks).
 - **GitHub's `gh` command** has to be installed and signed in to open the pull request. Without it, or with a memory
   repo on another host, memloft pushes a branch, names it, and exits with 1. Open the pull request yourself.
 
@@ -36,14 +37,33 @@ memloft consolidate
 
 It can take several minutes. You can go on working: it uses a copy of its own.
 
+## Which agent it asks
+
+One whose files memloft syncs on this machine, and whose command is installed. If that is both of them, it is Claude
+Code. So if you only use Copilot CLI, there is nothing to set. The first line memloft
+prints names the agent. To choose one yourself, put this in `~/.memloft/config.toml`:
+
+```toml
+[consolidate]
+agent = "copilot-cli"
+```
+
+With Copilot CLI:
+
+- **The question stays in its sessions on this machine,** under the name "memloft consolidate", and it holds your notes.
+  memloft tells it not to copy that session to your GitHub account. Claude Code keeps no session of it.
+- **It uses the model you have set in Copilot CLI,** and the answer depends on it. Copilot CLI can't be made to answer in
+  the form memloft needs, so memloft asks up to three times, and changes nothing if no answer can be used.
+- **Your own MCP servers start,** as in any session, but the model can't use them.
+
 ## Reviewing the pull request
 
 The pull request lists every file it adds, changes or deletes, with the reason. Compare each with the diff:
 
 - **A deleted note:** is everything you need from it in the note it was merged into?
-- **A settled conflict:** did it keep what is true now? Claude can't know which machine was right, only what the two
+- **A settled conflict:** did it keep what is true now? The agent can't know which machine was right, only what the two
   versions say.
-- **A corrected fact:** is the correction true? Claude sees your notes, not your project.
+- **A corrected fact:** is the correction true? The agent sees your notes, not your project.
 - **A change to `CLAUDE.md`:** does it hold in every project? The whole file is loaded into every session, so keep it
   short.
 - **A note about one machine:** does its description still say which one?
@@ -60,4 +80,4 @@ Merge or close it before you run `memloft consolidate` again: it doesn't start a
 
 Do it soon. If you change one of the same files on a machine in the meantime, that can become a conflict of its own.
 
-What Claude Code is asked, and what it can and can't do, is in [design.md](design.md#the-semantic-pass).
+What the agent is asked, and what it can and can't do, is in [design.md](design.md#the-semantic-pass).
