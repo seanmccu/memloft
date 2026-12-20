@@ -17,7 +17,7 @@ memloft syncs them through a private git repo of your own:
   pull request. Nothing changes on your machines until you merge it.
 - **It is also a backup,** with the full history of every note, in a repo only you can read. memloft refuses a public
   one.
-- **GitHub Copilot CLI too,** if you turn it on: memloft [syncs its instructions and skills](https://github.com/seanmccu/memloft/blob/main/docs/syncing.md#github-copilot-cli),
+- **GitHub Copilot CLI too,** if you say yes when you set memloft up: it [syncs its instructions and skills](https://github.com/seanmccu/memloft/blob/main/docs/syncing.md#github-copilot-cli),
   but not its memories, which GitHub keeps.
 - **Windows, macOS and Linux.**
 
@@ -76,8 +76,9 @@ project, and memloft leaves it alone.
    - **Your projects:** `memloft status` lists them, each with its folder, and changes nothing. Read through the notes
      in `~/.claude/projects/<folder>/memory`, and the project's `CLAUDE.local.md`, if it has one.
    - **Your instructions for every project:** read through `~/.claude/CLAUDE.md`, and your rules and skills in
-     `~/.claude/rules` and `~/.claude/skills`. To keep all three on this machine instead, create the file
-     `~/.memloft/config.toml` now, with these two lines:
+     `~/.claude/rules` and `~/.claude/skills`. If you want to sync GitHub Copilot CLI too, read its files as well: the
+     table under [What is synced](#what-is-synced) has them. To keep all of these on this machine instead, create the
+     file `~/.memloft/config.toml` now, with these two lines:
 
      ```toml
      [sync]
@@ -92,7 +93,8 @@ project, and memloft leaves it alone.
    memloft init <repo-url>
    ```
 
-   This uploads the files, turns automatic sync on, and runs a first sync.
+   If you use GitHub Copilot CLI on this machine, it first asks whether to sync that too. Then it uploads the files, turns
+   automatic sync on, and runs a first sync.
 
 ### Every other machine
 
@@ -206,8 +208,8 @@ folders = ["~/git", "~/work"]    # where to look for projects you haven't used C
 instructions = false             # leave CLAUDE.md, rules and skills alone, if a dotfiles tool manages them
 ```
 
-To sync Copilot CLI's instructions and skills too, add `agents = ["claude-code", "copilot-cli"]` under `[sync]` and
-run `memloft hooks install`, on each machine.
+To turn Copilot CLI on once a machine is set up, put `agents = ["claude-code", "copilot-cli"]` under `[sync]` and run
+`memloft hooks install`.
 
 Every setting: [cli.md](https://github.com/seanmccu/memloft/blob/main/docs/cli.md#settings).
 

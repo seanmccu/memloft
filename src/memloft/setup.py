@@ -3,7 +3,7 @@
 All the work happens in a draft of the working copy, which gets its real name as the last step. So a machine with a
 working copy is set up, and one where init or join failed partway isn't: running it again finishes the job."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from pathlib import Path
 
 from memloft.git import GitError
@@ -29,12 +29,13 @@ def init(
     machine: str,
     why_not_private: PrivacyCheck,
     gather: Callable[[], Notes],
+    agents: Sequence[str] | None = None,
     step: Step = lambda _: None,
 ) -> Notes:
     """Set up the first machine: put memloft's layout and this machine's notes in the memory repo. Returns the notes.
-    step is called with what is done next."""
+    agents are those to name in the settings, if the user chose them now. step is called with what is done next."""
     step(CHECKING)
-    new_config = _check(home, url, config, why_not_private)
+    new_config = _check(home, url, config, agents, why_not_private)
     step("reading this machine's notes")
     notes = gather()
     draft = WorkingCopy(home.repo_draft)
@@ -48,24 +49,32 @@ def init(
     return notes
 
 
-def join(home: Home, url: str, config: Path, *, why_not_private: PrivacyCheck, step: Step = lambda _: None) -> None:
-    """Add this machine to a memory repo another one set up. step is called with what is done next."""
+def join(
+    home: Home,
+    url: str,
+    config: Path,
+    *,
+    why_not_private: PrivacyCheck,
+    agents: Sequence[str] | None = None,
+    step: Step = lambda _: None,
+) -> None:
+    """Add this machine to a memory repo another one set up. agents and step are as for init."""
     step(CHECKING)
-    new_config = _check(home, url, config, why_not_private)
+    new_config = _check(home, url, config, agents, why_not_private)
     draft = WorkingCopy(home.repo_draft)
     step(CLONING)
     _start(draft, url, set_up=True)
     _finish(home, draft, config, new_config)
 
 
-def _check(home: Home, url: str, config: Path, why_not_private: PrivacyCheck) -> bytes:
+def _check(home: Home, url: str, config: Path, agents: Sequence[str] | None, why_not_private: PrivacyCheck) -> bytes:
     """Everything that can be refused before anything changes. Returns the settings file's new contents."""
     problem = url_problem(url)
     if problem:
         raise SetupError(problem)
     if home.repo.exists():
         raise SetupError(f"this machine is already set up, with {WorkingCopy(home.repo).url()}")
-    new_config = with_repo_url(config, url)
+    new_config = with_repo_url(config, url, agents)
     problem = why_not_private(real_url(url))
     if problem:
         raise SetupError(problem)

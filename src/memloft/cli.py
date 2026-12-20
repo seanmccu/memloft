@@ -7,6 +7,7 @@ import json
 import os
 import sys
 from collections.abc import Mapping, Sequence
+from dataclasses import replace
 from datetime import UTC, datetime
 from itertools import pairwise
 from pathlib import Path
@@ -67,6 +68,12 @@ def parser() -> argparse.ArgumentParser:
         p_setup = _add_command(commands, name, about)
         p_setup.add_argument("url", metavar="<repo-url>", help="an HTTPS or SSH URL of a private git repo of yours")
         p_setup.add_argument("--no-hooks", action="store_true", help="don't turn automatic sync on")
+        p_setup.add_argument(
+            "--agents",
+            type=_agents,
+            metavar="NAMES",
+            help="the coding agents to sync on this machine, such as claude-code,copilot-cli. Without it, memloft asks",
+        )
     _add_command(commands, "sync", "pull, merge and push everything now")
     status = _add_command(commands, "status", "show what is synced, waiting or in conflict. Changes nothing")
     _add_command(commands, "diff", "show what a sync would change, line by line. Changes no memories")
@@ -86,6 +93,15 @@ def parser() -> argparse.ArgumentParser:
     for p_json in (status, config, hooks_status):
         p_json.add_argument("--json", action="store_true", help="print one JSON object, for scripts")
     return p
+
+
+def _agents(text: str) -> tuple[str, ...]:
+    """What --agents names, in memloft's own order."""
+    names = {name.strip() for name in text.split(",")}
+    known = [agent.name for agent in AGENTS]
+    if not names <= set(known):
+        raise argparse.ArgumentTypeError(f"memloft knows {', '.join(known)}: name one or more, with commas in between")
+    return tuple(name for name in known if name in names)
 
 
 def _add_command(
@@ -145,7 +161,9 @@ def _main(argv: list[str]) -> int:
         for problem in e.problems:
             print(f"memloft: error: {problem}", file=sys.stderr)
         return 1
-    for warning in (*settings.warnings, *moved_folders(home, settings, os.environ)):
+    # Those of init and join come once the agents are chosen
+    moved = [] if args.command in ("init", "join") else moved_folders(home, settings, os.environ)
+    for warning in (*settings.warnings, *moved):
         print(f"memloft: warning: {warning}", file=sys.stderr)
     try:
         return run(args, home, settings, progress_for(args))
@@ -187,10 +205,16 @@ def progress_for(args: argparse.Namespace) -> Progress:
 
 
 def run(args: argparse.Namespace, home: Home, settings: Settings, progress: Progress) -> int:
-    if args.command == "init":
-        return init(home, settings, args.url, args.config, progress, hooks=not args.no_hooks, quiet=args.quiet)
-    if args.command == "join":
-        return join(home, settings, args.url, args.config, progress, hooks=not args.no_hooks, quiet=args.quiet)
+    if args.command in ("init", "join"):
+        check_settings(settings, args.url)
+        chosen = choose_agents(home, settings, args.agents, ask=can_ask() and not args.quiet)
+        if chosen is not None:
+            settings = replace(settings, agents=chosen)
+        for warning in moved_folders(home, settings, os.environ):
+            print(f"memloft: warning: {warning}", file=sys.stderr)
+        set_up = init if args.command == "init" else join
+        hooks = not args.no_hooks
+        return set_up(home, settings, args.url, args.config, progress, agents=chosen, hooks=hooks, quiet=args.quiet)
     if args.command == "sync":
         return sync(home, settings, progress, quiet=args.quiet)
     if args.command == "status":
@@ -214,10 +238,56 @@ def run(args: argparse.Namespace, home: Home, settings: Settings, progress: Prog
     return 0
 
 
+def can_ask() -> bool:
+    """Whether somebody is there to answer a question: a script isn't."""
+    return all(stream is not None and stream.isatty() for stream in (sys.stdin, sys.stderr))
+
+
+def choose_agents(
+    home: Home, settings: Settings, named: tuple[str, ...] | None, *, ask: bool
+) -> tuple[str, ...] | None:
+    """The agents to sync from now on: those named with --agents, or else what the user answers about each one that is
+    on this machine and off. None if there is nothing to choose, so the settings stay as they are."""
+    (setting,) = (setting for setting in settings.all if setting.key == "sync.agents")
+    if named is not None:
+        if setting.source is Source.ENVIRONMENT and set(named) != set(settings.agents):
+            raise SettingsError([f"{env_name(setting.key)} names other agents than --agents: take one of them out"])
+        return named
+    if not ask or setting.source is not Source.DEFAULT or not settings.sync_instructions or home.repo.exists():
+        return None
+    off = this_machine.agents_off(home, settings)
+    wanted = {*settings.agents, *(agent.name for agent in off if wants(agent))}
+    return tuple(agent.name for agent in AGENTS if agent.name in wanted) if off else None
+
+
+def wants(agent: Agent) -> bool:
+    """Ask whether to sync an agent. Only a clear yes is one, since it uploads files."""
+    folders = " and ".join(folder.shown for folder in agent.folders)
+    print(
+        f"You use {agent.title} on this machine too. memloft can sync its instructions and skills, in {folders}. It "
+        "uploads them to your memory repo as they are, so look for secrets in them first.",
+        file=sys.stderr,
+    )
+    while True:
+        print(f"Sync {agent.title} too? [y/N] ", end="", file=sys.stderr, flush=True)
+        answer = sys.stdin.readline()
+        if answer.strip().lower() in ("y", "yes"):
+            return True
+        if answer.strip().lower() in ("", "n", "no"):
+            return False
+
+
 def init(
-    home: Home, settings: Settings, url: str, config: Path | None, progress: Progress, *, hooks: bool, quiet: bool
+    home: Home,
+    settings: Settings,
+    url: str,
+    config: Path | None,
+    progress: Progress,
+    *,
+    agents: tuple[str, ...] | None,
+    hooks: bool,
+    quiet: bool,
 ) -> int:
-    check_settings(settings, url)
     projects = projects_here(home, settings, progress)
 
     def collect() -> Notes:
@@ -234,6 +304,7 @@ def init(
             machine=settings.machine_name,
             why_not_private=why_not_private,
             gather=collect,
+            agents=agents,
             step=progress.step,
         )
     if not quiet:
@@ -243,12 +314,19 @@ def init(
 
 
 def join(
-    home: Home, settings: Settings, url: str, config: Path | None, progress: Progress, *, hooks: bool, quiet: bool
+    home: Home,
+    settings: Settings,
+    url: str,
+    config: Path | None,
+    progress: Progress,
+    *,
+    agents: tuple[str, ...] | None,
+    hooks: bool,
+    quiet: bool,
 ) -> int:
-    check_settings(settings, url)
     projects = projects_here(home, settings, progress)
     with progress.show(CHECKING):
-        setup.join(home, url, config or home.config, why_not_private=why_not_private, step=progress.step)
+        setup.join(home, url, config or home.config, why_not_private=why_not_private, agents=agents, step=progress.step)
     if not quiet:
         print(f"This machine now uses the memory repo {url}.")
     return finish_setup(home, settings, projects, config, progress, hooks=hooks, quiet=quiet)

@@ -92,15 +92,20 @@ when the session started, restart it.
 
 ## GitHub Copilot CLI
 
-memloft can sync Copilot CLI's files too. It doesn't until you turn it on, on each machine, in `~/.memloft/config.toml`:
+memloft can sync Copilot CLI's files too. If a machine has it, `memloft init` and `memloft join` ask you about it. Look
+for secrets in the files before you say yes, as for [Claude Code's](../README.md#the-first-machine).
+
+To turn it on later, such as on a machine you set up before, put this in `~/.memloft/config.toml`:
 
 ```toml
 [sync]
 agents = ["claude-code", "copilot-cli"]
 ```
 
-Look for secrets in the files first, as you did for [Claude Code's](../README.md#the-first-machine). Then run
-`memloft sync`, and `memloft hooks install` so that Copilot CLI's own hooks start memloft too. It syncs:
+Then run `memloft sync`, and `memloft hooks install` so that Copilot CLI's own hooks start memloft too. To turn it off,
+take its name out. Each machine has its own setting.
+
+With Copilot CLI on, memloft syncs:
 
 - **`~/.copilot/copilot-instructions.md`,** your instructions for every project;
 - **`~/.copilot/instructions`,** the files whose names end in `.instructions.md`, and those in folders in it;

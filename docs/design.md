@@ -15,7 +15,7 @@ memloft does three things with the memories Claude Code keeps:
 ## Claude Code first
 
 memloft started with Claude Code, and does the most for it. It also syncs the files of [Copilot CLI](#copilot-cli), for
-those who turn it on with the setting `sync.agents`. Others can follow: each gets a [place in the memory
+those who turn it on when they set a machine up, or with the setting `sync.agents`. Others can follow: each gets a [place in the memory
 repo](#adding-to-the-layout).
 
 Claude Code's auto memory is plain files in `~/.claude/projects/<folder>/memory/`:
@@ -48,10 +48,15 @@ copies them instead of linking them, or who don't want them in the memory repo. 
 but they would all be turned off for the same reason.
 
 **The user turns each agent on,** with the setting `sync.agents`. Its default is only `claude-code`, so an update that
-can sync another agent doesn't upload files the user never agreed to. memloft leaves the files of an agent that is off
-alone on both sides, and keeps what the manifest has of them. So turning it off doesn't look like deleting everything,
-and once it is on again, the next sync goes on from the last one. Its hooks do nothing either. They don't even note that
-they looked, since what changed in the meantime would then wait for another change.
+can sync another agent doesn't upload files the user never agreed to. `init` and `join` [ask](cli.md#which-agents) about
+each other agent on the machine, so a user doesn't have to know the setting. Turning an agent on wherever it is used was
+the alternative, but then its files would be uploaded before the user had looked for secrets in them. Without a terminal
+nobody can answer, so a script only gets Claude Code, unless it names others with `--agents`.
+
+memloft leaves the files of an agent that is off alone on both sides, and keeps what the manifest has of them. So turning
+it off doesn't look like deleting everything, and once it is on again, the next sync goes on from the last one. Its hooks
+do nothing either. They don't even note that they looked, since what changed in the meantime would then wait for another
+change.
 
 **`CLAUDE.local.md` syncs between a project's checkouts,** matched by git remote as its memory is, by the [same rules as
 a note](#how-a-sync-compares). A checkout is the project's, not memloft's, so:
