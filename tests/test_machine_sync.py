@@ -999,6 +999,7 @@ def consolidated(machine: Machine, changes: dict[str, str]) -> tuple[int, list[s
             machine="pc",
             agents=["claude-code"],
             instructions=True,
+            share_skills=False,
             why_not_private=private,
             asked="Claude Code",
             ask=lambda: ask,

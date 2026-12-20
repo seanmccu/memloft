@@ -25,6 +25,9 @@ PREFIX = "MEMLOFT_"
 
 Value = str | list[str] | bool
 
+# What sync.across_agents can name
+SHAREABLE = ("skills",)
+
 TRUE_OR_FALSE = {"true": True, "false": False}
 
 
@@ -61,6 +64,7 @@ class Settings:
     checkout_folders: tuple[Path, ...]
     sync_instructions: bool
     agents: tuple[str, ...]  # those that are on, without names memloft doesn't know
+    share_skills: bool  # whether ~/.claude/skills and ~/.agents/skills are kept the same
     consolidate_agent: str | None  # as written, so it can be a name memloft doesn't know
 
 
@@ -162,6 +166,14 @@ def resolve(
             for name in names_in
             if name not in known_agents
         ]
+    across = found["sync.across_agents"]
+    shared = across.value if isinstance(across.value, list) else []
+    where = env_name(across.key) if across.source is Source.ENVIRONMENT else f"{file}: {across.key}"
+    warnings += [
+        f"{where} has {what!r}, which isn't something memloft can share: it can share {', '.join(SHAREABLE)}"
+        for what in shared
+        if what not in SHAREABLE
+    ]
     return Settings(
         file=file,
         all=tuple(found.values()),
@@ -171,6 +183,7 @@ def resolve(
         checkout_folders=tuple(checkout_folders),
         sync_instructions=found["sync.instructions"].value is True,
         agents=tuple(name for name in known_agents if name in names_on),
+        share_skills="skills" in shared,
         consolidate_agent=asked.value if isinstance(asked.value, str) else None,
     )
 

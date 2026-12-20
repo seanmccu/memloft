@@ -15,7 +15,7 @@ from memloft.github import PullRequestError
 from memloft.home import Home
 from memloft.manifest import Manifest, Pair
 from memloft.progress import CHECKING, CLONING, PUSHING, Step
-from memloft.proposals import NAMES, Ask, Change, Files, Proposals, Task, consolidate, find_tasks, project_of
+from memloft.proposals import MY_SKILLS, NAMES, Ask, Change, Files, Proposals, Task, consolidate, find_tasks, project_of
 from memloft.versions import digest, lf
 from memloft.working_copy import WorkingCopy, real_url
 
@@ -54,6 +54,7 @@ def run(
     machine: str,
     agents: Collection[str],
     instructions: bool,
+    share_skills: bool,
     why_not_private: Callable[[str], str | None],
     asked: str,
     ask: Callable[[], Ask],
@@ -66,9 +67,9 @@ def run(
     """Consolidate what is in the memory repo now.
 
     url is the one this machine is set up with; agents names those that are on; instructions says whether the user's
-    instructions and skills are synced; asked is the agent's name, as the user is told; ask gives what asks it, once
-    there is something to ask; starting is told what it is about to be asked; keeping is told which notes stay though
-    one side had deleted them; step is told what is done next."""
+    instructions and skills are synced, and share_skills whether agents share the skills; asked is the agent's name, as
+    the user is told; ask gives what asks it, once there is something to ask; starting is told what it is about to be
+    asked; keeping is told which notes stay though one side had deleted them; step is told what is done next."""
     step(CHECKING)
     real = real_url(url)
     problem = why_not_private(real)
@@ -85,7 +86,7 @@ def run(
         step("looking for an earlier consolidation")
         _refuse_a_second(copy, real, pull_requests)
         step("looking for conflicts and duplicates")
-        files = read_files(copy.files, agents, instructions=instructions)
+        files = read_files(copy.files, agents, instructions=instructions, share_skills=share_skills)
         tasks = find_tasks(files, kept_notes(manifest.load(home.manifest, url)))
         if not tasks:
             return Done(None, 0, Proposals())
@@ -141,12 +142,16 @@ def _refuse_a_second(copy: WorkingCopy, url: str, pull_requests: PullRequests) -
             raise ConsolidateError(f"an earlier consolidation is still open: merge or close it first. {link}")
 
 
-def read_files(root: Path, agents: Collection[str], *, instructions: bool) -> dict[str, bytes]:
+def read_files(
+    root: Path, agents: Collection[str], *, instructions: bool, share_skills: bool = False
+) -> dict[str, bytes]:
     """The files in the memory repo that consolidation is about, by their path in it, with Linux line endings. Those of
-    an agent that is off aren't."""
+    an agent that is off aren't, nor are the skills Claude Code had to itself before this machine shared them."""
     found: dict[str, bytes] = {}
-    skipped = {None} if instructions else {None, *NAMES}
-    for folder in folders_of([agent for agent in AGENTS if agent.name in agents]):
+    skipped: set[str | None] = {None} if instructions else {None, *NAMES}
+    if share_skills:
+        skipped.add(MY_SKILLS)
+    for folder in folders_of([agent for agent in AGENTS if agent.name in agents], share_skills=share_skills):
         for path in (root / folder.name).rglob("*.md"):
             name = path.relative_to(root).as_posix()
             # A link could lead to a file outside the repo

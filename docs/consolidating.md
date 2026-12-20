@@ -7,7 +7,8 @@ proposes. Nothing reaches a machine until you merge it and that machine syncs.
 It proposes to:
 
 - settle conflicts, also in your `CLAUDE.md`, rules and skills, and in [Copilot CLI's
-  files](syncing.md#github-copilot-cli) if that is on;
+  files](syncing.md#github-copilot-cli) if that is on. A skill that your agents
+  [share](multiple-agents.md#sharing-skills) is settled once, for all of them;
 - merge notes that say the same thing, and correct facts that are out of date;
 - move a note to the project it is about;
 - move a rule that is true in every project to your `~/.claude/CLAUDE.md`.

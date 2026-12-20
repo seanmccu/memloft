@@ -20,6 +20,9 @@ Then run `memloft sync`. If it fails, it says why.
   folder.
 - **Copilot CLI's files don't sync:** add it to `sync.agents`, then run `memloft hooks install`. See
   [syncing.md](syncing.md#github-copilot-cli).
+- **Skills don't match between agents or machines:** [sharing](multiple-agents.md#sharing-skills) is off, or off on one of
+  your machines. `memloft status` warns about the second. A skill with other files than its `SKILL.md` is never
+  copied.
 - **The session was open all along:** an open session gets other machines' notes when it is compacted or resumed.
 
 ## Git can't sign in

@@ -103,6 +103,7 @@ def consolidate(
         machine="laptop-7",
         agents=agents,
         instructions=instructions,
+        share_skills=False,
         why_not_private=lambda _: "it is public" if public else None,
         asked=asked,
         ask=asker,

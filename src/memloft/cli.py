@@ -413,6 +413,13 @@ def status(home: Home, settings: Settings, progress: Progress, *, quiet: bool, a
     with progress.show("comparing files"):
         state = machine_sync.state(home, copy, scope_of(settings, projects)) if copy else None
     _warn_not_local(projects)
+    if state and state.others_share:
+        print(
+            "memloft: warning: another machine shares its skills between agents, and this one doesn't, so the skills "
+            'in ~/.claude/skills no longer match. Share them here too: across_agents = ["skills"] under [sync] in the '
+            "settings file",
+            file=sys.stderr,
+        )
     if as_json:
         print(report.status_json(projects, settings.machine_name, state))
     elif not quiet:
@@ -481,6 +488,7 @@ def consolidate_memories(home: Home, settings: Settings, progress: Progress, *, 
             machine=settings.machine_name,
             agents=settings.agents,
             instructions=settings.sync_instructions,
+            share_skills=settings.share_skills,
             why_not_private=why_not_private,
             asked=agent.title,
             ask=ask,
