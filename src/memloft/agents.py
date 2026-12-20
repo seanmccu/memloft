@@ -39,6 +39,7 @@ class Folder:
 class Agent:
     name: str  # as the settings and the commands write it
     title: str  # as its makers do
+    command: str  # what runs it
     folders: tuple[Folder, ...]  # what it reads. Its own comes first
     settings: str  # the file in its own folder that memloft's hooks go in. It isn't synced
     # The events memloft uses, and how many seconds the agent gives each hook before it goes on without it. Cutting a
@@ -90,6 +91,7 @@ SHARED = Folder(name="agents", path=".agents", patterns=SKILLS)
 CLAUDE_CODE = Agent(
     name="claude-code",
     title="Claude Code",
+    command="claude",
     folders=(CLAUDE,),
     settings="settings.json",
     hooks={"SessionStart": 60, "Stop": 60},
@@ -100,6 +102,7 @@ CLAUDE_CODE = Agent(
 COPILOT_CLI = Agent(
     name="copilot-cli",
     title="Copilot CLI",
+    command="copilot",
     folders=(COPILOT, SHARED),
     settings="hooks/memloft.json",
     # It runs hooks under Claude Code's names for the events too, and only then says which event it is

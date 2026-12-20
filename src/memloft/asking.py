@@ -13,13 +13,13 @@ from memloft.proposals import AskError
 TIMEOUT_SECONDS = 30 * 60
 
 
-def find(agent: Agent, command: str) -> str:
-    """The command's path."""
-    path = shutil.which(command)
+def find(agent: Agent) -> str:
+    """The path of the agent's command."""
+    path = shutil.which(agent.command)
     if path is None:
         raise AskError(
-            f"this asks {agent.title}, and its {command} command isn't installed or isn't on the PATH. Install it, "
-            "name another agent in the setting consolidate.agent, or settle the conflicts by hand"
+            f"this asks {agent.title}, and its {agent.command} command isn't installed or isn't on the PATH. "
+            "Install it, name another agent in the setting consolidate.agent, or settle the conflicts by hand"
         )
     return path
 

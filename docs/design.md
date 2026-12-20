@@ -285,10 +285,12 @@ Some rules are there only so that nothing is lost:
 The duplicate check only decides whether a project is worth a question. It misses notes that say the same thing in other
 words, but the agent sees all of a project's notes once it is asked about any of them.
 
-**Which agent is asked follows from `sync.agents`:** Claude Code if it is on, and otherwise the one that is. Claude Code
-comes first because it can hold its model to a JSON Schema and keeps no session. Somebody who uses only one agent has
-nothing to set, and `consolidate.agent` is for those who want the other one. If its command is missing, memloft stops
-instead of asking another agent, which would send the notes to a company the user didn't choose.
+**Which agent is asked follows from `sync.agents`:** the first that is on and whose command is installed. That it is on
+isn't enough: Claude Code is on by default, also for somebody who only has Copilot CLI and turned that on too. Claude
+Code comes first because it can hold its model to a JSON Schema and keeps no session. Somebody who uses only one agent has
+nothing to set, and `consolidate.agent` is for those who want the other one. memloft never
+turns to another agent than the one named there, or to one that is off and isn't named: that would send the notes to a
+company the user didn't choose.
 
 **The agent runs without tools.** memloft puts the project's notes and the user's `CLAUDE.md` in the question, with
 only the names of the other projects, and takes back a list of changes: a path, the file's new contents or its deletion,

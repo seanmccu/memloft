@@ -5,6 +5,7 @@ import sys
 from collections.abc import Callable
 from functools import cache
 from pathlib import Path
+from shutil import which
 
 from memloft import cloud_memory, hook_events, machine_sync, transcripts
 from memloft.agents import AGENTS, CLAUDE_CODE, Agent, folders_of
@@ -28,11 +29,15 @@ def agents_on(settings: Settings) -> list[Agent]:
 
 
 def agent_to_ask(settings: Settings) -> Agent:
-    """The agent that consolidates: the one the settings name, or else the first that is on. Claude Code is the first of
-    all, also if none is on: then there is nothing to ask."""
+    """The agent that consolidates: the one the settings name, or else the first that is on and whose command is
+    installed. Claude Code is on by default, so that it is on doesn't mean that the user has it.
+
+    If none is installed, it is the first that is on, and asking it says what is missing. If none is on, there is
+    nothing to ask."""
     name = settings.consolidate_agent
     if name is None:
-        return next(iter(agents_on(settings)), CLAUDE_CODE)
+        on = agents_on(settings)
+        return next((agent for agent in on if which(agent.command)), on[0] if on else CLAUDE_CODE)
     for agent in AGENTS:
         if agent.name == name:
             return agent

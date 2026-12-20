@@ -48,7 +48,7 @@ You were asked this before, and your answer wasn't one JSON object that fits the
 
 def find() -> str:
     """The copilot command's path."""
-    return asking.find(COPILOT_CLI, "copilot")
+    return asking.find(COPILOT_CLI)
 
 
 def ask(command: str, prompt: str, schema: Mapping[str, Any]) -> Any:

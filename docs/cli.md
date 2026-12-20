@@ -288,8 +288,8 @@ conflicts in its files too, also if Claude Code is off in `sync.agents`. If `syn
 reaches any machine until the user merges it and the machine syncs.
 
 - It uses model time on the user's account with that agent, so it only runs when the user runs it, never from a hook.
-- It needs the agent's command, `claude` or `copilot`, signed in. Without it, it exits with 1 and says so. It doesn't
-  ask another agent instead.
+- It needs the agent's command, `claude` or `copilot`, signed in. Without it, it exits with 1 and says so. It never
+  turns to another agent than the one `consolidate.agent` names, or to one that is off and isn't named there.
 - It opens the pull request with GitHub's `gh` command, signed in. Without that, or if the memory repo is on another
   host, it pushes the branch `memloft/consolidate-<date>-<time>`, names it, and exits with 1.
 - It works from what is in the memory repo, so run `memloft sync` first.
@@ -307,8 +307,8 @@ reaches any machine until the user merges it and the machine syncs.
 
 | `sync.agents` | `consolidate.agent` | Which one is asked |
 |---|---|---|
-| `claude-code`, with or without `copilot-cli` | not set | Claude Code |
-| only `copilot-cli` | not set | Copilot CLI |
+| only one agent | not set | that one |
+| `claude-code` and `copilot-cli` | not set | Claude Code, or Copilot CLI if the `claude` command isn't installed |
 | anything | `claude-code` or `copilot-cli` | the one it names, also if its files aren't synced |
 
 Whichever it is, it settles everything there is to settle, so it sees the files of every agent that is on.
@@ -456,7 +456,7 @@ memloft reads settings from three places. A later one wins:
 | `checkouts.folders` | `MEMLOFT_CHECKOUTS_FOLDERS` | empty | folders to search for checkouts Claude Code hasn't opened on this machine yet, up to four levels down, so their memories are there when it does |
 | `sync.agents` | `MEMLOFT_SYNC_AGENTS` | `claude-code` | the coding agents whose files are synced; memloft knows `claude-code` and [`copilot-cli`](syncing.md#github-copilot-cli). One that isn't in the list is [left alone](#turning-an-agent-off) |
 | `sync.instructions` | `MEMLOFT_SYNC_INSTRUCTIONS` | `true` | whether the instructions the user writes for every project are synced: `~/.claude/CLAUDE.md`, the rules in `~/.claude/rules` and the skills in `~/.claude/skills`, and everything memloft syncs of Copilot CLI; `false` if something else, such as a dotfiles tool, already manages them |
-| `consolidate.agent` | `MEMLOFT_CONSOLIDATE_AGENT` | none | the agent [`memloft consolidate` asks](#the-agent-that-consolidates): `claude-code` or `copilot-cli`. Not set, it is Claude Code if that is in `sync.agents`, and otherwise the agent that is |
+| `consolidate.agent` | `MEMLOFT_CONSOLIDATE_AGENT` | none | the agent [`memloft consolidate` asks](#the-agent-that-consolidates): `claude-code` or `copilot-cli`. Not set, it is the first agent in `sync.agents` whose command is installed, with Claude Code before Copilot CLI |
 
 ```toml
 [repo]

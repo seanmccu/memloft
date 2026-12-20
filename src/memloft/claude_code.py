@@ -23,7 +23,7 @@ OPTIONS = (
 
 def find() -> str:
     """The claude command's path."""
-    return asking.find(CLAUDE_CODE, "claude")
+    return asking.find(CLAUDE_CODE)
 
 
 def ask(command: str, prompt: str, schema: Mapping[str, Any]) -> Any:

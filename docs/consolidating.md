@@ -39,8 +39,9 @@ It can take several minutes. You can go on working: it uses a copy of its own.
 
 ## Which agent it asks
 
-Claude Code, if memloft syncs its files on this machine, and otherwise Copilot CLI. So if you only use Copilot CLI, there
-is nothing to set. To choose one yourself, put this in `~/.memloft/config.toml`:
+One whose files memloft syncs on this machine, and whose command is installed. If that is both of them, it is Claude
+Code. So if you only use Copilot CLI, there is nothing to set. The first line memloft
+prints names the agent. To choose one yourself, put this in `~/.memloft/config.toml`:
 
 ```toml
 [consolidate]

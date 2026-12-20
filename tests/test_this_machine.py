@@ -17,6 +17,7 @@ from memloft.settings import Settings
 from memloft.this_machine import agent_to_ask, hook_work, missing_folders, projects_here, scope_of
 
 APP = "github.com/you/app"
+BOTH = ("claude-code", "copilot-cli")
 
 
 def settings(
@@ -50,19 +51,23 @@ def app(home: Home, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 
 @pytest.mark.parametrize(
-    ("on", "named", "asked"),
+    ("on", "installed", "named", "asked"),
     [
-        (("claude-code",), None, "claude-code"),
-        (("copilot-cli",), None, "copilot-cli"),
-        (("claude-code", "copilot-cli"), None, "claude-code"),
-        (("claude-code", "copilot-cli"), "copilot-cli", "copilot-cli"),
-        (("copilot-cli",), "claude-code", "claude-code"),
-        ((), None, "claude-code"),
+        (BOTH, ("claude", "copilot"), None, "claude-code"),
+        (BOTH, ("copilot",), None, "copilot-cli"),
+        (BOTH, (), None, "claude-code"),
+        (("claude-code",), ("copilot",), None, "claude-code"),  # Copilot CLI is off, so it doesn't get the notes
+        (("copilot-cli",), ("claude",), None, "copilot-cli"),
+        (BOTH, ("claude", "copilot"), "copilot-cli", "copilot-cli"),
+        (BOTH, ("copilot",), "claude-code", "claude-code"),  # the user's choice stands
+        (("copilot-cli",), ("claude", "copilot"), "claude-code", "claude-code"),
+        ((), ("claude", "copilot"), None, "claude-code"),
     ],
 )
-def test_an_agent_that_is_on_consolidates_unless_the_user_names_one(
-    on: tuple[str, ...], named: str | None, asked: str
+def test_an_installed_agent_that_is_on_consolidates_unless_the_user_names_one(
+    on: tuple[str, ...], installed: tuple[str, ...], named: str | None, asked: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    monkeypatch.setattr("memloft.this_machine.which", lambda command: command if command in installed else None)
     assert agent_to_ask(settings(agents=on, asked=named)).name == asked
 
 

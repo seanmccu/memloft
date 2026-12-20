@@ -1314,15 +1314,18 @@ def test_consolidate_says_what_came_of_it(
     assert capsys.readouterr() == ("", "")
 
 
-def test_consolidate_asks_copilot_cli_if_it_is_the_only_agent_or_the_one_named(
-    home: Path, memory_repo: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+# Both are on after a yes to the question of init and join, also for somebody who doesn't have Claude Code
+@pytest.mark.parametrize("on", ["copilot-cli", "claude-code,copilot-cli"])
+def test_consolidate_asks_copilot_cli_if_claude_code_isnt_there_or_it_is_named(
+    home: Path, memory_repo: Path, on: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
+    monkeypatch.setattr("memloft.this_machine.which", lambda command: command if command == "copilot" else None)
     for machine in ("first", "second"):
         use_home(home / machine, monkeypatch)
         (home / machine / ".copilot").mkdir(parents=True)
         (home / machine / ".copilot" / "copilot-instructions.md").write_text(f"Use {machine}.", encoding="utf-8")
         command = "init" if machine == "first" else "join"
-        assert main([command, URL, "--no-hooks", "--agents", "copilot-cli"]) == (0 if command == "init" else 3)
+        assert main([command, URL, "--no-hooks", "--agents", on]) == (0 if command == "init" else 3)
     asked: list[str] = []
 
     def answers(name: str) -> Callable[..., object]:
