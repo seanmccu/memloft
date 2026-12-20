@@ -10,12 +10,12 @@ from pathlib import Path
 from typing import Protocol
 
 from memloft import lock, manifest
-from memloft.agents import CLAUDE_CODE
+from memloft.agents import AGENTS, folders_of
 from memloft.github import PullRequestError
 from memloft.home import Home
 from memloft.manifest import Manifest, Pair
 from memloft.progress import CHECKING, CLONING, PUSHING, Step
-from memloft.proposals import HOME, MY_SKILLS, Ask, Change, Files, Proposals, Task, consolidate, find_tasks, project_of
+from memloft.proposals import NAMES, Ask, Change, Files, Proposals, Task, consolidate, find_tasks, project_of
 from memloft.versions import digest, lf
 from memloft.working_copy import WorkingCopy, real_url
 
@@ -65,7 +65,7 @@ def run(
     """Consolidate what is in the memory repo now.
 
     url is the one this machine is set up with; agents names those that are on; instructions says whether the user's
-    CLAUDE.md, rules and skills are synced; ask gives what asks Claude Code, once there is something to ask; starting is
+    instructions and skills are synced; ask gives what asks Claude Code, once there is something to ask; starting is
     told what it is about to be asked; keeping is told which notes stay though one side had deleted them; step is told
     what is done next."""
     step(CHECKING)
@@ -143,15 +143,14 @@ def _refuse_a_second(copy: WorkingCopy, url: str, pull_requests: PullRequests) -
 def read_files(root: Path, agents: Collection[str], *, instructions: bool) -> dict[str, bytes]:
     """The files in the memory repo that consolidation is about, by their path in it, with Linux line endings. Those of
     an agent that is off aren't."""
-    if CLAUDE_CODE.name not in agents:
-        return {}
     found: dict[str, bytes] = {}
-    skipped = {None} if instructions else {None, HOME, MY_SKILLS}
-    for path in (root / CLAUDE_CODE.name).rglob("*.md"):
-        name = path.relative_to(root).as_posix()
-        # A link could lead to a file outside the repo
-        if project_of(name) not in skipped and path.is_file() and not path.is_symlink():
-            found[name] = lf(path.read_bytes())
+    skipped = {None} if instructions else {None, *NAMES}
+    for folder in folders_of([agent for agent in AGENTS if agent.name in agents]):
+        for path in (root / folder.name).rglob("*.md"):
+            name = path.relative_to(root).as_posix()
+            # A link could lead to a file outside the repo
+            if project_of(name) not in skipped and path.is_file() and not path.is_symlink():
+                found[name] = lf(path.read_bytes())
     return found
 
 
@@ -200,7 +199,7 @@ def _settle(home: Home, url: str, kept: Mapping[str, str], keeping: Callable[[li
 
 
 def name_of(project: str) -> str:
-    return {HOME: "your CLAUDE.md and rules", MY_SKILLS: "your skills"}.get(project, project)
+    return NAMES.get(project, project)
 
 
 def failures(failed: Mapping[str, str]) -> list[str]:
@@ -215,7 +214,9 @@ def text(proposals: Proposals) -> str:
         "before you merge.",
     ]
     for project, changes in proposals.changes.items():
-        title = {HOME: "Your CLAUDE.md and rules", MY_SKILLS: "Your skills"}.get(project, project)
+        title = name_of(project)
+        if project in NAMES:
+            title = title[0].upper() + title[1:]
         parts.append(f"## {title}\n\n" + "\n".join(_line(change) for change in changes))
     if proposals.failed:
         parts.append("## Not done\n\n" + "\n".join(f"- {line}" for line in failures(proposals.failed)))
