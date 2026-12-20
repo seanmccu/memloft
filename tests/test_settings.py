@@ -296,19 +296,26 @@ def test_a_file_the_agents_cant_be_added_to_is_an_error(tmp_path: Path, text: st
     path = tmp_path / "config.toml"
     path.write_text(text, encoding="utf-8")
     with pytest.raises(SettingsError, match=problem):
-        with_repo_url(path, "URL", Chosen(BOTH))
+        with_repo_url(path, "URL", Chosen(BOTH, said=frozenset({"sync.agents"})))
+
+
+def test_a_default_the_file_says_otherwise_about_is_left_to_the_file(tmp_path: Path) -> None:
+    path = tmp_path / "config.toml"
+    path.write_bytes(b'[sync]\nagents = ["claude-code"]\nacross_agents = []\n')
+    assert with_repo_url(path, "URL", Chosen(BOTH, share_skills=True)) == path.read_bytes() + b'\n[repo]\nurl = "URL"\n'
 
 
 @pytest.mark.parametrize(("share", "line"), [(True, 'across_agents = ["skills"]\n'), (False, "across_agents = []\n")])
 def test_whether_skills_are_shared_is_added_with_the_url(tmp_path: Path, share: bool, line: str) -> None:
     path = tmp_path / "config.toml"
     path.write_bytes(b'[repo]\nurl = "URL"\n[sync]\ninstructions = true\n')
-    after = with_repo_url(path, "URL", Chosen(share_skills=share))
+    said = frozenset({"sync.across_agents"})
+    after = with_repo_url(path, "URL", Chosen(share_skills=share, said=said))
     assert after.decode() == f'[repo]\nurl = "URL"\n[sync]\n{line}instructions = true\n'
     path.write_bytes(after)
-    assert with_repo_url(path, "URL", Chosen(share_skills=share)) == after
+    assert with_repo_url(path, "URL", Chosen(share_skills=share, said=said)) == after
     with pytest.raises(SettingsError, match="change sync.across_agents there"):
-        with_repo_url(path, "URL", Chosen(share_skills=not share))
+        with_repo_url(path, "URL", Chosen(share_skills=not share, said=said))
 
 
 def test_a_file_that_names_another_repo_is_an_error(tmp_path: Path) -> None:

@@ -300,7 +300,8 @@ def test_init_sends_this_machines_notes_and_join_gets_them(
     add_checkout(second, "app", {"test.md": "how to test"})
     config = second / "new.toml"
     assert main(["join", URL, "--no-hooks", "--config", str(config)]) == 0
-    assert config.read_text() == f'[repo]\nurl = "{URL}"\n'
+    # Saved with the URL, so that a later version with other defaults doesn't change what this machine syncs
+    assert config.read_text() == f'[repo]\nurl = "{URL}"\n\n[sync]\nacross_agents = []\nagents = ["claude-code"]\n'
     assert capsys.readouterr().out == (
         f"This machine now uses the memory repo {URL}.\n"
         "To this machine:\n"
@@ -1158,10 +1159,9 @@ def test_setup_doesnt_ask_without_a_reason_to(
         write_config(home, '[sync]\nagents = ["claude-code"]\n')
     if why == "instructions off":
         write_config(home, "[sync]\ninstructions = false\n")
-    before = settings_file(home) if (home / ".memloft" / "config.toml").exists() else ""
     assert main(["init", URL, *(["--quiet"] if why == "quiet" else [])]) == 0
     assert QUESTION not in capsys.readouterr().err
-    assert settings_file(home).count("agents") == before.count("agents")
+    assert settings_file(home).count('agents = ["claude-code"]') == 1
     assert not (home / ".copilot" / "hooks").exists()
 
 
@@ -1252,7 +1252,7 @@ def test_setup_doesnt_ask_about_sharing_without_a_reason_to(
     names = {"one agent": "claude-code", "only copilot": "copilot-cli"}.get(why, "claude-code,copilot-cli")
     assert main(["init", URL, "--agents", names, *(["--quiet"] if why == "quiet" else [])]) == 0
     assert SHARE not in capsys.readouterr().err
-    assert settings_file(home).count("across_agents") == (why == "chosen")
+    assert settings_file(home).count("across_agents = []") == 1
 
 
 def test_sharing_can_be_chosen_without_a_question_and_with_one_agent(
@@ -1262,7 +1262,7 @@ def test_sharing_can_be_chosen_without_a_question_and_with_one_agent(
     put_skill.parent.mkdir(parents=True)
     put_skill.write_bytes(b"tag it\n")
     answer(monkeypatch)
-    assert main(["init", URL, "--across-agents"]) == 0
+    assert main(["init", URL, "--across-agents", "skills"]) == 0
     assert SHARE not in capsys.readouterr().err
     assert 'across_agents = ["skills"]' in settings_file(home)
     assert (home / ".claude" / "skills" / "release" / "SKILL.md").read_bytes() == b"tag it\n"
@@ -1272,13 +1272,54 @@ def test_a_setting_that_says_otherwise_about_sharing_changes_nothing(
     home: Path, memory_repo: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     monkeypatch.setenv("MEMLOFT_SYNC_ACROSS_AGENTS", "rules")
-    assert main(["init", URL, "--across-agents"]) == 1
-    assert "MEMLOFT_SYNC_ACROSS_AGENTS doesn't name skills" in capsys.readouterr().err
+    assert main(["init", URL, "--across-agents", "skills"]) == 1
+    assert "MEMLOFT_SYNC_ACROSS_AGENTS says otherwise than --across-agents" in capsys.readouterr().err
+    monkeypatch.setenv("MEMLOFT_SYNC_ACROSS_AGENTS", "skills")
+    assert main(["init", URL, "--across-agents", "none"]) == 1
+    assert "says otherwise than --across-agents" in capsys.readouterr().err
     monkeypatch.delenv("MEMLOFT_SYNC_ACROSS_AGENTS")
     write_config(home, "[sync]\nacross_agents = []\n")
-    assert main(["init", URL, "--across-agents"]) == 1
-    assert "change sync.across_agents there" in capsys.readouterr().err
+    (home / ".copilot").mkdir()
+    answer(monkeypatch, "y")
+    assert main(["init", URL, "--across-agents", "skills"]) == 1
+    err = capsys.readouterr().err
+    # Before any question: the answer would be for nothing
+    assert "change sync.across_agents there" in err and QUESTION not in err
     assert not (home / ".memloft" / "repo").exists()
+
+
+def test_sharing_can_be_turned_down_without_a_question(
+    home: Path, memory_repo: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (home / ".copilot").mkdir()
+    answer(monkeypatch)
+    assert main(["init", URL, "--agents", "claude-code,copilot-cli", "--across-agents", "none"]) == 0
+    assert SHARE not in capsys.readouterr().err
+    assert "across_agents = []" in settings_file(home)
+
+
+@pytest.mark.parametrize("what", ["rules", "", "Skills"])
+def test_across_agents_takes_skills_or_none(home: Path, what: str, capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit) as stopped:
+        main(["init", URL, "--across-agents", what])
+    assert stopped.value.code == 2
+    assert "memloft can share skills: write skills, or none" in capsys.readouterr().err
+
+
+def test_the_agents_named_in_the_file_are_checked_before_any_question(
+    home: Path, memory_repo: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    write_config(home, '[sync]\nagents = ["claude-code"]\n')
+    (home / ".copilot").mkdir()
+    answer(monkeypatch, "y")
+    assert main(["init", URL, "--agents", "copilot-cli"]) == 1
+    err = capsys.readouterr().err
+    assert "names other agents: change sync.agents there" in err and SHARE not in err
+
+
+def test_hooks_run_lists_its_agent_option(capsys: pytest.CaptureFixture[str]) -> None:
+    assert main(["hooks", "run", "--help"]) == 0  # an agent can take any other code as an order to block
+    assert "--agent NAME" in capsys.readouterr().out
 
 
 def test_status_says_whether_copilot_cli_is_synced(home: Path, capsys: pytest.CaptureFixture[str]) -> None:
