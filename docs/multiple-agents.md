@@ -54,6 +54,9 @@ across_agents = ["skills"]
 - **A skill can do more in Claude Code.** It can run commands while it loads, and use tools without asking if it has
   `allowed-tools`. Look through the skills you have from others in `~/.agents/skills` before you turn this on.
 
+**What is shared.** `skills` is `~/.agents/skills` and `~/.claude/skills`, and stays that, also once memloft syncs more
+agents. A later agent with a skills folder of its own would get a value of its own, which you turn on.
+
 **Skills for one agent.** What is in `~/.copilot/skills` stays Copilot CLI's own. To share such a skill, move it to
 `~/.agents/skills`. There is no such place for Claude Code: all that is in `~/.claude/skills` is shared.
 

@@ -171,6 +171,11 @@ With `sync.across_agents = ["skills"]`, memloft keeps the two the same.
   writing one list at once would conflict. A machine that stops sharing deletes its file. One that is renamed leaves the
   old one behind, and with it the warning on the others: delete it from the repo then.
 - **It doesn't depend on which other agents memloft syncs.** Others, such as Codex and Cursor, read `~/.agents/skills` too.
+- **`skills` covers `~/.agents/skills` and Claude Code's own skills, nothing else.** An agent's own folder only takes
+  part if the agent doesn't read `~/.agents/skills`, as Claude Code doesn't. An agent that memloft supports later and
+  that doesn't read it either gets a value of its own in `sync.across_agents`, which the user turns on. It never joins
+  `skills` by an update: that would merge its skills into the shared ones for every user who shares already. Each
+  machine's file in `shared/across-agents/` lists the values it shares, so that other machines can tell which.
 - **`~/.copilot/skills` isn't shared.** If a skill of the same name is in `~/.agents/skills` too, Copilot CLI 1.0.112
   loaded the one in `~/.copilot/skills`.
 - **Only skills are shared.** Files such as `CLAUDE.md` and `copilot-instructions.md` mix what holds for every agent with
@@ -397,9 +402,9 @@ description replace it, and a line for a note that isn't there goes.
 Each user syncs through a git repo of their own. It is never shared with other users, and memloft refuses to sync to
 a public repo.
 
-**Whoever can write to the repo can change what Claude does on every machine,** since notes, `CLAUDE.md`, rules and
-skills are instructions Claude follows, and a sync brings them without asking. memloft can't tell who wrote a change, so
-only the user, and nobody else, should have access.
+**Whoever can write to the repo can change what the user's agents do on every machine,** since notes, `CLAUDE.md`,
+rules, skills and Copilot CLI's instructions are instructions they follow, and a sync brings them without asking.
+memloft can't tell who wrote a change, so only the user, and nobody else, should have access.
 
 ### Layout
 
@@ -465,6 +470,9 @@ added to. It leaves what it doesn't know as it is: a sync doesn't change it, `me
 
 - **A new agent gets a folder of its own** next to `claude-code/`, with its own `.gitattributes`, added in the same
   commit as the folder. Without it, git could change the line endings of the files in there.
+- **An agent's name is its product's name,** in lowercase with hyphens: `claude-code` and `copilot-cli`, not their
+  commands, `claude` and `copilot`. The name can't change: it is in users' `sync.agents`, and is that agent's folder in
+  the memory repo. What agents share goes in `shared/`, a name no agent can have.
 - **New kinds of files in a project** go in a new folder next to its `memory/`. At no depth in there may a folder be
   called `memory`, or a file `CLAUDE.local.md`: `consolidate` in 0.1.0 would take them for a project's own. So a name
   the user chooses, such as a subagent's, can't be used for a folder as it is.
