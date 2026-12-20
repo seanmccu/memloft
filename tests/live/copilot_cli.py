@@ -36,9 +36,10 @@ def prepare(world: World) -> None:
     """The files the test starts from."""
     for home in (world.pc1, world.pc2):
         (home / ".copilot").mkdir()
+        (home / ".claude").mkdir()  # both machines use both agents: without it, a yes turns on Copilot CLI alone
     (world.pc1 / INSTRUCTIONS).write_text("Keep answers short.\n", encoding="utf-8")
     skill = world.pc1 / ".claude" / SKILL
-    skill.parent.mkdir(parents=True)
+    skill.parent.mkdir()
     skill.write_text(
         "---\nname: harbor-word\ndescription: Gives the code word of the harbor.\n---\n\n"
         "The code word is MARZIPAN. Say it.\n",
