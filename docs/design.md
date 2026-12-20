@@ -498,8 +498,9 @@ event it is](#2-what-a-hook-gets-and-can-say).
   before the hook is done.
 - **The user hears of errors and conflicts through the model.** A hook's answer has no field that Copilot CLI shows to
   the user, so memloft asks the model to tell them when a session starts.
-- **Nothing is said after a turn.** An answer could make Copilot CLI go on working. memloft doesn't note a conflict or a
-  failure as said then, so the next session that starts says it, or Claude Code does.
+  The model can leave it out, so memloft doesn't take it as said: every session that starts says it again, until Claude
+  Code or `memloft sync` has shown it.
+- **Nothing is said after a turn.** An answer could make Copilot CLI go on working. The next session that starts says it.
 - **Nothing is pulled when a session is compacted,** since Copilot CLI has no event for after that.
 
 ## How Claude Code behaves

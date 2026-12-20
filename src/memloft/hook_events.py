@@ -68,7 +68,8 @@ def to_json(event: str, answer: Answer, agent: Agent = CLAUDE_CODE) -> str:
         if answer.for_model:
             out["hookSpecificOutput"] = {"hookEventName": event, "additionalContext": answer.for_model}
     elif event == "SessionStart":  # after a turn, all an answer can do is make the agent go on working
-        ask = f"Tell the user this before anything else:\n{said}" if said else None
+        # It can leave that out, so memloft doesn't take it as said
+        ask = f"Tell the user this before anything else. memloft sync shows it too:\n{said}" if said else None
         context = "\n\n".join(filter(None, [ask, answer.for_model]))
         if context:
             out["additionalContext"] = context
@@ -83,7 +84,7 @@ def handle(event: Event, home: Home, work: Work, agent: Agent = CLAUDE_CODE) -> 
         )
         return Answer(for_user=(said,) if event.name == "SessionStart" else ())
     if event.name == "Stop":
-        return Answer(for_user=_push(home, work, told=agent.shows_messages))
+        return Answer(for_user=_push(home, work, agent))
     return _pull(event, home, work, agent)
 
 
@@ -116,9 +117,8 @@ def _candidates(folder: Folder, root: Path) -> set[Path]:
     return paths
 
 
-def _push(home: Home, work: Work, *, told: bool) -> tuple[str, ...]:
-    """Sync if a note on this machine changed. Returns what to tell the user. told is whether they will see that. If
-    not, the next hook that can say it has to."""
+def _push(home: Home, work: Work, agent: Agent) -> tuple[str, ...]:
+    """Sync if a note on this machine changed. Returns what to tell the user."""
     # Taken first: a note that changes from here on makes the next turn look again
     mark = work.fingerprint()
     last = hook_state.load(home.hook_state)
@@ -128,12 +128,10 @@ def _push(home: Home, work: Work, *, told: bool) -> tuple[str, ...]:
     try:
         if work.has_changes():
             # Claude isn't told what it brought in: an answer to Stop would make it go on working
-            said = _worth_saying(home, work.sync(), told=told)
+            said = _worth_saying(home, work.sync(), agent)
     except FAILURES as e:
         # The change still waits, so every turn tries again. The same failure is only worth saying once.
-        if not told:
-            return ()
-        said = _failed(home, e)
+        said = _failed(home, e, agent)
         return () if last.failure == str(e) else said
     hook_state.update(home, lambda state: (replace(state, checked=mark), None))
     return said
@@ -143,11 +141,11 @@ def _pull(event: Event, home: Home, work: Work, agent: Agent) -> Answer:
     """Sync, and tell the model what that brought in, in the session's project or in the folders the agent reads."""
     try:
         done = work.sync()
-        said = _worth_saying(home, done)
+        said = _worth_saying(home, done, agent)
         # Not after every turn: it stays true until the user turns it off
         not_local = work.not_local() if agent == CLAUDE_CODE else None
     except FAILURES as e:
-        return Answer(for_user=_failed(home, e))
+        return Answer(for_user=_failed(home, e, agent))
     if not_local:
         said = (*said, not_local)
     arrived = [change for change in done.changes if change.origin is Side.REPO]
@@ -160,17 +158,17 @@ def _pull(event: Event, home: Home, work: Work, agent: Agent) -> Answer:
     return Answer(describe(mine, agent), said)
 
 
-def _worth_saying(home: Home, done: Report, *, told: bool = True) -> tuple[str, ...]:
-    """What to tell the user about a sync: conflicts that are new since the one before, and a memory repo that was
-    started over."""
-    found = tuple(
-        f"conflict: {file} waits for consolidation" for file in _most(hook_state.record(home, done, said=told))
-    )
-    return (STARTED_OVER, *found) if done.started_over else found
+def _worth_saying(home: Home, done: Report, agent: Agent) -> tuple[str, ...]:
+    """What to tell the user about a sync: conflicts they don't know of, and a memory repo that was started over. If
+    the agent doesn't show it to them, it is said again until one that does, or memloft sync, has said it."""
+    news = hook_state.record(home, done, said=agent.shows_messages)
+    found = tuple(f"conflict: {file} waits for consolidation" for file in _most(news.conflicts))
+    return (STARTED_OVER, *found) if news.started_over else found
 
 
-def _failed(home: Home, problem: Exception) -> tuple[str, ...]:
-    hook_state.update(home, lambda state: (replace(state, failure=str(problem)), None))
+def _failed(home: Home, problem: Exception, agent: Agent) -> tuple[str, ...]:
+    if agent.shows_messages:
+        hook_state.update(home, lambda state: (replace(state, failure=str(problem)), None))
     return (f"the sync failed, and the next one tries again: {problem}",)
 
 

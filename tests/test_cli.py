@@ -6,6 +6,7 @@ import shutil
 import socket
 import subprocess
 from collections.abc import Callable
+from dataclasses import replace
 from importlib.metadata import version
 from pathlib import Path
 from typing import Any
@@ -14,11 +15,12 @@ import pytest
 from conftest import Terminal
 from test_cloud_memory import put_record
 
-from memloft import __version__, cli, lock, machine_sync
+from memloft import __version__, cli, hook_state, lock, machine_sync
 from memloft.cli import main
 from memloft.consolidate import Done
 from memloft.git import GitError
 from memloft.home import Home
+from memloft.machine_sync import STARTED_OVER
 from memloft.projects import Reason, folder_name, full_folder_name
 from memloft.proposals import CLAUDE_MD, Proposals, Task
 from memloft.report import REASONS
@@ -863,6 +865,18 @@ def test_copilot_clis_hooks_sync_and_tell_it_what_arrived(
     assert answer.keys() == {"additionalContext"}
     assert "new: ~/.copilot/copilot-instructions.md." in answer["additionalContext"]
     assert (second / ".copilot" / "copilot-instructions.md").read_bytes() == b"be brief\n"
+
+
+def test_a_sync_shows_what_a_hook_couldnt_and_then_it_is_said(
+    home: Path, memory_repo: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main(["init", URL]) == 0
+    hook_state.update(Home(home), lambda state: (replace(state, started_over=True), None))
+    capsys.readouterr()
+    assert main(["sync"]) == 0
+    assert STARTED_OVER in capsys.readouterr().err
+    assert main(["sync"]) == 0
+    assert capsys.readouterr().err == ""
 
 
 def test_a_later_memlofts_hook_for_another_agent_does_nothing(

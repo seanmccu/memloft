@@ -117,7 +117,8 @@ and has no way to export them, so memloft can't back them up either.
 
 - **A session of Copilot CLI** syncs when it starts or resumes, and after each turn if a synced file changed. Copilot CLI
   reads its files before that, so memloft tells it which ones the sync changed. It can't show you what memloft has to
-  say, such as a new conflict, so memloft asks it to tell you when a session starts.
+  say, such as a new conflict, so memloft asks it to tell you when a session starts. It asks again at
+  every start, until you run `memloft sync` or Claude Code has shown it.
 - **Each agent has its own files.** Your `CLAUDE.md` isn't copied to Copilot CLI, or the other way round.
 - **Only where you use it.** If a machine has no `~/.copilot`, nothing is synced there, and memloft doesn't create it.
 - **`sync.instructions = false`** turns all of this off too.

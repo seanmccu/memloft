@@ -393,10 +393,10 @@ def sync_projects(
             step=progress.step,
         )
     # So that the hooks don't say again what is said here
-    hook_state.record(home, done)
+    news = hook_state.record(home, done)
     if not quiet and (done.changes or say_nothing_to_do):
         print(report.sync_text(done, copy.url()))
-    if done.started_over:
+    if news.started_over:
         print(f"memloft: warning: {machine_sync.STARTED_OVER}", file=sys.stderr)
     for file in done.busy:
         print(f"memloft: warning: {file} changed during the sync: the next one takes it", file=sys.stderr)

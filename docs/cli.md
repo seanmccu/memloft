@@ -425,8 +425,8 @@ nothing.
 - **For Copilot CLI,** both events do the same, and the answer is in its own format. It names only files in `~/.copilot`
   and `~/.agents`, and skills too, since Copilot CLI has read them by then. Copilot CLI shows the user nothing a hook
   says, so at `SessionStart` memloft asks the model to pass on errors and new conflicts. After `Stop`, it answers
-  nothing. What went wrong then is said when the next session starts, if it still does. It has no event for a session
-  that was compacted.
+  nothing. Since the model can leave it out, memloft says the same at every start, until Claude Code or `memloft sync`
+  has shown it. Copilot CLI has no event for a session that was compacted.
 - **It reads the settings file the hooks were installed with.** When `hooks install`, `init` or `join` is given
   `--config FILE`, the installed hooks carry the file's full path.
 

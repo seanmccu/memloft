@@ -21,7 +21,16 @@ from memloft.machine_sync import File, Report
 class State:
     conflicts: frozenset[File] = frozenset()  # those the user was told about, and that still wait
     checked: str | None = None  # the notes' fingerprint when nothing on this machine waited to be pushed
-    failure: str | None = None  # why the last sync failed, if it did
+    failure: str | None = None  # why the last sync failed, if it did and the user was told
+    started_over: bool = False  # the memory repo was, and the user wasn't told yet
+
+
+@dataclass(frozen=True)
+class News:
+    """What the user wasn't told about yet."""
+
+    conflicts: tuple[File, ...]
+    started_over: bool  # the memory repo was
 
 
 def update[T](home: Home, change: Callable[[State], tuple[State, T]]) -> T:
@@ -42,14 +51,15 @@ def load(path: Path) -> State:
         return State()
 
 
-def record(home: Home, report: Report, *, said: bool = True) -> tuple[File, ...]:
-    """Remember what a sync that worked did. Returns the conflicts the user wasn't told about yet. said is whether the
-    caller tells them now. If not, a later one has to."""
+def record(home: Home, report: Report, *, said: bool = True) -> News:
+    """Remember what a sync that worked did. Returns what the user wasn't told about yet. said is whether they see it
+    for sure if the caller says it now. If not, it stays news."""
 
-    def change(state: State) -> tuple[State, tuple[File, ...]]:
+    def change(state: State) -> tuple[State, News]:
         new = tuple(file for file in report.conflicts if file not in state.conflicts)
         told = frozenset(report.conflicts) - (frozenset() if said else frozenset(new))
-        return replace(state, conflicts=told, failure=None), new
+        over = state.started_over or report.started_over
+        return replace(state, conflicts=told, failure=None, started_over=over and not said), News(new, over)
 
     return update(home, change)
 
@@ -61,6 +71,7 @@ def _to_json(state: State) -> dict[str, Any]:
         ],
         "checked": state.checked,
         "failure": state.failure,
+        "started_over": state.started_over,
     }
 
 
@@ -70,4 +81,5 @@ def _from_json(data: Any) -> State:
         frozenset(File(file["project"], file["file"], file.get("home", CLAUDE.shown)) for file in data["conflicts"]),
         data["checked"],
         data["failure"],
+        data.get("started_over", False),
     )

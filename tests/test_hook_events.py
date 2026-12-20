@@ -179,7 +179,7 @@ def test_a_damaged_state_file_starts_over(machine: Machine) -> None:
 
 def test_the_state_is_read_back_as_it_was_saved(machine: Machine) -> None:
     files = {note("é.md"), File(None, "CLAUDE.md"), File(None, "skills/a/SKILL.md", "~/.other")}
-    state = State(frozenset(files), checked="a", failure="no network")
+    state = State(frozenset(files), checked="a", failure="no network", started_over=True)
     update(machine.home, lambda _: (state, None))
     assert hook_state.load(machine.home.hook_state) == state
 
@@ -321,24 +321,28 @@ def test_each_agent_is_told_about_its_own_files_only(machine: Machine) -> None:
     assert said and "new: build.md; changed: ~/.claude/CLAUDE.md." in said
 
 
-def test_what_copilot_cli_cant_show_after_a_turn_is_said_at_the_next_start(machine: Machine) -> None:
+@pytest.mark.parametrize("event", ["SessionStart", "Stop"])
+def test_what_copilot_cli_may_not_have_shown_is_said_until_claude_code_has(machine: Machine, event: str) -> None:
     machine.changed = True
     machine.result = GitError("no network")
-    machine.event("Stop", agent=COPILOT_CLI)
-    assert "no network" in machine.event("Stop").for_user[0]  # Claude Code can show it, so it isn't taken as said
+    machine.event(event, agent=COPILOT_CLI)
+    assert "no network" in machine.event("Stop").for_user[0]  # Claude Code can show it, so it wasn't taken as said
 
     conflict = f"conflict: {APP}: memory/build.md waits for consolidation"
-    machine.result = Report((), (note("build.md"),), {}, ())
-    machine.event("Stop", agent=COPILOT_CLI)
-    assert machine.event("SessionStart", agent=COPILOT_CLI).for_user == (conflict,)
-    assert machine.event("SessionStart", agent=COPILOT_CLI).for_user == ()
+    machine.result = Report((), (note("build.md"),), {}, (), started_over=True)
+    machine.event(event, agent=COPILOT_CLI)
+    machine.result = Report((), (note("build.md"),), {}, ())  # to the next sync, the memory repo is an ordinary one
+    for agent in (COPILOT_CLI, COPILOT_CLI, CLAUDE_CODE):
+        assert machine.event("SessionStart", agent=agent).for_user == (STARTED_OVER, conflict)
+    for agent in (COPILOT_CLI, CLAUDE_CODE):
+        assert machine.event("SessionStart", agent=agent).for_user == ()
 
 
 def test_the_answer_is_in_copilot_clis_format() -> None:
     assert to_json("SessionStart", Answer(), COPILOT_CLI) == ""
     assert json.loads(to_json("SessionStart", Answer("read é"), COPILOT_CLI)) == {"additionalContext": "read é"}
     both = json.loads(to_json("SessionStart", Answer("read é", ("one", "two")), COPILOT_CLI))
-    asked = "Tell the user this before anything else:\nmemloft: one\nmemloft: two"
+    asked = "Tell the user this before anything else. memloft sync shows it too:\nmemloft: one\nmemloft: two"
     assert both == {"additionalContext": f"{asked}\n\nread é"}
     # Any answer to the end of a turn could make it go on working
     assert to_json("Stop", Answer("read é", ("one",)), COPILOT_CLI) == ""
