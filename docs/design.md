@@ -657,3 +657,64 @@ could stop a project's sync for good over a format that changed.
 
 Not checked: whether a project that had no notes when the user turned cloud memory on gets a record. If it doesn't,
 memloft can't tell.
+
+## How Copilot CLI behaves
+
+Checked by experiment too, with GitHub Copilot CLI 1.0.112 on Windows 11, in print mode (`copilot -p`). macOS, Linux and
+interactive sessions weren't checked.
+
+| Question | Windows |
+|---|---|
+| 1. Are instructions and skills read before the `sessionStart` hook is done? | Yes |
+| 2. Can the hook tell the model something? | Yes, in Copilot CLI's own format |
+| 3. Which files does it load? | See below |
+
+**How:** Copilot CLI ran with a home folder made for the test, in offline mode, with a model on the same computer. A
+small proxy in between logged every request with its time, so it shows what reached the model and when. Each file held a
+word of its own to look for.
+
+### 1. Instructions, skills and the first hook
+
+The `sessionStart` hook waited 4 seconds, then changed the instructions and a skill, and added others. The first request
+went out 0.2 seconds after the hook was done. It had the old text of every file that was changed, and nothing of those
+that were added. A session continued with `--continue` did the same. The next new session had the new text of the
+instructions.
+
+So the session waits for the hook, but has read its files by then. What a sync brings in at the start of a session is
+loaded by the next one, unless the hook tells the model about it.
+
+Not checked: whether an open session takes up a file that changes later.
+
+### 2. What a hook gets and can say
+
+| The hook's event name | What it gets on standard input | Its answer that was tried | Reached the model |
+|---|---|---|---|
+| `sessionStart` | `sessionId`, `cwd`, `source` | `{"additionalContext": "..."}` | yes |
+| `SessionStart`, as Claude Code has it | `hook_event_name`, `session_id`, `cwd`, `source` | `{"hookSpecificOutput": {"additionalContext": "..."}}` | no |
+
+- Only the second form says which event it is.
+- `source` was `new` for a new session and `resume` for a continued one.
+- `agentStop`, or `Stop`, ran after the turn.
+- The hook for a new message ran while the one for the start of the session was still waiting.
+
+[Copilot CLI's docs](https://docs.github.com/en/copilot/reference/hooks-configuration) name no event for a session that
+was compacted, only one for before (`preCompact`), whose answer isn't used. They give a hook 30 seconds unless it has a
+`timeoutSec`, and say that Copilot CLI goes on without one that fails or takes too long, and that it reads hooks when it
+starts.
+
+### 3. Which files are loaded
+
+| In `~/.copilot`, unless it says otherwise | Loaded |
+|---|---|
+| `copilot-instructions.md` | yes |
+| `instructions/a.instructions.md`, `instructions/deep/b.instructions.md` | yes |
+| `skills/<name>/SKILL.md`, `~/.agents/skills/<name>/SKILL.md` | its name and description |
+| `copilot-instructions.conflict-0123456789ab.md` | no |
+| `instructions/a.instructions.conflict-0123456789ab.md` | no |
+| `instructions/a.conflict-0123456789ab.instructions.md` | yes |
+| `skills/<name>/SKILL.conflict-0123456789ab.md` | no |
+| `~/.claude/skills/<name>/SKILL.md` | no |
+
+So the name memloft gives a second version, with `.conflict-` right before `.md`, keeps it out of Copilot CLI's sessions.
+
+`COPILOT_HOME` moves the instructions, the skills and the hooks that are in `~/.copilot`.
