@@ -267,7 +267,8 @@ Some rules are there only so that nothing is lost:
 `memloft consolidate` asks Claude Code one question for each project that has something to settle:
 
 - **conflicts:** second versions in the memory repo, of notes, `CLAUDE.local.md`, `~/.claude/CLAUDE.md` and the user's
-  rules, which get one question together, and the user's skills, which get another;
+  rules, which get one question together, and the user's skills, which get another. With Copilot CLI on, its
+  instructions, its skills and those in `~/.agents/skills` get a question each too;
 - **notes one side deleted and the other changed,** and those other files in the same case. Only the manifest of the
   machine that found them knows. If Claude leaves the note as it is, it stays, and memloft takes the flag off in that
   manifest: it isn't a conflict any more, and the next consolidation doesn't ask about it. If the note changed since
@@ -281,14 +282,14 @@ words, but Claude sees all of a project's notes once it is asked about any of th
 
 **Claude Code runs without tools.** memloft puts the project's notes and the user's `CLAUDE.md` in the question, with
 only the names of the other projects, and takes back a list of changes: a path, the file's new contents or its deletion,
-and a reason. A question about skills holds only the ones to settle. So a note that holds instructions, whoever wrote
+and a reason. A question about skills, or about Copilot CLI's files, holds only the ones to settle. So a note that holds instructions, whoever wrote
 them, can't make Claude read a file or run a command on the machine. It runs in an empty folder, without the user's
 hooks and instructions (`--safe-mode`) and without a transcript, so it leaves nothing in `~/.claude` and doesn't set off
 memloft's own hooks. Letting Claude edit the files itself was the alternative: it would need a shell to delete a note,
 and permissions to keep it inside the folder.
 
 **memloft makes the changes,** after checking each one. Claude can change or delete only files it was shown, and add only
-notes to projects that are in the memory repo. It can't delete `CLAUDE.md`. If one change isn't allowed, none of that
+notes to projects that are in the memory repo. It can't delete `CLAUDE.md` or `copilot-instructions.md`. If one change isn't allowed, none of that
 answer is used, since half of one could delete a note without writing the one it was merged into. The files it writes
 have Linux line endings, like everything in the memory repo.
 

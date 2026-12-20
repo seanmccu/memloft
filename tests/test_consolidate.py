@@ -281,6 +281,26 @@ def test_a_rules_conflict_is_settled_unless_rules_arent_synced(remote: Path, tmp
     assert in_remote(remote, "diff", "--name-status", "trunk", BRANCH).split() == ["D", second, "M", rule]
 
 
+def test_copilot_clis_conflicts_are_settled_if_it_is_on(remote: Path, tmp_path: Path) -> None:
+    own = "copilot-cli/home/copilot-instructions.md"
+    second = "copilot-cli/home/copilot-instructions.conflict-0123456789ab.md"
+    home = set_up(tmp_path, {own: b"Be kind.\n", second: b"Be kind and brief.\n"})
+    both = ("claude-code", "copilot-cli")
+    assert consolidate(home)[0].tasks == consolidate(home, agents=both, instructions=False)[0].tasks == 0
+    answer = {
+        "changes": [
+            {"path": own, "content": "Be kind and brief.", "reason": "The other one only adds a word."},
+            {"path": second, "content": None, "reason": "Merged into copilot-instructions.md."},
+        ]
+    }
+    host = Host()
+    _, asked, announced = consolidate(home, answer, host, agents=("copilot-cli",))  # also without Claude Code's files
+    assert len(asked) == 1 and [name_of(task.project) for task in announced] == ["your instructions for Copilot CLI"]
+    assert in_remote(remote, "show", f"{BRANCH}:{own}") == "Be kind and brief.\n"
+    ((_, _, about),) = host.created
+    assert "## Your instructions for Copilot CLI\n" in about
+
+
 def test_folders_a_later_memloft_adds_are_not_read(remote: Path, tmp_path: Path) -> None:
     home = set_up(tmp_path, LATER)
     assert consolidate(home)[0] == Done(None, 0, Proposals())
