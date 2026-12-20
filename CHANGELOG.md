@@ -4,12 +4,12 @@
 
 - Features
   - `memloft init` and `memloft join` save `sync.agents` and `sync.across_agents`, so that later defaults don't change what a machine syncs ([#140](https://github.com/seanmccu/memloft/pull/140))
-  - `memloft init` and `memloft join` ask whether to share skills between agents, or take it from `--across-agents skills` or `--across-agents none` ([#129](https://github.com/seanmccu/memloft/pull/129), [#140](https://github.com/seanmccu/memloft/pull/140))
+  - `memloft init` and `memloft join` ask whether to share skills between agents, and `join` also when your other machines do, or take it from `--across-agents skills` or `--across-agents none` ([#129](https://github.com/seanmccu/memloft/pull/129), [#140](https://github.com/seanmccu/memloft/pull/140), [#142](https://github.com/seanmccu/memloft/pull/142))
   - `sync.across_agents = ["skills"]` keeps Claude Code's skills the same as those in `~/.agents/skills`, which nearly every other agent reads ([#128](https://github.com/seanmccu/memloft/pull/128))
   - `memloft consolidate` can ask Copilot CLI, and does if you sync it and don't have Claude Code ([#126](https://github.com/seanmccu/memloft/pull/126))
   - `memloft consolidate` also settles conflicts in Copilot CLI's instructions and skills ([#122](https://github.com/seanmccu/memloft/pull/122))
   - Syncs GitHub Copilot CLI's instructions and skills, if you turn it on ([#120](https://github.com/seanmccu/memloft/pull/120))
-  - `memloft init` and `memloft join` ask which other agents to sync, or take them from `--agents` ([#123](https://github.com/seanmccu/memloft/pull/123))
+  - `memloft init` and `memloft join` ask which other agents to sync, or take them from `--agents` ([#123](https://github.com/seanmccu/memloft/pull/123), [#142](https://github.com/seanmccu/memloft/pull/142))
   - Copilot CLI's own hooks run memloft too, once `memloft hooks install` has added them ([#121](https://github.com/seanmccu/memloft/pull/121))
 
 ## 0.1.0 - 2026-12-19

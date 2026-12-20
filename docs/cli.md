@@ -139,7 +139,8 @@ again finishes the job. If only the first sync fails, the machine is set up, and
 
 Before `init` or `join` changes anything, it asks about each agent memloft knows that is on this machine and isn't in
 [`sync.agents`](#settings), such as Copilot CLI if there is a `~/.copilot` folder. Only `y` or `yes` turns it on. The
-answer is saved in `sync.agents`, also if it is no.
+answer is saved in `sync.agents`, also if it is no. Without a `~/.claude` folder, a yes turns on only that agent, since
+Claude Code is only on by default and isn't used on this machine.
 
 - **`--agents NAMES`** answers without a question. It takes the names with commas in between, such as
   `--agents claude-code,copilot-cli`, and syncs only those.
@@ -152,6 +153,9 @@ skills](multiple-agents.md#sharing-skills) between them, and saves the answer in
 only `y` or `yes` turns it on, and it doesn't ask if the setting is there already. **`--across-agents WHAT`** answers
 without a question: `skills` shares them, also with only Claude Code on, for users of an agent that memloft doesn't
 sync, and `none` doesn't. If `sync.across_agents` says otherwise, it stops before any question and changes nothing.
+
+`join` asks this also with Claude Code alone, if the memory repo records that another machine shares its skills: without
+sharing, this machine wouldn't get them. It asks once it has cloned the repo, before it changes anything here.
 
 ### join
 

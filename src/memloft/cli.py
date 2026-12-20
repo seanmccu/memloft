@@ -234,9 +234,13 @@ def run(args: argparse.Namespace, home: Home, settings: Settings, progress: Prog
         chosen = set_up_with(settings, _said(agents, share_skills))
         for warning in moved_folders(home, settings, os.environ):
             print(f"memloft: warning: {warning}", file=sys.stderr)
-        set_up = init if args.command == "init" else join
         hooks = not args.no_hooks
-        return set_up(home, settings, args.url, args.config, progress, chosen=chosen, hooks=hooks, quiet=args.quiet)
+        if args.command == "init":
+            return init(home, settings, args.url, args.config, progress, chosen=chosen, hooks=hooks, quiet=args.quiet)
+        may_ask = can_ask_at_join(settings, share_skills, ask=ask)
+        return join(
+            home, settings, args.url, args.config, progress, chosen=chosen, hooks=hooks, quiet=args.quiet, ask=may_ask
+        )
     if args.command == "sync":
         return sync(home, settings, progress, quiet=args.quiet)
     if args.command == "status":
@@ -308,8 +312,17 @@ def choose_agents(
     if not ask or setting.source is not Source.DEFAULT or not settings.sync_instructions or home.repo.exists():
         return None
     off = this_machine.agents_off(home, settings)
-    wanted = {*settings.agents, *(agent.name for agent in off if wants(agent))}
-    return tuple(agent.name for agent in AGENTS if agent.name in wanted) if off else None
+    if not off:
+        return None
+    alone = not home.claude.is_dir()
+    yes = [agent.name for agent in off if wants(agent, alone=alone)]
+    # Claude Code is only on by default here. Without ~/.claude the user doesn't use it: a yes is for the other alone
+    wanted = set(yes) if alone and yes else {*settings.agents, *yes}
+    return tuple(agent.name for agent in AGENTS if agent.name in wanted)
+
+
+SHARE_QUESTION = "Share your skills between them?"
+SHARING = f"those in {CLAUDE.shown}/skills also go to {SHARED.shown}/skills, and the other way round"
 
 
 def choose_to_share(home: Home, settings: Settings, *, named: bool | None, ask: bool) -> bool | None:
@@ -324,23 +337,37 @@ def choose_to_share(home: Home, settings: Settings, *, named: bool | None, ask: 
     if not others or not this_machine.claude_code_is_on(settings):
         return None
     names = " and ".join(agent.title for agent in (CLAUDE_CODE, *others))
-    print(
-        f"memloft can keep your skills the same for {names}: those in {CLAUDE.shown}/skills also go to "
-        f"{SHARED.shown}/skills, and the other way round. Answer the same on all of your machines.",
-        file=sys.stderr,
-    )
-    return says_yes("Share your skills between them?")
+    return asks_to_share(f"memloft can keep your skills the same for {names}: {SHARING}.", SHARE_QUESTION)
 
 
-def wants(agent: Agent) -> bool:
-    """Ask whether to sync an agent. Only a clear yes is one, since it uploads files."""
+def can_ask_at_join(settings: Settings, share_skills: bool | None, *, ask: bool) -> bool:
+    """Whether join may ask about sharing once it sees that other machines share: if nothing has answered it yet."""
+    (setting,) = (setting for setting in settings.all if setting.key == "sync.across_agents")
+    undecided = share_skills is None and setting.source is Source.DEFAULT
+    return ask and undecided and settings.sync_instructions and this_machine.claude_code_is_on(settings)
+
+
+def wants(agent: Agent, *, alone: bool) -> bool:
+    """Ask whether to sync an agent. Only a clear yes is one, since it uploads files. alone is for a machine without
+    Claude Code."""
     folders = " and ".join(folder.shown for folder in agent.folders)
+    too = "" if alone else " too"
     print(
-        f"You use {agent.title} on this machine too. memloft can sync its instructions and skills, in {folders}. It "
+        f"You use {agent.title} on this machine{too}. memloft can sync its instructions and skills, in {folders}. It "
         "uploads them to your memory repo as they are, so look for secrets in them first.",
         file=sys.stderr,
     )
-    return says_yes(f"Sync {agent.title} too?")
+    return says_yes(f"Sync {agent.title}{too}?")
+
+
+def asks_to_share(about: str, question: str) -> bool:
+    """Ask whether to share skills between agents. about says what that does."""
+    print(
+        f"{about} Answer the same on all of your machines. Other tools put skills in {SHARED.shown}/skills too, and "
+        "Claude Code runs what a skill says, so look through that folder first.",
+        file=sys.stderr,
+    )
+    return says_yes(question)
 
 
 def says_yes(question: str) -> bool:
@@ -399,10 +426,31 @@ def join(
     chosen: Chosen,
     hooks: bool,
     quiet: bool,
+    ask: bool = False,
 ) -> int:
+    """ask is whether the user may be asked to share skills, if other machines do."""
     projects = projects_here(home, settings, progress)
+
+    def decide(copy: WorkingCopy) -> Chosen:
+        nonlocal settings
+        if not ask or not machine_sync.others_share(copy, settings.machine_name):
+            return chosen
+        about = f"Your other machines keep your skills the same for Claude Code and other agents: {SHARING}."
+        with progress.hidden():
+            share = asks_to_share(about, "Share your skills on this machine too?")
+        settings = replace(settings, share_skills=share)
+        return set_up_with(settings, chosen.said | {"sync.across_agents"})
+
     with progress.show(CHECKING):
-        setup.join(home, url, config or home.config, why_not_private=why_not_private, chosen=chosen, step=progress.step)
+        setup.join(
+            home,
+            url,
+            config or home.config,
+            why_not_private=why_not_private,
+            chosen=chosen,
+            decide=decide,
+            step=progress.step,
+        )
     if not quiet:
         print(f"This machine now uses the memory repo {url}.")
     return finish_setup(home, settings, projects, config, progress, hooks=hooks, quiet=quiet)

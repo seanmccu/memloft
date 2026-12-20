@@ -1108,7 +1108,7 @@ def settings_file(home: Path) -> str:
     return (home / ".memloft" / "config.toml").read_text(encoding="utf-8")
 
 
-QUESTION = "Sync Copilot CLI too? [y/N] "
+QUESTION = "Sync Copilot CLI"
 
 
 @pytest.mark.parametrize("command", ["init", "join"])
@@ -1119,15 +1119,31 @@ def test_setup_asks_about_an_agent_it_finds_and_saves_a_yes(
         use_home(home / "first", monkeypatch)
         assert main(["init", URL]) == 0
         use_home(home, monkeypatch)
+    (home / ".claude").mkdir()
     (home / ".copilot").mkdir()
     (home / ".copilot" / "copilot-instructions.md").write_bytes(b"be brief\n")
     answer(monkeypatch, "what?", "Y", "n")
     assert main([command, URL]) == 0
     err = capsys.readouterr().err
-    assert err.count(QUESTION) == 2 and "look for secrets in them first" in err
+    assert err.count("Sync Copilot CLI too? [y/N] ") == 2 and "look for secrets in them first" in err
     assert 'agents = ["claude-code", "copilot-cli"]' in settings_file(home)
     assert "copilot-cli/home/copilot-instructions.md" in git_files(memory_repo)
     assert (home / ".copilot" / "hooks" / "memloft.json").exists() and (home / ".claude" / "settings.json").exists()
+
+
+def test_without_claude_code_a_yes_turns_on_only_the_other_agent(
+    home: Path, memory_repo: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (home / ".copilot").mkdir()
+    (home / ".copilot" / "copilot-instructions.md").write_bytes(b"be brief\n")
+    answer(monkeypatch, "y", "y")
+    assert main(["init", URL]) == 0
+    err = capsys.readouterr().err
+    assert "You use Copilot CLI on this machine. " in err and "Sync Copilot CLI? [y/N] " in err
+    assert SHARE not in err  # with only one agent there is nothing to share
+    assert 'agents = ["copilot-cli"]' in settings_file(home)
+    assert "copilot-cli/home/copilot-instructions.md" in git_files(memory_repo)
+    assert (home / ".copilot" / "hooks" / "memloft.json").exists() and not (home / ".claude").exists()
 
 
 @pytest.mark.parametrize("lines", [("n",), ("",), ()])
@@ -1234,6 +1250,7 @@ def test_setup_asks_whether_two_agents_share_skills_and_saves_the_answer(
     assert main(["init", URL]) == 0
     err = capsys.readouterr().err
     assert err.index(QUESTION) < err.index("the same for Claude Code and Copilot CLI") < err.index(SHARE)
+    assert "Other tools put skills in ~/.agents/skills too" in err and "look through that folder first" in err
     assert saved in settings_file(home)
     assert (home / ".agents" / "skills" / "release" / "SKILL.md").exists() == (line == "y")
 
@@ -1253,6 +1270,65 @@ def test_setup_doesnt_ask_about_sharing_without_a_reason_to(
     assert main(["init", URL, "--agents", names, *(["--quiet"] if why == "quiet" else [])]) == 0
     assert SHARE not in capsys.readouterr().err
     assert settings_file(home).count("across_agents = []") == 1
+
+
+JOIN_SHARE = "Share your skills on this machine too? [y/N] "
+
+
+def set_up_first(home: Path, monkeypatch: pytest.MonkeyPatch, *options: str) -> Path:
+    """The first machine, with a skill of Claude Code's, set up with these options. Returns the second one's home."""
+    first = use_home(home / "first", monkeypatch)
+    skill = first / ".claude" / "skills" / "release" / "SKILL.md"
+    skill.parent.mkdir(parents=True)
+    skill.write_bytes(b"tag it\n")
+    monkeypatch.setenv("MEMLOFT_MACHINE_NAME", "first")
+    assert main(["init", URL, "--no-hooks", *options]) == 0
+    second = use_home(home / "second", monkeypatch)
+    (second / ".claude").mkdir()
+    monkeypatch.setenv("MEMLOFT_MACHINE_NAME", "second")
+    return second
+
+
+@pytest.mark.parametrize(("line", "shared"), [("y", True), ("", False)])
+def test_join_asks_to_share_where_other_machines_do(
+    home: Path,
+    memory_repo: Path,
+    line: str,
+    shared: bool,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    second = set_up_first(home, monkeypatch, "--across-agents", "skills")
+    capsys.readouterr()
+    answer(monkeypatch, line)
+    assert main(["join", URL, "--no-hooks"]) == 0  # with Claude Code alone
+    err = capsys.readouterr().err
+    assert "Your other machines keep your skills the same" in err and JOIN_SHARE in err
+    assert ('across_agents = ["skills"]' if shared else "across_agents = []") in settings_file(second)
+    assert (second / ".claude" / "skills" / "release" / "SKILL.md").exists() == shared
+    assert (second / ".agents" / "skills" / "release" / "SKILL.md").exists() == shared
+
+
+@pytest.mark.parametrize("why", ["nobody shares", "named", "quiet"])
+def test_join_doesnt_ask_to_share_without_a_reason_to(
+    home: Path, memory_repo: Path, why: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    second = set_up_first(home, monkeypatch, *([] if why == "nobody shares" else ["--across-agents", "skills"]))
+    answer(monkeypatch, "y")
+    options = {"named": ["--across-agents", "none"], "quiet": ["--quiet"]}.get(why, [])
+    assert main(["join", URL, "--no-hooks", *options]) == 0
+    assert JOIN_SHARE not in capsys.readouterr().err
+    assert "across_agents = []" in settings_file(second)
+
+
+def test_stopping_at_the_question_changes_nothing(
+    home: Path, memory_repo: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    second = set_up_first(home, monkeypatch, "--across-agents", "skills")
+    answer(monkeypatch)
+    monkeypatch.setattr(cli, "says_yes", lambda question: (_ for _ in ()).throw(KeyboardInterrupt))
+    assert main(["join", URL, "--no-hooks"]) == cli.STOPPED
+    assert sorted(path.name for path in (second / ".memloft").iterdir()) == []
 
 
 def test_sharing_can_be_chosen_without_a_question_and_with_one_agent(

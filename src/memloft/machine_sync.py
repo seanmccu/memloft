@@ -282,7 +282,7 @@ def state(home: Home, copy: WorkingCopy, scope: Scope, *, machine: str) -> State
         _in_order(waiting),
         _conflicts(home, scope, last),
         previews.left_out,
-        not scope.share_skills and CLAUDE in _home_folders(home, scope) and bool(_sharing(copy) - {machine}),
+        not scope.share_skills and CLAUDE in _home_folders(home, scope) and others_share(copy, machine),
     )
 
 
@@ -360,6 +360,11 @@ def record_name(machine: str) -> str:
     """The file that says a machine shares, by its name. Any character a system could refuse is written as %XX."""
     name = quote(machine, safe=" -_.")
     return f"{name if portable(name) and not name.endswith((' ', '.')) else '%' + name}.json"
+
+
+def others_share(copy: WorkingCopy, machine: str) -> bool:
+    """Whether the memory repo records that another machine shares its skills between agents."""
+    return bool(_sharing(copy) - {machine})
 
 
 def _sharing(copy: WorkingCopy) -> set[str]:

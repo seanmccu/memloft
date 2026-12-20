@@ -97,7 +97,8 @@ project, and memloft leaves it alone.
    ```
 
    If you use GitHub Copilot CLI on this machine, it first asks whether to sync that too,
-   and whether to share your skills between the two. Then it uploads the files, turns
+   and whether to share your skills between the two. Without Claude Code here, a yes
+   syncs Copilot CLI alone. Then it uploads the files, turns
    automatic sync on, and runs a first sync.
 
 ### Every other machine
@@ -110,7 +111,8 @@ project, and memloft leaves it alone.
    memloft join <repo-url>
    ```
 
-   It brings your notes to this machine, sends this machine's notes to the repo, and turns automatic sync on. If a file
+   It asks the same questions as `init`, and whether to share your skills if your other machines do. It brings your
+   notes to this machine, sends this machine's notes to the repo, and turns automatic sync on. If a file
    is different on the two machines, both versions are kept, and `join` prints its name as a conflict.
    [How to settle one](https://github.com/seanmccu/memloft/blob/main/docs/syncing.md#conflicts).
 3. **Say where your projects are, if this machine is new.** memloft only knows the projects you have used Claude Code in
