@@ -19,7 +19,7 @@ memloft syncs them through a private git repo of your own:
   one.
 - **GitHub Copilot CLI too,** if you say yes when you set memloft up: it [syncs its instructions and skills](https://github.com/seanmccu/memloft/blob/main/docs/syncing.md#github-copilot-cli),
   but not its memories, which GitHub keeps.
-- **One set of skills for all your agents,** if you turn it on: memloft [keeps your Claude Code skills the
+- **One set of skills for all your agents,** if you say yes to that too: memloft [keeps your Claude Code skills the
   same](https://github.com/seanmccu/memloft/blob/main/docs/multiple-agents.md#sharing-skills) as those in
   `~/.agents/skills`, which nearly every other agent reads.
 - **Windows, macOS and Linux.**
@@ -96,7 +96,8 @@ project, and memloft leaves it alone.
    memloft init <repo-url>
    ```
 
-   If you use GitHub Copilot CLI on this machine, it first asks whether to sync that too. Then it uploads the files, turns
+   If you use GitHub Copilot CLI on this machine, it first asks whether to sync that too,
+   and whether to share your skills between the two. Then it uploads the files, turns
    automatic sync on, and runs a first sync.
 
 ### Every other machine

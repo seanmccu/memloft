@@ -30,7 +30,7 @@ from memloft import (
     setup,
     this_machine,
 )
-from memloft.agents import AGENTS, CLAUDE_CODE, COPILOT_CLI, Agent
+from memloft.agents import AGENTS, CLAUDE, CLAUDE_CODE, COPILOT_CLI, SHARED, Agent
 from memloft.claude_hooks import HooksError
 from memloft.consolidate import ConsolidateError
 from memloft.git import GitError
@@ -42,7 +42,7 @@ from memloft.progress import CHECKING, FETCHING, Progress
 from memloft.projects import Projects
 from memloft.proposals import ANSWER, Ask, AskError, Task
 from memloft.remote import why_not_private
-from memloft.settings import Setting, Settings, SettingsError, Source, env_name, load
+from memloft.settings import Chosen, Setting, Settings, SettingsError, Source, env_name, load
 from memloft.this_machine import claude_code_is_on, hook_work, scope_of
 from memloft.working_copy import WorkingCopy
 
@@ -74,6 +74,11 @@ def parser() -> argparse.ArgumentParser:
             type=_agents,
             metavar="NAMES",
             help="the coding agents to sync on this machine, such as claude-code,copilot-cli. Without it, memloft asks",
+        )
+        p_setup.add_argument(
+            "--across-agents",
+            action="store_true",
+            help="share your skills between Claude Code and other agents. Without it, memloft asks if you use two",
         )
     _add_command(commands, "sync", "pull, merge and push everything now")
     status = _add_command(commands, "status", "show what is synced, waiting or in conflict. Changes nothing")
@@ -208,14 +213,19 @@ def progress_for(args: argparse.Namespace) -> Progress:
 def run(args: argparse.Namespace, home: Home, settings: Settings, progress: Progress) -> int:
     if args.command in ("init", "join"):
         check_settings(settings, args.url)
-        chosen = choose_agents(home, settings, args.agents, ask=can_ask() and not args.quiet)
-        if chosen is not None:
-            settings = replace(settings, agents=chosen)
+        ask = can_ask() and not args.quiet
+        agents = choose_agents(home, settings, args.agents, ask=ask)
+        if agents is not None:
+            settings = replace(settings, agents=agents)
+        share_skills = choose_to_share(home, settings, named=args.across_agents, ask=ask)
+        if share_skills is not None:
+            settings = replace(settings, share_skills=share_skills)
+        chosen = Chosen(agents, share_skills)
         for warning in moved_folders(home, settings, os.environ):
             print(f"memloft: warning: {warning}", file=sys.stderr)
         set_up = init if args.command == "init" else join
         hooks = not args.no_hooks
-        return set_up(home, settings, args.url, args.config, progress, agents=chosen, hooks=hooks, quiet=args.quiet)
+        return set_up(home, settings, args.url, args.config, progress, chosen=chosen, hooks=hooks, quiet=args.quiet)
     if args.command == "sync":
         return sync(home, settings, progress, quiet=args.quiet)
     if args.command == "status":
@@ -261,6 +271,28 @@ def choose_agents(
     return tuple(agent.name for agent in AGENTS if agent.name in wanted) if off else None
 
 
+def choose_to_share(home: Home, settings: Settings, *, named: bool, ask: bool) -> bool | None:
+    """Whether agents share their skills from now on: yes with --across-agents, or else what the user answers, if Claude
+    Code and another agent are on and used here. None if there is nothing to choose, as for choose_agents."""
+    (setting,) = (setting for setting in settings.all if setting.key == "sync.across_agents")
+    if named:
+        if setting.source is Source.ENVIRONMENT and not settings.share_skills:
+            raise SettingsError([f"{env_name(setting.key)} doesn't name skills, and --across-agents shares them"])
+        return True
+    others = [agent for agent in this_machine.agents_on(settings) if agent != CLAUDE_CODE and home.has(agent)]
+    if not ask or setting.source is not Source.DEFAULT or not settings.sync_instructions or home.repo.exists():
+        return None
+    if not others or not this_machine.claude_code_is_on(settings):
+        return None
+    names = " and ".join(agent.title for agent in (CLAUDE_CODE, *others))
+    print(
+        f"memloft can keep your skills the same for {names}: those in {CLAUDE.shown}/skills also go to "
+        f"{SHARED.shown}/skills, and the other way round. Answer the same on all of your machines.",
+        file=sys.stderr,
+    )
+    return says_yes("Share your skills between them?")
+
+
 def wants(agent: Agent) -> bool:
     """Ask whether to sync an agent. Only a clear yes is one, since it uploads files."""
     folders = " and ".join(folder.shown for folder in agent.folders)
@@ -269,8 +301,12 @@ def wants(agent: Agent) -> bool:
         "uploads them to your memory repo as they are, so look for secrets in them first.",
         file=sys.stderr,
     )
+    return says_yes(f"Sync {agent.title} too?")
+
+
+def says_yes(question: str) -> bool:
     while True:
-        print(f"Sync {agent.title} too? [y/N] ", end="", file=sys.stderr, flush=True)
+        print(f"{question} [y/N] ", end="", file=sys.stderr, flush=True)
         answer = sys.stdin.readline()
         if answer.strip().lower() in ("y", "yes"):
             return True
@@ -285,7 +321,7 @@ def init(
     config: Path | None,
     progress: Progress,
     *,
-    agents: tuple[str, ...] | None,
+    chosen: Chosen,
     hooks: bool,
     quiet: bool,
 ) -> int:
@@ -305,7 +341,7 @@ def init(
             machine=settings.machine_name,
             why_not_private=why_not_private,
             gather=collect,
-            agents=agents,
+            chosen=chosen,
             step=progress.step,
         )
     if not quiet:
@@ -321,13 +357,13 @@ def join(
     config: Path | None,
     progress: Progress,
     *,
-    agents: tuple[str, ...] | None,
+    chosen: Chosen,
     hooks: bool,
     quiet: bool,
 ) -> int:
     projects = projects_here(home, settings, progress)
     with progress.show(CHECKING):
-        setup.join(home, url, config or home.config, why_not_private=why_not_private, agents=agents, step=progress.step)
+        setup.join(home, url, config or home.config, why_not_private=why_not_private, chosen=chosen, step=progress.step)
     if not quiet:
         print(f"This machine now uses the memory repo {url}.")
     return finish_setup(home, settings, projects, config, progress, hooks=hooks, quiet=quiet)

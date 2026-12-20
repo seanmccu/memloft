@@ -30,15 +30,18 @@ The details are in [syncing.md](syncing.md).
 ## Sharing skills
 
 Nearly every coding agent reads your skills from `~/.agents/skills`. Claude Code reads only `~/.claude/skills`. memloft can
-keep the two the same, so that you write a skill once. Put this in `~/.memloft/config.toml` **on each of your machines**,
-then run `memloft sync`:
+keep the two the same, so that you write a skill once.
+
+If you sync Claude Code and Copilot CLI, `memloft init` and `memloft join` ask whether to share your skills. For another
+agent, such as Codex or Cursor, add `--across-agents` to the command. On a machine that is set up already, put this in
+`~/.memloft/config.toml`, then run `memloft sync`:
 
 ```toml
 [sync]
 across_agents = ["skills"]
 ```
 
-You change nothing in the agents' own settings. From then on:
+**Do it on each of your machines.** You change nothing in the agents' own settings. From then on:
 
 - **Both folders have the same skills, on every machine that shares.** Add, change or delete a skill in either one, and
   the next sync does the same in the other.

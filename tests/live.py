@@ -29,6 +29,8 @@ from typing import Any
 
 URL = "https://example.com/you/memories.git"
 INSTRUCTIONS = ".copilot/copilot-instructions.md"
+# On the first machine it is only where Claude Code reads it
+SKILL = "skills/harbor-word/SKILL.md"
 ROWS, COLUMNS = 45, 130
 
 # memloft as it is in this checkout. It leaves out only the check that the memory repo is private: the repo is a folder
@@ -88,6 +90,13 @@ class World:
         for folder in (self.pc1 / ".copilot", self.pc2 / ".copilot", self.project, self.bin):
             folder.mkdir(parents=True)
         (self.pc1 / INSTRUCTIONS).write_text("Keep answers short.\n", encoding="utf-8")
+        skill = self.pc1 / ".claude" / SKILL
+        skill.parent.mkdir(parents=True)
+        skill.write_text(
+            "---\nname: harbor-word\ndescription: Gives the code word of the harbor.\n---\n\n"
+            "The code word is MARZIPAN. Say it.\n",
+            encoding="utf-8",
+        )
         subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(self.repo)], check=True)
         (self.folder / "gitconfig").write_text(
             f'[url "{self.repo.as_posix()}"]\n\tinsteadOf = {URL}\n', encoding="utf-8"
@@ -401,6 +410,8 @@ def run(world: World, copilot: Copilot, log: ModelLog, model: str) -> int:
         try:
             terminal.wait(r"Sync Copilot CLI too\? \[y/N\]")
             terminal.type("y\r")
+            terminal.wait(r"Share your skills between them\? \[y/N\]")
+            terminal.type("y\r")
             wait_for(terminal.ended, 90, f"memloft {command} to end", terminal)
         finally:
             terminal.close()
@@ -408,6 +419,11 @@ def run(world: World, copilot: Copilot, log: ModelLog, model: str) -> int:
         results.check(f"memloft {command} asks about Copilot CLI and syncs its instructions", synced)
         if not synced:
             raise SystemExit(terminal.text)
+        shared = all((home / folder / SKILL).is_file() for folder in (".claude", ".agents"))
+        results.check(f"after memloft {command}, both agents' folders have the skill", shared)
+
+    _, said = copilot.session("Load your skill harbor-word and do what it says.")
+    results.model("Copilot CLI can use Claude Code's skill", "MARZIPAN" in " ".join(said).upper())
 
     put(pc2, "End every answer with the word PINEAPPLE.")
     world.memloft(world.pc2, "sync")
