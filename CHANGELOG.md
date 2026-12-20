@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Features
+  - `memloft consolidate` also settles conflicts in Copilot CLI's instructions and skills ([#122](https://github.com/seanmccu/memloft/pull/122))
   - Syncs GitHub Copilot CLI's instructions and skills, if you turn it on ([#120](https://github.com/seanmccu/memloft/pull/120))
 
 ## 0.1.0 - 2026-12-19
