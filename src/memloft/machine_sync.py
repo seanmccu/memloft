@@ -10,8 +10,8 @@ from datetime import UTC, datetime
 from enum import StrEnum
 from functools import partial
 
-from memloft import index, lock, manifest, personal
-from memloft.agents import CLAUDE, CLAUDE_CODE, Folder, folders_on
+from memloft import files, index, lock, manifest, personal
+from memloft.agents import AGENTS, CLAUDE, CLAUDE_CODE, COPILOT, SHARED, Folder, folders_of
 from memloft.allowlist import INDEX
 from memloft.files import is_a_link
 from memloft.git import GitError
@@ -40,9 +40,19 @@ from memloft.working_copy import WorkingCopy
 
 # Where a project's notes are, as docs/cli.md writes it
 NOTES = "memory/"
+# Copilot CLI's instructions in files of their own are what rules are to Claude Code
+INSTRUCTIONS = replace(RULES, folder=COPILOT, name="instructions")
 # The folders where the user keeps rules and skills, in those that agents read
-TREES = (RULES, SKILLS)
-RULE_FILES, SKILL_FILES = (f"{tree.name}/" for tree in (RULES, SKILLS))
+TREES = (RULES, SKILLS, INSTRUCTIONS, replace(SKILLS, folder=COPILOT), replace(SKILLS, folder=SHARED))
+SKILL_FILES = f"{SKILLS.name}/"
+
+# In a folder of an agent without notes, once its files have synced. If the folder was deleted and the agent made it
+# again, this is gone too. Then nobody deleted the files one by one, and they come back.
+MARK = ".memloft-synced"
+ABOUT_MARK = (
+    b"memloft synced the files in this folder. If this file is gone, memloft takes the folder for a new one, and "
+    b"brings back what is missing.\n"
+)
 
 # What to tell the user when Report.started_over
 STARTED_OVER = (
@@ -211,9 +221,14 @@ def sync(
                 # Another machine pushed in the meantime: merge with that too
         done = replace(new, commit=copy.upstream(), last_sync=now().strftime("%Y-%m-%dT%H:%M:%SZ"))
         manifest.save(home.manifest, done)
+        # Last: with the mark there and an older manifest, a file that isn't back yet would look deleted
+        _leave_marks(home, scope, done)
     sent = {change for change in report.changes if change.origin is Side.MACHINE}
     return replace(
-        report, changes=_in_order(arrived | sent), conflicts=_conflicts(scope, new), started_over=last is not saved
+        report,
+        changes=_in_order(arrived | sent),
+        conflicts=_conflicts(home, scope, new),
+        started_over=last is not saved,
     )
 
 
@@ -225,6 +240,22 @@ def _last_sync(saved: Manifest, copy: WorkingCopy) -> Manifest:
     return Manifest(saved.repo_url, last_sync=saved.last_sync)
 
 
+def _without_new_folders(home: Home, scope: Scope, last: Manifest) -> Manifest:
+    """The last sync, without what it says of a folder that was made again since."""
+    for folder in _home_folders(home, scope):
+        if folder != CLAUDE and not (home.of(folder) / MARK).exists():
+            last = last.without(folder)
+    return last
+
+
+def _leave_marks(home: Home, scope: Scope, last: Manifest) -> None:
+    for folder in _home_folders(home, scope):
+        pairs = [home_pair(folder), *(tree.pair for tree in _trees(folder))]
+        root = home.of(folder)
+        if folder != CLAUDE and any(map(last.entries, pairs)) and root.is_dir() and not (root / MARK).exists():
+            files.replace(root / MARK, ABOUT_MARK)
+
+
 def state(home: Home, copy: WorkingCopy, scope: Scope) -> State:
     """What waits to sync and what is in conflict. Uses no network and changes nothing."""
     last = _last_sync(manifest.load(home.manifest, copy.url()), copy)
@@ -234,7 +265,7 @@ def state(home: Home, copy: WorkingCopy, scope: Scope) -> State:
         last.repo_url,
         last.last_sync,
         _in_order(waiting),
-        _conflicts(scope, last),
+        _conflicts(home, scope, last),
         previews.left_out,
     )
 
@@ -264,9 +295,10 @@ def look_ahead(
 def _merge(home: Home, copy: WorkingCopy, scope: Scope, last: Manifest) -> tuple[Manifest, Report]:
     """Sync every file with the working copy. The manifest keeps what it has of an agent that is off, so that the first
     sync once it is on again goes on from there."""
+    last = _without_new_folders(home, scope, last)
     results: list[tuple[_Group, Result | personal.Result]] = []
     # First, since the notes a sync brings back would hide that ~/.claude was started over
-    for folder in _home_folders(scope):
+    for folder in _home_folders(home, scope):
         root, whole = home.of(folder), _Group(None, "", folder.shown)
         if folder.file:
             last, result = sync_own_file(folder, root, copy.files, last)
@@ -292,9 +324,11 @@ def _merge(home: Home, copy: WorkingCopy, scope: Scope, last: Manifest) -> tuple
     )
 
 
-def _home_folders(scope: Scope) -> tuple[Folder, ...]:
-    """The folders to sync the user's own files in."""
-    return folders_on(scope.agents) if scope.instructions else ()
+def _home_folders(home: Home, scope: Scope) -> tuple[Folder, ...]:
+    """The folders to sync the user's own files in: those of the agents that are on and used on this machine."""
+    if not scope.instructions:
+        return ()
+    return folders_of([agent for agent in AGENTS if agent.name in scope.agents and home.has(agent)])
 
 
 def _trees(folder: Folder) -> list[Tree]:
@@ -319,12 +353,15 @@ def _keep_flags(earlier: Manifest, new: Manifest) -> Manifest:
 
 def _message(report: Report) -> str:
     sent = [change.file for change in report.changes if change.origin is Side.MACHINE]
-    at_home = {original_name(file.path) for file in sent if file.project is None}
-    parts = sorted(path for path in at_home if not path.startswith((RULE_FILES, SKILL_FILES)))
-    for what, folder in (("rules", RULE_FILES), ("skills", SKILL_FILES)):
-        found = [path for path in at_home if path.startswith(folder)]
-        if found:
-            parts.append(found[0] if len(found) == 1 else f"{len(found)} {what}")
+    at_home = {replace(file, path=original_name(file.path)) for file in sent if file.project is None}
+    parts = sorted(file.path for file in at_home if "/" not in file.path)
+    for what, folder in (("rules", RULES), ("instructions files", INSTRUCTIONS), ("skills", SKILLS)):
+        found = [file for file in at_home if file.path.startswith(f"{folder.name}/")]
+        if len(found) == 1:
+            # Two agents can have a skill of the same name
+            parts.append(found[0].path if found[0].home == CLAUDE.shown else str(found[0]))
+        elif found:
+            parts.append(f"{len(found)} {what}")
     for what, are_notes in (("the notes", True), ("the personal files", False)):
         projects = sorted({f.project for f in sent if f.project and f.path.startswith(NOTES) is are_notes})
         if projects:
@@ -334,7 +371,8 @@ def _message(report: Report) -> str:
 
 def _previews(home: Home, copy: WorkingCopy, scope: Scope, last: Manifest) -> _Previews:
     """What a sync would do."""
-    own = _home_folders(scope)
+    last = _without_new_folders(home, scope, last)
+    own = _home_folders(home, scope)
     claude_code = CLAUDE_CODE.name in scope.agents
     projects, checkouts = (scope.projects, scope.checkouts) if claude_code else ({}, {})
     places = [folder.repo_home for folder in own]
@@ -360,8 +398,8 @@ def _previews(home: Home, copy: WorkingCopy, scope: Scope, last: Manifest) -> _P
         local = preview_checkouts(stored[project_folder(project)], project, paths, last)
         previews.files.append((_Group(project, ""), local.files))
         previews.left_out.update({File(project, name): why for name, why in local.left_out.items()})
-    for group, files in previews.files:
-        previews.left_out.update({group.file(name): why for name, why in files.left_out.items()})
+    for group, preview in previews.files:
+        previews.left_out.update({group.file(name): why for name, why in preview.left_out.items()})
     return previews
 
 
@@ -399,10 +437,10 @@ def _edits(home: Home, group: _Group, preview: Preview) -> list[Edit]:
     return edits
 
 
-def _conflicts(scope: Scope, last: Manifest) -> tuple[File, ...]:
+def _conflicts(home: Home, scope: Scope, last: Manifest) -> tuple[File, ...]:
     """Every conflict the manifest knows of, but for those of an agent that is off."""
     found: list[File] = []
-    for folder in _home_folders(scope):
+    for folder in _home_folders(home, scope):
         found += [File(None, name, folder.shown) for name in waiting_conflicts(last.entries(home_pair(folder)))]
         for tree in _trees(folder):
             found += [_group(tree).file(name) for name in waiting_conflicts(last.entries(tree.pair))]

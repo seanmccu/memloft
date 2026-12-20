@@ -17,10 +17,12 @@ memloft syncs them through a private git repo of your own:
   pull request. Nothing changes on your machines until you merge it.
 - **It is also a backup,** with the full history of every note, in a repo only you can read. memloft refuses a public
   one.
+- **GitHub Copilot CLI too,** if you turn it on: memloft [syncs its instructions and skills](https://github.com/seanmccu/memloft/blob/main/docs/syncing.md#github-copilot-cli),
+  but not its memories, which GitHub keeps.
 - **Windows, macOS and Linux.**
 
 **What it's not for:** sharing notes with other people, Claude Code's settings or past conversations, and coding agents
-other than Claude Code.
+other than Claude Code and Copilot CLI.
 
 [Getting started](#getting-started) · [What is synced](#what-is-synced) · [How it works](#how-it-works) ·
 [Commands](#commands) · [Settings](#settings) · [Security](#security) · [All the docs](#docs) ·
@@ -142,15 +144,19 @@ If something doesn't work, see [troubleshooting.md](https://github.com/seanmccu/
 | your instructions for every project | `~/.claude/CLAUDE.md` |
 | your rules | the `.md` files in `~/.claude/rules` |
 | your skills that are only a `SKILL.md` | `~/.claude/skills/<name>/SKILL.md` |
+| **with Copilot CLI turned on:** your instructions for it | `~/.copilot/copilot-instructions.md`, and the `.instructions.md` files in `~/.copilot/instructions` |
+| **with Copilot CLI turned on:** its skills that are only a `SKILL.md` | `~/.copilot/skills/<name>/SKILL.md` and `~/.agents/skills/<name>/SKILL.md` |
 
 | Never synced | Why |
 |---|---|
 | Claude Code's settings: `settings.json`, `settings.local.json` | they can hold secrets, and hooks that would run on every machine |
+| Copilot's memories | GitHub keeps them, not your machine, and has no way to export them |
+| Copilot CLI's settings: `settings.json`, `providers.json` and others | they can hold secrets, such as API keys |
 | sign-ins and credentials | they are secrets |
 | transcripts of your conversations | they aren't memories |
 | what is committed in a project | git brings it to every clone already |
 | skills with scripts or other files | scripts would reach every machine without anybody looking at them |
-| anything else in `~/.claude` | memloft only takes what is on its list, so a file a later Claude Code adds stays where it is |
+| anything else in `~/.claude`, `~/.copilot` or `~/.agents` | memloft only takes what is on its list, so a file a later version adds stays where it is |
 
 `memloft status` names the projects and files it leaves out, and why. The details are in
 [syncing.md](https://github.com/seanmccu/memloft/blob/main/docs/syncing.md).
@@ -199,6 +205,9 @@ folders = ["~/git", "~/work"]    # where to look for projects you haven't used C
 [sync]
 instructions = false             # leave CLAUDE.md, rules and skills alone, if a dotfiles tool manages them
 ```
+
+To sync Copilot CLI's instructions and skills too, add `agents = ["claude-code", "copilot-cli"]` under `[sync]`, on each
+machine.
 
 Every setting: [cli.md](https://github.com/seanmccu/memloft/blob/main/docs/cli.md#settings).
 

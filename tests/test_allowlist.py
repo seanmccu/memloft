@@ -1,6 +1,6 @@
 import pytest
 
-from memloft.agents import Folder
+from memloft.agents import COPILOT, SHARED, Folder
 from memloft.allowlist import allowed
 
 
@@ -65,3 +65,28 @@ def test_each_folder_has_an_allowlist_of_its_own() -> None:
     assert not allowed("OTHER.md")
     assert not allowed("CLAUDE.md", other)
     assert allowed("projects/MEMORY.md", other)  # only Claude Code makes an index of that name
+
+
+@pytest.mark.parametrize(
+    ("path", "copilot", "shared"),
+    [
+        ("copilot-instructions.md", True, False),
+        ("copilot-instructions.conflict-1f0c5a7e9b21.md", True, False),
+        ("instructions/style.instructions.md", True, False),
+        ("instructions/code/python.instructions.md", True, False),
+        ("instructions/style.instructions.conflict-1f0c5a7e9b21.md", True, False),
+        ("instructions/notes.md", False, False),  # Copilot CLI doesn't load it either
+        ("skills/release/SKILL.md", True, True),
+        ("skills/release/SKILL.conflict-1f0c5a7e9b21.md", True, True),
+        ("skills/release/run.sh", False, False),
+        ("providers.json", False, False),  # it keeps API keys as plain text
+        ("settings.json", False, False),
+        ("config.json", False, False),
+        ("mcp-config.json", False, False),
+        ("hooks/memloft.json", False, False),
+        ("session-state/1/plan.md", False, False),
+        ("CLAUDE.md", False, False),
+    ],
+)
+def test_what_is_synced_of_copilot_cli(path: str, copilot: bool, shared: bool) -> None:
+    assert (allowed(path, COPILOT), allowed(path, SHARED)) == (copilot, shared)

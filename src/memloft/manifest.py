@@ -60,6 +60,11 @@ class Manifest:
         another folder in the repo, where its notes are new, not deleted."""
         return self.folders.get(pair, {})
 
+    def without(self, folder: Folder) -> "Manifest":
+        """As if nothing in this folder had ever synced."""
+        inside = f"{folder.repo_home}/"
+        return replace(self, folders={p: e for p, e in self.folders.items() if not f"{p.repo}/".startswith(inside)})
+
     def updated(self, pair: Pair, entries: Entries) -> "Manifest":
         others = {p: e for p, e in self.folders.items() if p.machine != pair.machine}
         return replace(self, folders={**others, pair: entries})

@@ -9,7 +9,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 
 from memloft import hook_state
-from memloft.agents import Folder
+from memloft.agents import CLAUDE_CODE, Folder
 from memloft.allowlist import allowed
 from memloft.git import GitError
 from memloft.home import Home
@@ -144,7 +144,10 @@ def _pull(event: Event, home: Home, work: Work) -> Answer:
     if not arrived:
         return Answer(for_user=said)
     project = work.project(event.folder)
-    return Answer(describe(change for change in arrived if change.file.project in (project, None)), said)
+    # Another agent's files are nothing to Claude
+    homes = {folder.shown for folder in CLAUDE_CODE.folders}
+    mine = (c for c in arrived if (c.file.home in homes if c.file.project is None else c.file.project == project))
+    return Answer(describe(mine), said)
 
 
 def _worth_saying(home: Home, done: Report) -> tuple[str, ...]:

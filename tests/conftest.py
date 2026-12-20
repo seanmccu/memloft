@@ -16,8 +16,8 @@ LATER = {
         "codex/home/AGENTS.conflict-0123456789ab.md",
         "codex/repos/github.com/you/app/memory/build.md",
         "codex/repos/github.com/you/app/memory/build.conflict-0123456789ab.md",
-        "agents/home/skills/release/SKILL.md",
-        "agents/home/skills/release/run.sh",
+        "later-agents/home/skills/release/SKILL.md",
+        "later-agents/home/skills/release/run.sh",
         "claude-code/home/agent-memory/reviewer/MEMORY.md",
         "claude-code/home/agent-memory/reviewer/style.md",
         "claude-code/home/agent-memory/reviewer/style.conflict-0123456789ab.md",
@@ -26,7 +26,7 @@ LATER = {
         "claude-code/repos/github.com/you/app/instances/reviewer/notes/build.conflict-0123456789ab.md",
         "claude-code/repos/github.com/you/app/instances/reviewer/settings.json",
     )
-} | {f"{agent}/.gitattributes": b"* -text\n" for agent in ("codex", "agents")}
+} | {f"{agent}/.gitattributes": b"* -text\n" for agent in ("codex", "later-agents")}
 
 
 class Terminal(io.StringIO):

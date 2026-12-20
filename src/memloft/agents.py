@@ -1,7 +1,7 @@
 """What memloft has to know about a coding agent to sync its files: where they are, which of them leave the machine,
 where they go in the memory repo, and which hooks run memloft.
 
-For now that is only Claude Code. How its files are read, compared and written is in the other modules."""
+How its files are read, compared and written is in the other modules."""
 
 from collections.abc import Collection, Mapping
 from dataclasses import dataclass
@@ -38,15 +38,23 @@ class Folder:
 @dataclass(frozen=True)
 class Agent:
     name: str  # as the settings and the commands write it
+    title: str  # as its makers do
     folders: tuple[Folder, ...]  # what it reads. Its own comes first
     settings: str  # the file in its own folder that its hooks are in. It isn't synced
     # The events memloft uses, and how many seconds the agent gives each hook before it goes on without it. Cutting a
     # sync off loses nothing: the next one finishes it
     hooks: Mapping[str, int]
+    moved_by: str  # the environment variable that tells it to keep its own folder somewhere else
+
+    @property
+    def own(self) -> Folder:
+        return self.folders[0]
 
 
 # Second versions, from conflicts, end like this
 SECOND = f".conflict-{'[0-9a-f]' * 12}*.md"
+
+SKILLS = ("skills/*/SKILL.md", f"skills/*/SKILL{SECOND}")
 
 CLAUDE = Folder(
     name="claude-code",
@@ -55,29 +63,55 @@ CLAUDE = Folder(
         "projects/*/memory/*.md",
         "CLAUDE.md",
         f"CLAUDE{SECOND}",
-        "skills/*/SKILL.md",
-        f"skills/*/SKILL{SECOND}",
+        *SKILLS,
         # The second version of one is a rule of its own to Claude Code, and to this
         "rules/**/*.md",
     ),
     file="CLAUDE.md",
 )
 
+COPILOT = Folder(
+    name="copilot-cli",
+    path=".copilot",
+    patterns=(
+        "copilot-instructions.md",
+        f"copilot-instructions{SECOND}",
+        "instructions/**/*.instructions.md",
+        f"instructions/**/*.instructions{SECOND}",
+        *SKILLS,
+    ),
+    file="copilot-instructions.md",
+)
+
+# No agent's own: several read it
+SHARED = Folder(name="agents", path=".agents", patterns=SKILLS)
+
 CLAUDE_CODE = Agent(
     name="claude-code",
+    title="Claude Code",
     folders=(CLAUDE,),
     settings="settings.json",
     hooks={"SessionStart": 60, "Stop": 60},
+    moved_by="CLAUDE_CONFIG_DIR",
+)
+
+COPILOT_CLI = Agent(
+    name="copilot-cli",
+    title="Copilot CLI",
+    folders=(COPILOT, SHARED),
+    settings="hooks/memloft.json",
+    hooks={},
+    moved_by="COPILOT_HOME",
 )
 
 # Every agent memloft knows. The user turns each one on with the setting sync.agents
-AGENTS = (CLAUDE_CODE,)
+AGENTS = (CLAUDE_CODE, COPILOT_CLI)
 
 # Every folder they read, each once
 FOLDERS = tuple(dict.fromkeys(folder for agent in AGENTS for folder in agent.folders))
 
 
-def folders_on(names: Collection[str]) -> tuple[Folder, ...]:
-    """The folders that the agents with these names read, each once."""
-    on = {folder for agent in AGENTS if agent.name in names for folder in agent.folders}
-    return tuple(folder for folder in FOLDERS if folder in on)
+def folders_of(agents: Collection[Agent]) -> tuple[Folder, ...]:
+    """The folders that these agents read, each once."""
+    read = {folder for agent in agents for folder in agent.folders}
+    return tuple(folder for folder in FOLDERS if folder in read)

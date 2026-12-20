@@ -44,7 +44,8 @@ those stay in `~/.memloft`. If the settings name a different memory repo than th
 stops with an error.
 
 memloft looks for Claude Code's files only in `~/.claude`. If the environment variable `CLAUDE_CONFIG_DIR` names another
-folder, every command but `hooks run` warns that it isn't looked at.
+folder, every command but `hooks run` warns that it isn't looked at. The same goes for Copilot CLI, `~/.copilot` and
+`COPILOT_HOME`, if Copilot CLI is on.
 
 ## What never happens
 
@@ -59,6 +60,7 @@ No option turns these off:
   things there, which stay on the machine: the folders recorded in session transcripts, to find each project's checkout,
   Claude Code's records of notes it moved to the user's account, and `settings.json`, for memloft's own hooks.
 - **Sending any other file from a checkout** than `CLAUDE.local.md`, or that one where the project has it committed.
+- **Sending anything from `~/.copilot` or `~/.agents` that isn't on their [allowlists](design.md#copilot-cli).**
 - **Sending Claude Code's settings,** [wherever they are](design.md#settings-files): `settings.json` or
   `settings.local.json`.
 
@@ -172,6 +174,9 @@ The user's skills sync the same way too, with the same setting: the `SKILL.md` o
 `~/.claude/skills`. A skill that [has other files or is a link](design.md#skills) stays as it is on both sides, with a
 warning that names its folder.
 
+With `copilot-cli` in [`sync.agents`](#settings), the instructions and skills of [Copilot CLI](syncing.md#github-copilot-cli)
+sync the same way too, on a machine that has a `~/.copilot` folder.
+
 Each checkout's `CLAUDE.local.md` syncs the same way too, with the project's other checkouts, except that deleting it
 doesn't count: it comes back, since `git clean` or a new clone can take it away. Empty it instead. A file memloft creates
 in a checkout is added to its `.git/info/exclude`, so that git doesn't offer to commit it.
@@ -199,6 +204,8 @@ memloft status [--json]
 Shows the memory repo, the last sync, each project on this machine, what waits to sync, the conflicts, and the files
 memloft [doesn't sync](design.md#how-a-sync-compares), each with the reason. It doesn't use the network: what waits in
 the repo is as of the last time memloft fetched it. `memloft diff` looks now.
+
+It says which agents are off, if they are used on this machine, and which are on but aren't used here.
 
 It works before `init` or `join` too. It then lists the projects it finds, and `repo` is `null`.
 
@@ -404,8 +411,8 @@ memloft reads settings from three places. A later one wins:
 | `repo.url` | `MEMLOFT_REPO_URL` | none | the memory repo; `init` and `join` write it |
 | `machine.name` | `MEMLOFT_MACHINE_NAME` | the computer's host name | what this machine is called in `status` and in the memory repo's history |
 | `checkouts.folders` | `MEMLOFT_CHECKOUTS_FOLDERS` | empty | folders to search for checkouts Claude Code hasn't opened on this machine yet, up to four levels down, so their memories are there when it does |
-| `sync.agents` | `MEMLOFT_SYNC_AGENTS` | `claude-code` | the coding agents whose files are synced; `claude-code` is the only one memloft knows. One that isn't in the list is [left alone](#turning-an-agent-off) |
-| `sync.instructions` | `MEMLOFT_SYNC_INSTRUCTIONS` | `true` | whether the instructions the user writes for every project are synced: `~/.claude/CLAUDE.md`, the rules in `~/.claude/rules` and the skills in `~/.claude/skills`; `false` if something else, such as a dotfiles tool, already manages them |
+| `sync.agents` | `MEMLOFT_SYNC_AGENTS` | `claude-code` | the coding agents whose files are synced; memloft knows `claude-code` and [`copilot-cli`](syncing.md#github-copilot-cli). One that isn't in the list is [left alone](#turning-an-agent-off) |
+| `sync.instructions` | `MEMLOFT_SYNC_INSTRUCTIONS` | `true` | whether the instructions the user writes for every project are synced: `~/.claude/CLAUDE.md`, the rules in `~/.claude/rules` and the skills in `~/.claude/skills`, and everything memloft syncs of Copilot CLI; `false` if something else, such as a dotfiles tool, already manages them |
 
 ```toml
 [repo]
@@ -440,4 +447,5 @@ every one off. The other machines have a setting of their own.
 ## Leaving
 
 There is no command to leave a memory repo. Run `memloft sync` so nothing is left waiting, then `memloft hooks remove`,
-then delete `~/.memloft`. Claude Code's own files stay where they are.
+then delete `~/.memloft`. Claude Code's own files stay where they are, and so do Copilot CLI's. The file
+`.memloft-synced` in `~/.copilot` and `~/.agents` can go too.

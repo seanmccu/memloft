@@ -150,12 +150,14 @@ def test_unknown_keys_and_variables_are_warnings() -> None:
 
 def test_an_agent_is_on_if_its_name_is_listed() -> None:
     assert settled().agents == settled({"sync": {"agents": ["claude-code"]}}).agents == ("claude-code",)
+    both = settled({"sync": {"agents": ["copilot-cli", "claude-code"]}})
+    assert (both.agents, both.warnings) == (("claude-code", "copilot-cli"), ())
     off = settled({"sync": {"agents": []}})
     assert (off.agents, off.warnings) == ((), ())
 
 
 def test_an_agent_memloft_doesnt_know_is_a_warning_and_the_others_stay_on() -> None:
-    says = "has 'codex', which isn't an agent memloft knows: it knows claude-code"
+    says = "has 'codex', which isn't an agent memloft knows: it knows claude-code, copilot-cli"
     listed = settled({"sync": {"agents": ["codex", "claude-code"]}})
     assert (listed.agents, listed.warnings) == (("claude-code",), (f"config.toml: sync.agents {says}",))
     named = settled({}, {"MEMLOFT_SYNC_AGENTS": "codex"})
