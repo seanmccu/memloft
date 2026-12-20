@@ -685,6 +685,11 @@ def test_skills_are_shared_if_the_setting_says_so_and_status_warns_where_it_does
     assert main(["status"]) == 0
     assert capsys.readouterr().err == ""
     monkeypatch.delenv("MEMLOFT_SYNC_ACROSS_AGENTS")
+    # Not about itself: it stops sharing at its next sync
+    assert main(["status", "--json"]) == 0
+    assert capsys.readouterr().err == ""
+    # As another machine would see it
+    monkeypatch.setenv("MEMLOFT_MACHINE_NAME", "other")
     assert main(["status", "--json"]) == 0
     assert "another machine shares its skills between agents, and this one doesn't" in capsys.readouterr().err
 

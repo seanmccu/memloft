@@ -67,8 +67,8 @@ def problem(files: dict[str, bytes], *changes: dict[str, Any], claude_md: bool =
         ("copilot-cli/home/CLAUDE.md", None),
         ("copilot-cli/home/skills/release/SKILL.md", "copilot-cli skills"),
         ("copilot-cli/repos/github.com/you/app/memory/a.md", None),
-        ("agents/home/skills/release/SKILL.md", "agents skills"),
-        ("agents/home/copilot-instructions.md", None),
+        ("shared/home/skills/release/SKILL.md", "shared skills"),
+        ("shared/home/copilot-instructions.md", None),
     ],
 )
 def test_the_files_consolidation_is_about(path: str, project: str | None) -> None:
@@ -130,11 +130,11 @@ def test_a_question_about_rules_has_claude_md_and_only_the_rules_in_conflict() -
 def test_copilot_clis_files_are_settled_by_themselves() -> None:
     own, style = "copilot-cli/home/copilot-instructions.md", "copilot-cli/home/instructions/style.instructions.md"
     second = "copilot-cli/home/instructions/style.instructions.conflict-0123456789ab.md"
-    shared, other = "agents/home/skills/release/SKILL.md", "agents/home/skills/release/SKILL.conflict-0123456789ab.md"
+    shared, other = "shared/home/skills/release/SKILL.md", "shared/home/skills/release/SKILL.conflict-0123456789ab.md"
     files = {own: b"Be kind.\n", style: b"Use tabs.\n", second: b"Use spaces.\n", CLAUDE_MD: b"Be brief.\n"}
     files |= {shared: b"Tag it.\n", other: b"Publish it.\n", f"{APP}/build.md": BUILD}
     tasks = find_tasks(files)
-    assert tasks == [Task("agents skills", conflicts=(other,)), Task("copilot-cli", conflicts=(second,))]
+    assert tasks == [Task("copilot-cli", conflicts=(second,)), Task("shared skills", conflicts=(other,))]
     asked: list[str] = []
 
     def ask(question: str) -> Any:
@@ -142,8 +142,8 @@ def test_copilot_clis_files_are_settled_by_themselves() -> None:
         return {"changes": []}
 
     consolidate(files, tasks, ask, claude_md=True)
-    skills, instructions = asked
-    assert "agents/home/skills/<name>/SKILL.md holds steps" in skills and "Publish it." in skills
+    instructions, skills = asked
+    assert "shared/home/skills/<name>/SKILL.md holds steps" in skills and "Publish it." in skills
     assert "another coding agent, GitHub Copilot CLI" in instructions and "Use spaces." in instructions
     for question in asked:
         # A note of Claude Code's doesn't become an instruction of another agent's, or the other way round

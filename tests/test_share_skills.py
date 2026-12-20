@@ -74,7 +74,7 @@ def test_a_skill_in_either_folder_reaches_both_on_every_machine(machines: tuple[
         ("~/.claude/skills/review/SKILL.md", "added", "repo"),
     }
     assert last_message(first) == "Sync 2 skills"
-    assert stored(first) == {"agents/home/skills/release/SKILL.md", "agents/home/skills/review/SKILL.md"}
+    assert stored(first) == {"shared/home/skills/release/SKILL.md", "shared/home/skills/review/SKILL.md"}
     second.sync()
     assert skills(second, CLAUDES) == skills(second, EVERYONES) == {"release": b"tag it\n", "review": b"read it\n"}
     settled(first, second)
@@ -210,7 +210,7 @@ def test_turning_it_on_leaves_what_machines_that_dont_share_use(machines: tuple[
     shutil.rmtree(first.home.user / CLAUDES / "release")
     first.sync()
     assert skills(first, CLAUDES) == skills(first, EVERYONES) == {"review": b"read it\n"}
-    assert stored(first) == {"claude-code/home/skills/release/SKILL.md", "agents/home/skills/review/SKILL.md"}
+    assert stored(first) == {"claude-code/home/skills/release/SKILL.md", "shared/home/skills/review/SKILL.md"}
 
     # The other machine loses nothing, hears that it is the odd one out, and can still use its own
     assert second.sync().changes == ()
@@ -225,6 +225,13 @@ def test_turning_it_on_leaves_what_machines_that_dont_share_use(machines: tuple[
     settled(first, second)
 
 
+def records(machine: Machine) -> set[str]:
+    """The files in the memory repo that say a machine shares."""
+    copy = machine_sync.open_repo(machine.home, URL)
+    copy.pull()
+    return set(copy.stored([SHARING])[SHARING])
+
+
 def test_the_memory_repo_says_so_even_if_no_skill_moved(machines: tuple[Machine, Machine]) -> None:
     first, _ = machines
     for folder in BOTH:
@@ -234,11 +241,65 @@ def test_the_memory_repo_says_so_even_if_no_skill_moved(machines: tuple[Machine,
     first.scope = on
     assert first.sync().changes == ()
     assert last_message(first) == "Share skills between agents"
+    assert records(first) == {"first.json"}
     copy = machine_sync.open_repo(first.home, URL)
-    assert copy.holds(SHARING)
     last = copy.upstream()
     first.sync()
     assert copy.upstream() == last
+
+
+def test_a_machine_that_stops_sharing_takes_its_record_away(machines: tuple[Machine, Machine]) -> None:
+    first, second = machines
+    write(first, CLAUDES, "release", b"tag it\n")
+    first.sync()
+    second.sync()
+    assert records(first) == {"first.json", "second.json"}
+    assert not first.state().others_share and not second.state().others_share
+
+    second.scope = replace(second.scope, share_skills=False)
+    second.sync()
+    assert records(second) == {"first.json"}
+    assert second.state().others_share and not first.state().others_share
+
+    # Once nobody shares, nobody is warned: not even the machine that shared last
+    first.scope = replace(first.scope, share_skills=False)
+    assert first.sync().changes == ()
+    assert last_message(first) == "Stop sharing skills between agents"
+    second.sync()
+    assert records(first) == set()
+    assert not first.state().others_share and not second.state().others_share
+
+
+def test_turning_it_off_brings_back_a_skill_deleted_while_it_was_on(machines: tuple[Machine, Machine]) -> None:
+    """As docs/multiple-agents.md says: while a machine shares, the skills it had to itself in the memory repo stay as
+    they were, and turning it off goes on from them."""
+    first, _ = machines
+    on, first.scope = first.scope, replace(first.scope, share_skills=False)
+    write(first, CLAUDES, "release", b"tag it\n")
+    first.sync()
+    first.scope = on
+    first.sync()
+    shutil.rmtree(first.home.user / CLAUDES / "release")
+    first.sync()
+    assert skills(first, CLAUDES) == skills(first, EVERYONES) == {}
+
+    first.scope = replace(on, share_skills=False)
+    assert shown(first.sync().changes) == {("~/.claude/skills/release/SKILL.md", "added", "repo")}
+    assert skills(first, CLAUDES) == {"release": b"tag it\n"}
+
+
+@pytest.mark.parametrize(
+    ("machine", "file"),
+    [
+        ("laptop-7", "laptop-7.json"),
+        ("Sam's PC", "Sam%27s PC.json"),
+        ("a/b:c", "a%2Fb%3Ac.json"),
+        ("con", "%con.json"),
+        ("work.", "%work..json"),
+    ],
+)
+def test_each_machine_has_a_record_every_system_can_hold(machine: str, file: str) -> None:
+    assert machine_sync.record_name(machine) == file
 
 
 def test_consolidation_sees_the_shared_skills_and_not_the_old_ones(tmp_path: Path) -> None:
