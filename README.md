@@ -19,6 +19,9 @@ memloft syncs them through a private git repo of your own:
   one.
 - **GitHub Copilot CLI too,** if you say yes when you set memloft up: it [syncs its instructions and skills](https://github.com/seanmccu/memloft/blob/main/docs/syncing.md#github-copilot-cli),
   but not its memories, which GitHub keeps.
+- **One set of skills for all your agents,** if you say yes to that too: memloft [keeps your Claude Code skills the
+  same](https://github.com/seanmccu/memloft/blob/main/docs/multiple-agents.md#sharing-skills) as those in
+  `~/.agents/skills`, which nearly every other agent reads.
 - **Windows, macOS and Linux.**
 
 **What it's not for:** sharing notes with other people, Claude Code's settings or past conversations, and coding agents
@@ -93,7 +96,8 @@ project, and memloft leaves it alone.
    memloft init <repo-url>
    ```
 
-   If you use GitHub Copilot CLI on this machine, it first asks whether to sync that too. Then it uploads the files, turns
+   If you use GitHub Copilot CLI on this machine, it first asks whether to sync that too,
+   and whether to share your skills between the two. Then it uploads the files, turns
    automatic sync on, and runs a first sync.
 
 ### Every other machine
@@ -148,6 +152,7 @@ If something doesn't work, see [troubleshooting.md](https://github.com/seanmccu/
 | your skills that are only a `SKILL.md` | `~/.claude/skills/<name>/SKILL.md` |
 | **with Copilot CLI turned on:** your instructions for it | `~/.copilot/copilot-instructions.md`, and the `.instructions.md` files in `~/.copilot/instructions` |
 | **with Copilot CLI turned on:** its skills that are only a `SKILL.md` | `~/.copilot/skills/<name>/SKILL.md` and `~/.agents/skills/<name>/SKILL.md` |
+| **with skills shared between agents:** the same skills in both places | `~/.claude/skills/<name>/SKILL.md` and `~/.agents/skills/<name>/SKILL.md` |
 
 | Never synced | Why |
 |---|---|
@@ -209,7 +214,9 @@ instructions = false             # leave CLAUDE.md, rules and skills alone, if a
 ```
 
 To turn Copilot CLI on once a machine is set up, put `agents = ["claude-code", "copilot-cli"]` under `[sync]` and run
-`memloft hooks install`. How the two work together: [multiple-agents.md](https://github.com/seanmccu/memloft/blob/main/docs/multiple-agents.md).
+`memloft hooks install`. To [share
+your skills](https://github.com/seanmccu/memloft/blob/main/docs/multiple-agents.md#sharing-skills) between agents, put
+`across_agents = ["skills"]` there too, on every machine. How agents work together: [multiple-agents.md](https://github.com/seanmccu/memloft/blob/main/docs/multiple-agents.md).
 
 Every setting: [cli.md](https://github.com/seanmccu/memloft/blob/main/docs/cli.md#settings).
 

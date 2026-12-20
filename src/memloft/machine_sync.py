@@ -35,7 +35,7 @@ from memloft.sync import (
     sync_project,
     waiting_conflicts,
 )
-from memloft.trees import Tree
+from memloft.trees import Tree, preview_together, sync_order
 from memloft.versions import lf, original_name
 from memloft.working_copy import WorkingCopy
 
@@ -46,6 +46,12 @@ INSTRUCTIONS = replace(RULES, folder=COPILOT, name="instructions")
 # The folders where the user keeps rules and skills, in those that agents read
 TREES = (RULES, SKILLS, INSTRUCTIONS, replace(SKILLS, folder=COPILOT), replace(SKILLS, folder=SHARED))
 SKILL_FILES = f"{SKILLS.name}/"
+# Claude Code's skills where agents share them: the same place in the memory repo as ~/.agents/skills
+SHARED_SKILLS = replace(SKILLS, shared_with=SHARED)
+
+# In the memory repo, says that a machine shares its skills, so that status can tell the others
+SHARING = f"{SHARED.name}/across-agents.json"
+ABOUT_SHARING = b'{"across_agents": ["skills"]}\n'
 
 # In a folder of an agent without notes, once its files have synced. If the folder was deleted and the agent made it
 # again, this is gone too. Then nobody deleted the files one by one, and they come back.
@@ -74,6 +80,7 @@ class Scope:
     checkouts: Mapping[str, Sequence[str]] = field(default_factory=dict)  # the paths of each project's checkouts
     # The names of those that are on. The projects and the checkouts are Claude Code's: if it is off, they don't count
     agents: Collection[str] = (CLAUDE_CODE.name,)
+    share_skills: bool = False  # whether ~/.claude/skills and ~/.agents/skills are kept the same
 
 
 class NotReady(Exception):
@@ -125,6 +132,7 @@ class State:
     waiting: tuple[Change, ...]
     conflicts: tuple[File, ...]
     left_out: Mapping[File, str] = field(default_factory=dict)  # files memloft won't sync, and why
+    others_share: bool = False  # another machine shares its skills between agents, and this one doesn't
 
 
 @dataclass(frozen=True)
@@ -253,7 +261,7 @@ def _leave_marks(home: Home, scope: Scope, last: Manifest) -> None:
     """Leave the mark where it is missing. Where that fails, the sync has still worked: without the mark, the next one
     takes the folder for a new one, and deletes nothing."""
     for folder in _home_folders(home, scope):
-        pairs = [home_pair(folder), *(tree.pair for tree in _trees(folder))]
+        pairs = [home_pair(folder), *(tree.pair for tree in _trees(home, scope) if tree.folder == folder)]
         root = home.of(folder)
         if folder != CLAUDE and any(map(last.entries, pairs)) and root.is_dir() and not (root / MARK).exists():
             with suppress(OSError):
@@ -271,6 +279,7 @@ def state(home: Home, copy: WorkingCopy, scope: Scope) -> State:
         _in_order(waiting),
         _conflicts(home, scope, last),
         previews.left_out,
+        not scope.share_skills and CLAUDE in _home_folders(home, scope) and copy.holds(SHARING),
     )
 
 
@@ -291,7 +300,7 @@ def look_ahead(
         edits = [edit for preview in previews.files for edit in _edits(home, *preview)]
     return Outlook(
         tuple(edits),
-        tuple(group.file(name) for group, found in previews.files for name in found.conflicts),
+        _each_once(scope, (group.file(name) for group, found in previews.files for name in found.conflicts)),
         previews.left_out,
     )
 
@@ -307,12 +316,13 @@ def _merge(home: Home, copy: WorkingCopy, scope: Scope, last: Manifest) -> tuple
         if folder.file:
             last, result = sync_own_file(folder, root, copy.files, last)
             results.append((whole, result))
-        for tree in _trees(folder):
-            if is_a_link(root / tree.name):
-                results.append((whole, Result((), (), {tree.name: LINK}, ())))
-            else:
-                last, result = tree.sync(root, copy.files, last)
-                results.append((_group(tree), result))
+    trees, links = _trees_and_links(home, scope)
+    results += [(_Group(None, "", tree.folder.shown), Result((), (), {tree.name: LINK}, ())) for tree in links]
+    for tree in sync_order(trees):
+        last, result = tree.sync(home.of(tree.folder), copy.files, last)
+        results.append((_group(tree), result))
+    if any(tree.shared_with for tree in trees) and (copy.files / SHARED.repo_home).is_dir():
+        (copy.files / SHARING).write_bytes(ABOUT_SHARING)
     if CLAUDE_CODE.name in scope.agents:
         for project, folders in scope.projects.items():
             last, result = sync_project(home.claude_projects, copy.files, project, folders, last)
@@ -332,11 +342,21 @@ def _home_folders(home: Home, scope: Scope) -> tuple[Folder, ...]:
     """The folders to sync the user's own files in: those of the agents that are on and used on this machine."""
     if not scope.instructions:
         return ()
-    return folders_of([agent for agent in AGENTS if agent.name in scope.agents and home.has(agent)])
+    agents = [agent for agent in AGENTS if agent.name in scope.agents and home.has(agent)]
+    return folders_of(agents, share_skills=scope.share_skills)
 
 
-def _trees(folder: Folder) -> list[Tree]:
-    return [tree for tree in TREES if tree.folder == folder]
+def _trees(home: Home, scope: Scope) -> list[Tree]:
+    """The folders of rules and of skills to sync, in those that _home_folders gives."""
+    trees = [tree for folder in _home_folders(home, scope) for tree in TREES if tree.folder == folder]
+    return [SHARED_SKILLS if tree == SKILLS and scope.share_skills else tree for tree in trees]
+
+
+def _trees_and_links(home: Home, scope: Scope) -> tuple[list[Tree], list[Tree]]:
+    """Those to sync, and those that are links, which memloft leaves alone."""
+    trees = _trees(home, scope)
+    links = [tree for tree in trees if is_a_link(home.of(tree.folder) / tree.name)]
+    return [tree for tree in trees if tree not in links], links
 
 
 def _group(tree: Tree) -> _Group:
@@ -370,6 +390,8 @@ def _message(report: Report) -> str:
         projects = sorted({f.project for f in sent if f.project and f.path.startswith(NOTES) is are_notes})
         if projects:
             parts.append(f"{what} of {projects[0] if len(projects) == 1 else f'{len(projects)} projects'}")
+    if not parts:  # only SHARING is new
+        return "Share skills between agents"
     return f"Sync {' and '.join(filter(None, [', '.join(parts[:-1]), *parts[-1:]]))}"
 
 
@@ -381,18 +403,19 @@ def _previews(home: Home, copy: WorkingCopy, scope: Scope, last: Manifest) -> _P
     projects, checkouts = (scope.projects, scope.checkouts) if claude_code else ({}, {})
     places = [folder.repo_home for folder in own]
     places += [*map(repo_folder, projects), *map(project_folder, checkouts)]
-    stored = copy.stored(places, trees=[tree.pair.repo for folder in own for tree in _trees(folder)])
+    stored = copy.stored(places, trees=[tree.pair.repo for tree in _trees(home, scope)])
     previews = _Previews([], {})
     for folder in own:
         root, whole = home.of(folder), _Group(None, "", folder.shown)
         if folder.file:
             there = sort_out(stored[folder.repo_home], "", partial(is_own_file, folder))
             previews.files.append((whole, preview_own_file(folder, root, there, last)))
-        for tree in _trees(folder):
-            if is_a_link(root / tree.name):
-                previews.left_out[whole.file(tree.name)] = LINK
-            else:
-                previews.files.append((_group(tree), tree.preview(root, stored[tree.pair.repo], last)))
+    trees, links = _trees_and_links(home, scope)
+    previews.left_out.update({File(None, tree.name, tree.folder.shown): LINK for tree in links})
+    for repo in dict.fromkeys(tree.pair.repo for tree in trees):
+        together = [(tree, home.of(tree.folder)) for tree in trees if tree.pair.repo == repo]
+        found_in = preview_together(together, stored[repo], last)
+        previews.files.extend((_group(tree), preview) for tree, preview in found_in.items())
     for project, folders in projects.items():
         # The allowlist is the same for each of the folders
         notes = sort_out(stored[repo_folder(project)], memory_place(folders[0]))
@@ -411,7 +434,8 @@ def _waiting(group: _Group, preview: Preview) -> set[Change]:
     """What the next sync would move, as docs/cli.md lists it. A note changed on both sides is listed for both, and
     under its own name: the second version the sync will make of it doesn't exist yet."""
     here = {name for notes in preview.machine.values() for name in notes.before}
-    stored = {name: lf(text) for name, text in preview.repo.before.items()}
+    held = preview.repo.before if preview.held is None else preview.held
+    stored = {name: lf(text) for name, text in held.items()}
     found = set()
 
     def add(name: str, kind: Kind, origin: Side) -> None:
@@ -424,7 +448,7 @@ def _waiting(group: _Group, preview: Preview) -> set[Change]:
             add(original_name(name), Kind.CHANGED, Side.MACHINE)
     for notes in preview.machine.values():
         for name, before, after in notes.differences():
-            # What comes from another checkout on this machine isn't the repo's
+            # What comes from another checkout, or another agent's folder, on this machine isn't the repo's
             if stored.get(name) == after:
                 add(name, kind_of(before, after), Side.REPO)
     return found
@@ -446,14 +470,28 @@ def _conflicts(home: Home, scope: Scope, last: Manifest) -> tuple[File, ...]:
     found: list[File] = []
     for folder in _home_folders(home, scope):
         found += [File(None, name, folder.shown) for name in waiting_conflicts(last.entries(home_pair(folder)))]
-        for tree in _trees(folder):
-            found += [_group(tree).file(name) for name in waiting_conflicts(last.entries(tree.pair))]
+    for tree in _trees(home, scope):
+        found += [_group(tree).file(name) for name in waiting_conflicts(last.entries(tree.pair))]
     if CLAUDE_CODE.name in scope.agents:
         for project, folders in scope.projects.items():
             found += [File(project, NOTES + name) for name in project_conflicts(project, folders, last)]
         for project, checkouts in scope.checkouts.items():
             found += [File(project, name) for name in checkout_conflicts(project, checkouts, last)]
-    return tuple(sorted(found, key=place))
+    return tuple(sorted(_each_once(scope, found), key=place))
+
+
+def _each_once(scope: Scope, conflicts: Iterable[File]) -> tuple[File, ...]:
+    """The conflicts without doubles. One in a skill that agents share is in both folders, and is named in
+    ~/.agents, where it is for every agent."""
+    both = scope.share_skills
+    return tuple(
+        dict.fromkeys(
+            replace(file, home=SHARED.shown)
+            if both and (file.project, file.home) == (None, CLAUDE.shown) and file.path.startswith(SKILL_FILES)
+            else file
+            for file in conflicts
+        )
+    )
 
 
 def place(file: File) -> tuple[str, str, str]:

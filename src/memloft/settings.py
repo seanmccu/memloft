@@ -25,6 +25,10 @@ PREFIX = "MEMLOFT_"
 
 Value = str | list[str] | bool
 
+# What sync.across_agents can name
+SKILLS = "skills"
+SHAREABLE = (SKILLS,)
+
 TRUE_OR_FALSE = {"true": True, "false": False}
 
 
@@ -61,6 +65,7 @@ class Settings:
     checkout_folders: tuple[Path, ...]
     sync_instructions: bool
     agents: tuple[str, ...]  # those that are on, without names memloft doesn't know
+    share_skills: bool  # whether ~/.claude/skills and ~/.agents/skills are kept the same
     consolidate_agent: str | None  # as written, so it can be a name memloft doesn't know
 
 
@@ -162,6 +167,14 @@ def resolve(
             for name in names_in
             if name not in known_agents
         ]
+    across = found["sync.across_agents"]
+    shared = across.value if isinstance(across.value, list) else []
+    where = env_name(across.key) if across.source is Source.ENVIRONMENT else f"{file}: {across.key}"
+    warnings += [
+        f"{where} has {what!r}, which isn't something memloft can share: it can share {', '.join(SHAREABLE)}"
+        for what in shared
+        if what not in SHAREABLE
+    ]
     return Settings(
         file=file,
         all=tuple(found.values()),
@@ -171,16 +184,28 @@ def resolve(
         checkout_folders=tuple(checkout_folders),
         sync_instructions=found["sync.instructions"].value is True,
         agents=tuple(name for name in known_agents if name in names_on),
+        share_skills=SKILLS in shared,
         consolidate_agent=asked.value if isinstance(asked.value, str) else None,
     )
 
 
-def with_repo_url(path: Path, url: str, agents: Sequence[str] | None = None) -> bytes:
-    """The settings file's contents with repo.url set to url, sync.agents to agents unless that is None, and everything
-    else as the user wrote it. Writes nothing.
+@dataclass(frozen=True)
+class Chosen:
+    """What the user chose while setting the machine up, for the settings file. None is for what they didn't choose."""
 
-    The file may not exist yet. If it names another memory repo or other agents, that isn't memloft's to change: it is
-    an error."""
+    agents: Sequence[str] | None = None
+    share_skills: bool | None = None
+
+
+NOTHING_CHOSEN = Chosen()
+
+
+def with_repo_url(path: Path, url: str, chosen: Chosen = NOTHING_CHOSEN) -> bytes:
+    """The settings file's contents with repo.url set to url, what the user chose, and everything else as they wrote it.
+    Writes nothing.
+
+    The file may not exist yet. If it names another memory repo, or says something else than the user chose, that isn't
+    memloft's to change: it is an error."""
     there = _flatten(_read(path) or {})
     data = path.read_bytes() if path.exists() else b""
     current = there.get("repo.url") or None
@@ -189,11 +214,17 @@ def with_repo_url(path: Path, url: str, agents: Sequence[str] | None = None) -> 
         data = _with_setting(data, "repo", "url", url, by_hand)
     elif current != url:
         raise SettingsError([f"{path} names another memory repo, {current}: change repo.url there first"])
-    if agents is not None and "sync.agents" not in there:
+    if chosen.agents is not None and "sync.agents" not in there:
         by_hand = f"{path}: memloft can't add the agents to sync to this file. Set agents under [sync] yourself"
-        data = _with_setting(data, "sync", "agents", list(agents), by_hand)
-    elif agents is not None and set(there["sync.agents"]) != set(agents):
+        data = _with_setting(data, "sync", "agents", list(chosen.agents), by_hand)
+    elif chosen.agents is not None and set(there["sync.agents"]) != set(chosen.agents):
         raise SettingsError([f"{path} names other agents: change sync.agents there instead"])
+    if chosen.share_skills is not None and "sync.across_agents" not in there:
+        by_hand = f"{path}: memloft can't add what agents share to this file. Set across_agents under [sync] yourself"
+        shared = [SKILLS] if chosen.share_skills else []
+        data = _with_setting(data, "sync", "across_agents", shared, by_hand)
+    elif chosen.share_skills is not None and (SKILLS in there["sync.across_agents"]) != chosen.share_skills:
+        raise SettingsError([f"{path} says otherwise about sharing skills: change sync.across_agents there instead"])
     return data
 
 

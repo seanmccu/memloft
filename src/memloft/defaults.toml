@@ -17,6 +17,9 @@ agents = ["claude-code"]
 # ~/.claude/rules and your skills in ~/.claude/skills. For Copilot CLI that is everything memloft syncs of it.
 # false: something else, such as a dotfiles tool, manages them
 instructions = true
+# What agents share with each other on this machine. memloft knows "skills": it keeps ~/.claude/skills, which only Claude
+# Code reads, the same as ~/.agents/skills, which nearly every other agent reads. Set it on all of your machines
+across_agents = []
 
 [consolidate]
 # The agent memloft consolidate asks: "claude-code" or "copilot-cli". It doesn't have to be in sync.agents. Empty:

@@ -124,12 +124,13 @@ def test_config_shows_each_value_and_where_it_came_from(
     assert capsys.readouterr().out == (
         f"Settings file: {path}\n"
         "\n"
-        "repo.url           git@example.com:you/memories.git  MEMLOFT_REPO_URL\n"
-        "machine.name       laptop-7                          MEMLOFT_MACHINE_NAME\n"
-        "sync.agents        claude-code                       default\n"
-        "sync.instructions  false                             MEMLOFT_SYNC_INSTRUCTIONS\n"
-        "consolidate.agent  (none)                            default\n"
-        "checkouts.folders  ~/git, ~/work                     file\n"
+        "repo.url            git@example.com:you/memories.git  MEMLOFT_REPO_URL\n"
+        "machine.name        laptop-7                          MEMLOFT_MACHINE_NAME\n"
+        "sync.agents         claude-code                       default\n"
+        "sync.instructions   false                             MEMLOFT_SYNC_INSTRUCTIONS\n"
+        "sync.across_agents  (none)                            default\n"
+        "consolidate.agent   (none)                            default\n"
+        "checkouts.folders   ~/git, ~/work                     file\n"
     )
 
 
@@ -152,6 +153,7 @@ def test_config_json(home: Path, capsys: pytest.CaptureFixture[str]) -> None:
             {"key": "machine.name", "value": socket.gethostname(), "source": "default"},
             {"key": "sync.agents", "value": ["claude-code"], "source": "default"},
             {"key": "sync.instructions", "value": True, "source": "default"},
+            {"key": "sync.across_agents", "value": [], "source": "default"},
             {"key": "consolidate.agent", "value": None, "source": "default"},
             {"key": "checkouts.folders", "value": ["~/café"], "source": "file"},
         ],
@@ -670,6 +672,23 @@ def test_status_names_the_files_that_arent_synced(
     assert "memory/shared.md" in capsys.readouterr().err
 
 
+def test_skills_are_shared_if_the_setting_says_so_and_status_warns_where_it_doesnt(
+    home: Path, memory_repo: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    skill = home / ".claude" / "skills" / "release" / "SKILL.md"
+    skill.parent.mkdir(parents=True)
+    skill.write_text("tag it", encoding="utf-8")
+    monkeypatch.setenv("MEMLOFT_SYNC_ACROSS_AGENTS", "skills")
+    assert main(["init", URL, "--no-hooks"]) == 0
+    assert (home / ".agents" / "skills" / "release" / "SKILL.md").read_text(encoding="utf-8") == "tag it"
+    capsys.readouterr()
+    assert main(["status"]) == 0
+    assert capsys.readouterr().err == ""
+    monkeypatch.delenv("MEMLOFT_SYNC_ACROSS_AGENTS")
+    assert main(["status", "--json"]) == 0
+    assert "another machine shares its skills between agents, and this one doesn't" in capsys.readouterr().err
+
+
 def test_a_conflict_makes_every_command_exit_with_3_and_quiet_prints_only_that(
     home: Path, memory_repo: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -1096,7 +1115,7 @@ def test_setup_asks_about_an_agent_it_finds_and_saves_a_yes(
         use_home(home, monkeypatch)
     (home / ".copilot").mkdir()
     (home / ".copilot" / "copilot-instructions.md").write_bytes(b"be brief\n")
-    answer(monkeypatch, "what?", "Y")
+    answer(monkeypatch, "what?", "Y", "n")
     assert main([command, URL]) == 0
     err = capsys.readouterr().err
     assert err.count(QUESTION) == 2 and "look for secrets in them first" in err
@@ -1187,6 +1206,73 @@ def test_naming_other_agents_than_the_settings_changes_nothing(
     write_config(home, '[sync]\nagents = ["claude-code"]\n')
     assert main(["init", URL, "--agents", "copilot-cli"]) == 1
     assert "names other agents: change sync.agents there" in capsys.readouterr().err
+    assert not (home / ".memloft" / "repo").exists()
+
+
+SHARE = "Share your skills between them? [y/N] "
+
+
+@pytest.mark.parametrize(("line", "saved"), [("y", 'across_agents = ["skills"]'), ("", "across_agents = []")])
+def test_setup_asks_whether_two_agents_share_skills_and_saves_the_answer(
+    home: Path,
+    memory_repo: Path,
+    line: str,
+    saved: str,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    (home / ".copilot").mkdir()
+    skill = home / ".claude" / "skills" / "release" / "SKILL.md"
+    skill.parent.mkdir(parents=True)
+    skill.write_bytes(b"tag it\n")
+    answer(monkeypatch, "y", line)
+    assert main(["init", URL]) == 0
+    err = capsys.readouterr().err
+    assert err.index(QUESTION) < err.index("the same for Claude Code and Copilot CLI") < err.index(SHARE)
+    assert saved in settings_file(home)
+    assert (home / ".agents" / "skills" / "release" / "SKILL.md").exists() == (line == "y")
+
+
+@pytest.mark.parametrize("why", ["one agent", "only copilot", "not used here", "chosen", "instructions off", "quiet"])
+def test_setup_doesnt_ask_about_sharing_without_a_reason_to(
+    home: Path, memory_repo: Path, why: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    answer(monkeypatch, "y")
+    if why != "not used here":
+        (home / ".copilot").mkdir()
+    if why == "chosen":
+        write_config(home, "[sync]\nacross_agents = []\n")
+    if why == "instructions off":
+        write_config(home, "[sync]\ninstructions = false\n")
+    names = {"one agent": "claude-code", "only copilot": "copilot-cli"}.get(why, "claude-code,copilot-cli")
+    assert main(["init", URL, "--agents", names, *(["--quiet"] if why == "quiet" else [])]) == 0
+    assert SHARE not in capsys.readouterr().err
+    assert settings_file(home).count("across_agents") == (why == "chosen")
+
+
+def test_sharing_can_be_chosen_without_a_question_and_with_one_agent(
+    home: Path, memory_repo: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    put_skill = home / ".agents" / "skills" / "release" / "SKILL.md"
+    put_skill.parent.mkdir(parents=True)
+    put_skill.write_bytes(b"tag it\n")
+    answer(monkeypatch)
+    assert main(["init", URL, "--across-agents"]) == 0
+    assert SHARE not in capsys.readouterr().err
+    assert 'across_agents = ["skills"]' in settings_file(home)
+    assert (home / ".claude" / "skills" / "release" / "SKILL.md").read_bytes() == b"tag it\n"
+
+
+def test_a_setting_that_says_otherwise_about_sharing_changes_nothing(
+    home: Path, memory_repo: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("MEMLOFT_SYNC_ACROSS_AGENTS", "rules")
+    assert main(["init", URL, "--across-agents"]) == 1
+    assert "MEMLOFT_SYNC_ACROSS_AGENTS doesn't name skills" in capsys.readouterr().err
+    monkeypatch.delenv("MEMLOFT_SYNC_ACROSS_AGENTS")
+    write_config(home, "[sync]\nacross_agents = []\n")
+    assert main(["init", URL, "--across-agents"]) == 1
+    assert "change sync.across_agents there" in capsys.readouterr().err
     assert not (home / ".memloft" / "repo").exists()
 
 

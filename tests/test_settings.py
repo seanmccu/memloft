@@ -6,13 +6,13 @@ from typing import Any
 import pytest
 
 from memloft.home import Home
-from memloft.settings import Settings, SettingsError, Source, env_name, load, resolve, with_repo_url
+from memloft.settings import Chosen, Settings, SettingsError, Source, env_name, load, resolve, with_repo_url
 
 USER = Path.cwd().anchor + "home"  # a full path on every system
 DEFAULTS = {
     "repo": {"url": ""},
     "machine": {"name": ""},
-    "sync": {"agents": ["claude-code"], "instructions": True},
+    "sync": {"agents": ["claude-code"], "instructions": True, "across_agents": []},
     "consolidate": {"agent": ""},
     "checkouts": {"folders": []},
 }
@@ -57,6 +57,7 @@ def test_the_file_wins_over_the_defaults_one_key_at_a_time() -> None:
         "machine.name": Source.DEFAULT,
         "sync.agents": Source.DEFAULT,
         "sync.instructions": Source.DEFAULT,
+        "sync.across_agents": Source.DEFAULT,
         "consolidate.agent": Source.DEFAULT,
         "checkouts.folders": Source.DEFAULT,
     }
@@ -166,6 +167,17 @@ def test_an_agent_memloft_doesnt_know_is_a_warning_and_the_others_stay_on() -> N
     assert (named.agents, named.warnings) == ((), (f"MEMLOFT_SYNC_AGENTS {says}",))
 
 
+def test_skills_are_shared_if_they_are_listed_and_what_cant_be_is_a_warning() -> None:
+    assert not settled().share_skills
+    on = settled({"sync": {"across_agents": ["skills"]}})
+    assert (on.share_skills, on.warnings) == (True, ())
+    says = "has 'rules', which isn't something memloft can share: it can share skills"
+    more = settled({"sync": {"across_agents": ["rules", "skills"]}})
+    assert (more.share_skills, more.warnings) == (True, (f"config.toml: sync.across_agents {says}",))
+    named = settled({}, {"MEMLOFT_SYNC_ACROSS_AGENTS": "rules"})
+    assert (named.share_skills, named.warnings) == (False, (f"MEMLOFT_SYNC_ACROSS_AGENTS {says}",))
+
+
 def test_the_agent_that_consolidates_is_the_one_the_user_names() -> None:
     assert settled().consolidate_agent is None
     assert settled({"consolidate": {"agent": "copilot-cli"}}).consolidate_agent == "copilot-cli"
@@ -196,6 +208,7 @@ def test_load_without_a_config_gives_the_packages_defaults_and_creates_nothing(t
         "machine.name": socket.gethostname(),
         "sync.agents": ["claude-code"],
         "sync.instructions": True,
+        "sync.across_agents": [],
         "consolidate.agent": None,
         "checkouts.folders": [],
     }
@@ -268,7 +281,7 @@ def test_the_agents_are_added_with_the_url(tmp_path: Path, before: str | None, a
     path = tmp_path / "config.toml"
     if before is not None:
         path.write_bytes(before.encode())
-    assert with_repo_url(path, "URL", BOTH) == (after or before or "").encode()
+    assert with_repo_url(path, "URL", Chosen(BOTH)) == (after or before or "").encode()
 
 
 @pytest.mark.parametrize(
@@ -283,7 +296,19 @@ def test_a_file_the_agents_cant_be_added_to_is_an_error(tmp_path: Path, text: st
     path = tmp_path / "config.toml"
     path.write_text(text, encoding="utf-8")
     with pytest.raises(SettingsError, match=problem):
-        with_repo_url(path, "URL", BOTH)
+        with_repo_url(path, "URL", Chosen(BOTH))
+
+
+@pytest.mark.parametrize(("share", "line"), [(True, 'across_agents = ["skills"]\n'), (False, "across_agents = []\n")])
+def test_whether_skills_are_shared_is_added_with_the_url(tmp_path: Path, share: bool, line: str) -> None:
+    path = tmp_path / "config.toml"
+    path.write_bytes(b'[repo]\nurl = "URL"\n[sync]\ninstructions = true\n')
+    after = with_repo_url(path, "URL", Chosen(share_skills=share))
+    assert after.decode() == f'[repo]\nurl = "URL"\n[sync]\n{line}instructions = true\n'
+    path.write_bytes(after)
+    assert with_repo_url(path, "URL", Chosen(share_skills=share)) == after
+    with pytest.raises(SettingsError, match="change sync.across_agents there"):
+        with_repo_url(path, "URL", Chosen(share_skills=not share))
 
 
 def test_a_file_that_names_another_repo_is_an_error(tmp_path: Path) -> None:

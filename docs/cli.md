@@ -104,14 +104,14 @@ should ignore fields it doesn't know. Times are in UTC, such as `2026-12-14T18:3
 ### init
 
 ```
-memloft init <repo-url> [--agents NAMES] [--no-hooks]
+memloft init <repo-url> [--agents NAMES] [--across-agents] [--no-hooks]
 ```
 
 Sets up the first machine. The repo has to exist already and be private; it can be empty. memloft:
 
 1. clones it into `~/.memloft`;
 2. adds memloft's layout, this machine's memories and the user's `~/.claude/CLAUDE.md` to the repo, and pushes;
-3. writes `repo.url`, and [the agents you choose](#which-agents), to `~/.memloft/config.toml`, or to the file `--config`
+3. writes `repo.url`, and [what you choose about agents](#which-agents), to `~/.memloft/config.toml`, or to the file `--config`
    names, which can be a new one;
 4. installs the hooks, as [`hooks install`](#hooks-install) does, unless given `--no-hooks`. If it can't, it carries on
    with the last step, then says what to fix and exits with 1;
@@ -145,10 +145,15 @@ answer is saved in `sync.agents`, also if it is no.
   a terminal, as in a script. Without an answer, the setting stays as it is: by default, only `claude-code`.
 - **If `sync.agents` is set to something else** than `--agents` says, it stops and changes nothing.
 
+If Claude Code and another agent are then on and used on this machine, it also asks whether to [share the user's
+skills](multiple-agents.md#sharing-skills) between them, and saves the answer in `sync.across_agents`. The same rules hold:
+only `y` or `yes` turns it on, and it doesn't ask if the setting is there already. **`--across-agents`** turns it on
+without a question, also with only Claude Code on, for users of an agent that memloft doesn't sync.
+
 ### join
 
 ```
-memloft join <repo-url> [--agents NAMES] [--no-hooks]
+memloft join <repo-url> [--agents NAMES] [--across-agents] [--no-hooks]
 ```
 
 Adds another machine. It takes the same steps as `init`, but the repo has to hold memloft's layout already (if not, use
@@ -189,6 +194,10 @@ warning that names its folder.
 
 With `copilot-cli` in [`sync.agents`](#settings), the instructions and skills of [Copilot CLI](syncing.md#github-copilot-cli)
 sync the same way too, on a machine that has a `~/.copilot` folder.
+
+With `skills` in [`sync.across_agents`](#settings), `~/.claude/skills` and `~/.agents/skills` sync with one folder in the
+memory repo, so a change in either [reaches both](multiple-agents.md#sharing-skills). A conflict in a shared skill is
+listed once, under `~/.agents/skills`.
 
 Each checkout's `CLAUDE.local.md` syncs the same way too, with the project's other checkouts, except that deleting it
 doesn't count: it comes back, since `git clean` or a new clone can take it away. Empty it instead. A file memloft creates
@@ -456,6 +465,7 @@ memloft reads settings from three places. A later one wins:
 | `checkouts.folders` | `MEMLOFT_CHECKOUTS_FOLDERS` | empty | folders to search for checkouts Claude Code hasn't opened on this machine yet, up to four levels down, so their memories are there when it does |
 | `sync.agents` | `MEMLOFT_SYNC_AGENTS` | `claude-code` | the coding agents whose files are synced; memloft knows `claude-code` and [`copilot-cli`](syncing.md#github-copilot-cli). One that isn't in the list is [left alone](#turning-an-agent-off) |
 | `sync.instructions` | `MEMLOFT_SYNC_INSTRUCTIONS` | `true` | whether the instructions the user writes for every project are synced: `~/.claude/CLAUDE.md`, the rules in `~/.claude/rules` and the skills in `~/.claude/skills`, and everything memloft syncs of Copilot CLI; `false` if something else, such as a dotfiles tool, already manages them |
+| `sync.across_agents` | `MEMLOFT_SYNC_ACROSS_AGENTS` | empty | what agents share with each other on this machine. memloft knows `skills`: it [keeps `~/.claude/skills` and `~/.agents/skills` the same](multiple-agents.md#sharing-skills). Set it on all of the user's machines |
 | `consolidate.agent` | `MEMLOFT_CONSOLIDATE_AGENT` | none | the agent [`memloft consolidate` asks](#the-agent-that-consolidates): `claude-code` or `copilot-cli`. Not set, it is the first agent in `sync.agents` whose command is installed, with Claude Code before Copilot CLI |
 
 ```toml
@@ -470,7 +480,8 @@ folders = ["~/git", "~/work"]
   one setting. A list is separated the way `PATH` is: `;` on Windows, `:` elsewhere. `true` and `false` are written
   that way. An empty variable counts as not set.
 - **Paths** can start with `~`.
-- **A key memloft doesn't know,** an agent it doesn't know in `sync.agents` or `consolidate.agent`, or a folder in `checkouts.folders` that
+- **A key memloft doesn't know,** an agent it doesn't know in `sync.agents` or `consolidate.agent`, something it can't share in
+  `sync.across_agents`, or a folder in `checkouts.folders` that
   doesn't exist, is a warning, and memloft carries on, but `consolidate` stops if it can't tell which agent to ask. A value of the wrong type is an error.
 - **The settings file is this machine's own.** It is never synced.
 

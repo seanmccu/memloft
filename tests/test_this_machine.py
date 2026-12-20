@@ -21,9 +21,13 @@ BOTH = ("claude-code", "copilot-cli")
 
 
 def settings(
-    *folders: Path, instructions: bool = True, agents: tuple[str, ...] = ("claude-code",), asked: str | None = None
+    *folders: Path,
+    instructions: bool = True,
+    agents: tuple[str, ...] = ("claude-code",),
+    share_skills: bool = False,
+    asked: str | None = None,
 ) -> Settings:
-    return Settings(None, (), (), None, "pc", folders, instructions, agents, asked)
+    return Settings(None, (), (), None, "pc", folders, instructions, agents, share_skills, asked)
 
 
 def git(*arguments: str) -> None:
@@ -110,7 +114,8 @@ def test_the_scope_has_the_checkout_of_a_project_whose_notes_are_in_the_cloud() 
     scope = scope_of(settings(instructions=False), projects)
     assert scope.projects == {APP: ["a"]}
     assert scope.checkouts == {APP: ["/a", "/b"], "host.com/you/lib": ["/c"]}
-    assert (scope.instructions, scope.agents) == (False, ("claude-code",))
+    assert (scope.instructions, scope.agents, scope.share_skills) == (False, ("claude-code",), False)
+    assert scope_of(settings(share_skills=True), Projects({}, {})).share_skills
 
 
 def test_a_hooks_work_finds_the_projects_once_and_only_when_it_needs_them(home: Home, app: Path, remote: Path) -> None:
@@ -146,3 +151,15 @@ def test_a_hooks_work_finds_the_projects_once_and_only_when_it_needs_them(home: 
     assert work.fingerprint() == before
     (home.claude_projects / folder_name(str(app)) / "memory" / "test.md").write_text("use pytest", encoding="utf-8")
     assert work.fingerprint() != before
+
+
+def test_a_hook_looks_at_the_shared_skills_if_agents_share_them(home: Home) -> None:
+    def fingerprint(share: bool) -> str:
+        return hook_work(home, settings(share_skills=share), lambda: Projects({}, {}), lambda _: None).fingerprint()
+
+    before = {share: fingerprint(share) for share in (False, True)}
+    skill = home.user / ".agents" / "skills" / "release" / "SKILL.md"
+    skill.parent.mkdir(parents=True)
+    skill.write_text("tag it", encoding="utf-8")
+    assert fingerprint(False) == before[False]
+    assert fingerprint(True) != before[True]

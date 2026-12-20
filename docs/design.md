@@ -35,6 +35,7 @@ Only files that belong to the user. Files committed in a project are never synce
 | Each checkout | `CLAUDE.local.md` |
 | Home folder | `~/.claude/CLAUDE.md`, the user's [rules](#rules) in `~/.claude/rules/`, the `SKILL.md` of each of the user's [skills](#skills) in `~/.claude/skills/`, each project's auto memory (`~/.claude/projects/<folder>/memory/`) |
 | Home folder, with [Copilot CLI](#copilot-cli) on | `~/.copilot/copilot-instructions.md`, the `.instructions.md` files in `~/.copilot/instructions/`, and the skills in `~/.copilot/skills/` and `~/.agents/skills/` |
+| Home folder, with [skills shared](#sharing-skills-between-agents) | the skills in `~/.claude/skills/` and `~/.agents/skills/`, as one set |
 
 Transcripts are never synced.
 
@@ -127,7 +128,8 @@ note](#how-a-sync-compares).
 
 - **Its memories aren't synced.** Copilot Memory belongs to a repository or to the user's GitHub settings, so it isn't
   tied to a machine. There is no documented way for a user to export it either, so memloft can't back it up.
-- **Each agent syncs with itself.** `copilot-instructions.md` isn't kept the same as `CLAUDE.md`.
+- **Each agent syncs with itself,** but for [skills, if the user shares them](#sharing-skills-between-agents).
+  `copilot-instructions.md` isn't kept the same as `CLAUDE.md`.
 - **The files in `instructions/` sync as [rules](#rules) do,** but only those Copilot CLI loads, whose names end in
   `.instructions.md`. The second version from a conflict ends in `.conflict-<hash>.md`, which it [doesn't
   load](#3-which-files-are-loaded).
@@ -146,6 +148,37 @@ sees that by the notes, which are gone too. Copilot CLI has none, so memloft lea
 compared as on a first sync, which deletes nothing. The other ways to tell were worse: the folder's number on the disk,
 since Linux can give it to the next folder, and bringing everything back whenever all of it is gone, since a user with
 one file could then never delete it.
+
+### Sharing skills between agents
+
+Nearly every coding agent reads the user's skills from `~/.agents/skills`, and Claude Code only from `~/.claude/skills`.
+With `sync.across_agents = ["skills"]`, memloft keeps the two the same.
+
+- **Both sync with `agents/home/skills`** in the memory repo, as two checkouts of one project share their notes there. So
+  a change or deletion in one reaches the other in the same sync, by the [same rules as a note](#how-a-sync-compares). A
+  place for each agent in the repo was the alternative, but then one conflict would show up twice.
+- **Links instead of copies** were an alternative too. On Windows, making one takes a special permission, and memloft
+  leaves links alone.
+- **`claude-code/home/skills` stays as it was** in the memory repo. A machine that doesn't share, or has an older
+  memloft, goes on with it. If sharing deleted it, those machines would take that for the user deleting every skill.
+- **Turning it on compares the two as on a first sync,** which deletes nothing. Two skills that have the same name and
+  differ are a conflict.
+- **It is off by default,** since it writes into a folder the user filled for one agent. An update shouldn't start that.
+  `init` and `join` ask, as about [each agent](#what-is-synced).
+- **The setting is each machine's own,** like the others. If only some machines share, their skills drift apart. So a
+  machine that shares leaves `agents/across-agents.json` in the memory repo, and `memloft status` warns on one that
+  doesn't. The file stays if sharing is turned off everywhere; delete it from the repo then.
+- **It doesn't depend on which other agents memloft syncs.** Others, such as Codex and Cursor, read `~/.agents/skills` too.
+- **`~/.copilot/skills` isn't shared.** If a skill of the same name is in `~/.agents/skills` too, Copilot CLI 1.0.112
+  loaded the one in `~/.copilot/skills`.
+- **Only skills are shared.** Files such as `CLAUDE.md` and `copilot-instructions.md` mix what holds for every agent with
+  what is for one. Rules have a format of their own in each agent, and not every agent has them. Claude Code's notes
+  would go to the company behind the other agent's model, and Copilot's memories can't come back the other way.
+
+**A skill can do more in Claude Code than in the agent it was written for.** Claude Code runs a command written
+in backticks after a `!` while it loads the skill, and `allowed-tools` lets the skill use tools without asking. Copilot CLI
+1.0.112 showed its model such a command as text. memloft shares these skills like any other: they are the user's own, and
+Claude Code's skills use both on purpose.
 
 ## An allowlist
 
@@ -395,13 +428,15 @@ copilot-cli/
         SKILL.md
 agents/
   .gitattributes
+  across-agents.json
   home/
     skills/
       <name>/
         SKILL.md
 ```
 
-`init` makes only `claude-code/`. The other two are there once something in them has synced.
+`init` makes only `claude-code/`. The other two are there once something in them has synced, and
+`across-agents.json` once a machine [shares its skills](#sharing-skills-between-agents).
 
 - **`memloft.json` marks the repo as memloft's** and holds the layout's version, `{"layout": 1}`. A memloft that
   doesn't know the version stops instead of guessing.

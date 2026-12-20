@@ -3,7 +3,7 @@
 The files are compared like notes. What one side can't sync is left alone on both."""
 
 import os
-from collections.abc import Callable, Iterable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 
@@ -12,7 +12,7 @@ from memloft.allowlist import allowed
 from memloft.files import is_a_link
 from memloft.manifest import Manifest, Pair, home_pair
 from memloft.notes import RESTORING, Snapshot
-from memloft.sync import Preview, Result, Side, preview, sync_snapshots, was_started_over
+from memloft.sync import Edits, Preview, Result, Side, foresee, passes, sync_snapshots, was_started_over
 
 # What is in such a folder, by path in it: a file's contents, or None for what isn't a regular file. What isn't on the
 # allowlist isn't opened, and has nothing or None
@@ -44,10 +44,13 @@ class Tree:
     left_out: Callable[[Listing, Listing, Iterable[str], Synced], Mapping[str, str]]
     # How those are named to the user
     named: Callable[[Mapping[str, str]], Mapping[str, str]] = lambda left_out: left_out
+    # The folder whose place in the memory repo it syncs with, if that isn't its own
+    shared_with: Folder | None = None
 
     @property
     def pair(self) -> Pair:
-        return home_pair(self.folder, self.name)
+        here = home_pair(self.folder, self.name)
+        return here if self.shared_with is None else replace(here, repo=home_pair(self.shared_with, self.name).repo)
 
     def sync(self, root: Path, repo: Path, manifest: Manifest) -> tuple[Manifest, Result]:
         """Sync the folder. root is what it is in, such as ~/.claude, and repo is the working copy of the memory repo.
@@ -55,15 +58,13 @@ class Tree:
 
         Returns the manifest to save once the push went through."""
         places = {Side.MACHINE: root / self.name, Side.REPO: repo / self.pair.repo}
-        here, there = self._both_sides(root, self._read(places[Side.REPO]), manifest)
+        here, there = self._both_sides(root, self._read(places[Side.MACHINE]), self._read(places[Side.REPO]), manifest)
         manifest, result = sync_snapshots(places, self.pair, here, there, manifest)
         return manifest, replace(result, left_out=self.named(result.left_out))
 
     def preview(self, root: Path, stored: Listing, manifest: Manifest) -> Preview:
         """What sync would do. stored is what the memory repo's folder holds."""
-        here, there = self._both_sides(root, stored, manifest)
-        found = preview({self.name: here}, {self.name: self.pair}, there, manifest)
-        return replace(found, left_out=self.named(found.left_out))
+        return preview_together([(self, root)], stored, manifest)[self]
 
     def synced(self, name: str) -> bool:
         return allowed(f"{self.name}/{name}", self.folder)
@@ -71,10 +72,9 @@ class Tree:
     def _read(self, folder: Path) -> Listing:
         return self.listing(folder, self.synced) if folder.is_dir() else {}
 
-    def _both_sides(self, root: Path, stored: Listing, manifest: Manifest) -> tuple[Snapshot, Snapshot]:
+    def _both_sides(self, root: Path, here: Listing, stored: Listing, manifest: Manifest) -> tuple[Snapshot, Snapshot]:
         """The files on this machine and in the memory repo. One that either side can't sync is left out of both."""
         folder = root / self.name
-        here = self._read(folder)
         left_out = self.left_out(here, stored, manifest.entries(self.pair), self.synced)
         mine, theirs = (
             Snapshot(
@@ -92,3 +92,36 @@ class Tree:
             not folder.is_dir() or was_started_over(self.folder, root, manifest)
         )
         return replace(mine, new=lost, restoring=(folder / RESTORING).exists()), theirs
+
+
+def sync_order(trees: Sequence[Tree]) -> list[Tree]:
+    """The order to sync folders in. Those that share a place in the memory repo get each other's files through it, so
+    what a later one adds has to reach the earlier ones too."""
+    sharing = [tree for tree in trees if sum(other.pair.repo == tree.pair.repo for other in trees) > 1]
+    return [*trees, *passes(sharing)[len(sharing) :]]
+
+
+def preview_together(trees: Sequence[tuple[Tree, Path]], stored: Listing, manifest: Manifest) -> dict[Tree, Preview]:
+    """What a sync would do to folders that share a place in the memory repo: what each one sends there and gets. Each
+    comes with the folder it is in, such as ~/.claude, and stored is what that place holds."""
+    here = {tree: tree._read(root / tree.name) for tree, root in trees}
+    held = {name: text for name, text in stored.items() if text is not None}
+    found: dict[Tree, Preview] = {}
+    for tree, root in passes(trees):
+        mine, theirs = tree._both_sides(root, here[tree], stored, manifest)
+        now, manifest = foresee({tree.name: mine}, {tree.name: tree.pair}, theirs, manifest)
+        got = now.machine[tree.name]
+        here[tree], stored = _once_done(here[tree], got), _once_done(stored, now.repo)
+        # The second time, a folder only gets what the others sent
+        first = found.get(tree, now)
+        found[tree] = replace(
+            first,
+            machine={tree.name: Edits(first.machine[tree.name].before, got.after)},
+            conflicts=now.conflicts,
+            held=held,
+        )
+    return {tree: replace(preview, left_out=tree.named(preview.left_out)) for tree, preview in found.items()}
+
+
+def _once_done(listing: Listing, edits: Edits) -> Listing:
+    return {name: text for name, text in listing.items() if name not in edits.before} | dict(edits.after)

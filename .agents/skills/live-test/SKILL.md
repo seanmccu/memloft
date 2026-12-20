@@ -6,7 +6,7 @@ description: Test memloft in the real Copilot CLI on Windows, Linux and macOS, w
 # Test memloft live
 
 `pytest` runs memloft without an agent. This runs the checked-out code in the real Copilot CLI: setup, a pull when a
-session starts, a push after a turn, and a conflict. [tests/live.py](../../../tests/live.py) does it. One computer is
+session starts, a push after a turn, a conflict, and a skill shared with Claude Code's folder. [tests/live.py](../../../tests/live.py) does it. One computer is
 enough for one system: two folders play two machines, and a third is their memory repo.
 
 It doesn't cover Claude Code, `memloft consolidate`, or the check that the memory repo is private.
@@ -44,10 +44,11 @@ Type these only at the `TEST>` prompt: anywhere else they would use the real set
 
 | Do | Expect |
 |---|---|
-| `memloft init https://example.com/you/memories.git`, then `y` | it asks about Copilot CLI, and uploads `copilot-instructions.md` |
-| `pc2 join https://example.com/you/memories.git`, then `y` | the other machine gets the file |
+| `memloft init https://example.com/you/memories.git`, then `y` twice | it asks about Copilot CLI and about sharing skills, and uploads `copilot-instructions.md` and a skill |
+| `pc2 join https://example.com/you/memories.git`, then `y` twice | the other machine gets the file, and the skill in `.claude/skills` and `.agents/skills` |
+| `copilot`, choose 2 to trust the folder, ask it to load its skill harbor-word, `/exit` | MARZIPAN |
 | `echo "End every answer with PINEAPPLE." > ../pc2/.copilot/copilot-instructions.md`, then `pc2 sync` | the change is uploaded |
-| `copilot`, choose 2 to trust the folder, ask something, `/exit`. Do it again | PINEAPPLE from the second session on |
+| `copilot`, ask something, `/exit`. Do it again | PINEAPPLE from the second session on |
 | in a session, `!echo "Call me Captain." >> ../pc1/.copilot/copilot-instructions.md`, then ask something. After `/exit`, `pc2 sync` | the line is in `../pc2/.copilot/copilot-instructions.md` |
 | `echo "Use metric units." > ../pc2/.copilot/copilot-instructions.md`, `pc2 sync`, then `echo "Use imperial units." > ../pc1/.copilot/copilot-instructions.md` | nothing yet |
 | `copilot`, ask something, `/exit`, twice | Copilot mentions the conflict, if the model passes it on |

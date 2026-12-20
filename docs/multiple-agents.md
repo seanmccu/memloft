@@ -2,7 +2,8 @@
 
 memloft syncs the files of more than one coding agent: Claude Code, and GitHub Copilot CLI if you turn it on. This page
 says how they fit together. In short: **each agent syncs with itself.** Your Claude Code files are the same on every
-machine, and so are your Copilot CLI files, but memloft never copies anything from one agent to the other.
+machine, and so are your Copilot CLI files. Between agents, memloft copies only your skills, and only if you [turn that
+on](#sharing-skills).
 
 ## What each agent syncs
 
@@ -22,12 +23,46 @@ The details are in [syncing.md](syncing.md).
 
 - **The memory repo.** There is one for all agents, with a [folder for each](design.md#layout).
 - **`~/.agents/skills`.** It belongs to no single agent, and other tools read it too. memloft syncs it when Copilot CLI
-  is on.
+  is on, or when you share your skills.
 - **The sync.** One sync does every agent that is on, whichever agent's hook started it.
 - **Consolidation.** One agent settles the conflicts of all of them. [More below](#which-agent-consolidates).
 
-To have a skill in both agents, put it in both places: Copilot CLI doesn't read `~/.claude/skills`. The two copies then
-sync separately, so a change to one doesn't reach the other.
+## Sharing skills
+
+Nearly every coding agent reads your skills from `~/.agents/skills`. Claude Code reads only `~/.claude/skills`. memloft can
+keep the two the same, so that you write a skill once.
+
+If you sync Claude Code and Copilot CLI, `memloft init` and `memloft join` ask whether to share your skills. For another
+agent, such as Codex or Cursor, add `--across-agents` to the command. On a machine that is set up already, put this in
+`~/.memloft/config.toml`, then run `memloft sync`:
+
+```toml
+[sync]
+across_agents = ["skills"]
+```
+
+**Do it on each of your machines.** You change nothing in the agents' own settings. From then on:
+
+- **Both folders have the same skills, on every machine that shares.** Add, change or delete a skill in either one, and
+  the next sync does the same in the other.
+- **Nothing is overwritten at the start.** The skills in both folders are put together. If two have the same name and
+  differ, that is a [conflict](syncing.md#conflicts), and both versions stay until you settle it.
+- **Only skills that are nothing but a `SKILL.md`** are shared, as with syncing.
+- **Agents that memloft doesn't sync see them too,** such as Codex, Cursor and Gemini CLI, since they read
+  `~/.agents/skills`. Some, such as Cursor and opencode, read `~/.claude/skills` as well, and find each skill twice.
+- **A skill can do more in Claude Code.** It can run commands while it loads, and use tools without asking if it has
+  `allowed-tools`. Look through the skills you have from others in `~/.agents/skills` before you turn this on.
+
+**Skills for one agent.** What is in `~/.copilot/skills` stays Copilot CLI's own. To share such a skill, move it to
+`~/.agents/skills`. There is no such place for Claude Code: all that is in `~/.claude/skills` is shared.
+
+**Turn it on everywhere at about the same time.** A machine that doesn't share goes on with the skills as they were, and
+`memloft status` warns you there. Once it shares too, its skills are added to the others: one that you deleted elsewhere
+in the meantime comes back, and one that you changed is a conflict. Update memloft on every machine first: an older one
+doesn't know the setting. The same happens if you turn sharing off again.
+
+**Nothing else is shared.** Your `CLAUDE.md`, `copilot-instructions.md`, rules and memories stay with their agent.
+[Why](#why-they-arent-merged).
 
 ## What is in a project
 
@@ -77,10 +112,11 @@ To choose one yourself, set `consolidate.agent`. memloft then never asks another
 
 **So one agent can read the other's files.** If Claude Code and Copilot CLI are both on, the one that consolidates can
 be shown your Claude Code notes and your Copilot CLI instructions, and they go to the company whose model it uses. It
-still settles each agent's files on their own, and doesn't merge them.
+still settles each agent's files on their own, and doesn't merge them. Skills that you share are settled once.
 
 ## Why they aren't merged
 
-Instructions often name one agent's tools or habits, and would mislead the other. Copilot's memories can't be read from
-the machine at all. So memloft keeps each agent's files as they are, and leaves it to you what both should know. The
-rest of the reasons are in [design.md](design.md#copilot-cli).
+Instructions often name one agent's tools or habits, and would mislead the other. Rules have a format of their own in
+each agent. Claude Code's notes would go to the company behind the other agent's model, and Copilot's memories can't be
+read from the machine at all. So memloft keeps these files as they are, and leaves it to you what both should know. The
+rest of the reasons are in [design.md](design.md#sharing-skills-between-agents).
