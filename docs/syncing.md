@@ -120,6 +120,7 @@ and has no way to export them, so memloft can't back them up either.
   say, such as a new conflict, so memloft asks it to tell you when a session starts. It asks again at
   every start, until you run `memloft sync` or Claude Code has shown it.
 - **Each agent has its own files.** Your `CLAUDE.md` isn't copied to Copilot CLI, or the other way round.
+  [multiple-agents.md](multiple-agents.md) says what they do share.
 - **Only where you use it.** If a machine has no `~/.copilot`, nothing is synced there, and memloft doesn't create it.
 - **`sync.instructions = false`** turns all of this off too.
 - **memloft leaves a file called `.memloft-synced`** in `~/.copilot` and `~/.agents`. By it, memloft can tell a file you

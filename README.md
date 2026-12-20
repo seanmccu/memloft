@@ -209,7 +209,7 @@ instructions = false             # leave CLAUDE.md, rules and skills alone, if a
 ```
 
 To turn Copilot CLI on once a machine is set up, put `agents = ["claude-code", "copilot-cli"]` under `[sync]` and run
-`memloft hooks install`.
+`memloft hooks install`. How the two work together: [multiple-agents.md](https://github.com/seanmccu/memloft/blob/main/docs/multiple-agents.md).
 
 Every setting: [cli.md](https://github.com/seanmccu/memloft/blob/main/docs/cli.md#settings).
 
@@ -225,7 +225,8 @@ Every setting: [cli.md](https://github.com/seanmccu/memloft/blob/main/docs/cli.m
   and leave this repo out.
 - **memloft refuses a public repo,** and one it can't tell is private. It only checks that a stranger can't read it, so
   it would accept a repo that everyone in your company can read.
-- **Consolidating sends your notes to Claude,** through your own Claude Code, as using Claude Code does.
+- **Consolidating sends your notes to the model of the agent it asks,** Claude Code or Copilot CLI, through your own
+  account, as using that agent does.
 
 What memloft never does: [cli.md](https://github.com/seanmccu/memloft/blob/main/docs/cli.md#what-never-happens).
 To report a vulnerability: [SECURITY.md](https://github.com/seanmccu/memloft/blob/main/SECURITY.md).
@@ -235,6 +236,7 @@ To report a vulnerability: [SECURITY.md](https://github.com/seanmccu/memloft/blo
 | Page | What's in it |
 |---|---|
 | [syncing.md](https://github.com/seanmccu/memloft/blob/main/docs/syncing.md) | what is synced in detail, conflicts, when it syncs, notes that are true on one machine only |
+| [multiple-agents.md](https://github.com/seanmccu/memloft/blob/main/docs/multiple-agents.md) | using Claude Code and Copilot CLI: what each syncs, what they share, which one consolidates |
 | [consolidating.md](https://github.com/seanmccu/memloft/blob/main/docs/consolidating.md) | when to run `memloft consolidate`, and how to review its pull request |
 | [troubleshooting.md](https://github.com/seanmccu/memloft/blob/main/docs/troubleshooting.md) | nothing syncs, conflicts, a machine that was away a long time, a lost note, starting over |
 | [cli.md](https://github.com/seanmccu/memloft/blob/main/docs/cli.md) | every command, option and setting, exit codes, `--json` |

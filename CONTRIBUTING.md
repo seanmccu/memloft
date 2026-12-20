@@ -56,7 +56,7 @@ environment, which only runs from `main` and `v*` tags.
 | `src/memloft/` | the package; `cli.py` is the `memloft` command, `defaults.toml` the settings and their defaults |
 | `tests/` | its tests (pytest); `check_skills.py` checks the skills for coding agents working here, if there are any |
 | `README.md` | what memloft is and how to set it up; PyPI shows it too |
-| `docs/syncing.md`, `docs/consolidating.md`, `docs/troubleshooting.md` | how to use it |
+| `docs/syncing.md`, `docs/multiple-agents.md`, `docs/consolidating.md`, `docs/troubleshooting.md` | how to use it |
 | `docs/cli.md` | the command-line interface: commands, options, output, exit codes, settings |
 | `docs/design.md` | the design |
 | `pyproject.toml`, `uv.lock` | the project, its tools, and their pinned versions |
