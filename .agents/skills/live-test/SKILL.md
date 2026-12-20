@@ -6,7 +6,7 @@ description: Test memloft in the real Copilot CLI on Windows, Linux and macOS, w
 # Test memloft live
 
 `pytest` runs memloft without an agent. This runs the checked-out code in the real Copilot CLI: setup, a pull when a
-session starts, a push after a turn, a conflict, and a skill shared with Claude Code's folder. [tests/live.py](../../../tests/live.py) does it. One computer is
+session starts, a push after a turn, a conflict, and a skill shared with Claude Code's folder. [tests/live](../../../tests/live) does it. One computer is
 enough for one system: two folders play two machines, and a third is their memory repo.
 
 It doesn't cover Claude Code, `memloft consolidate`, or the check that the memory repo is private.
@@ -23,7 +23,7 @@ It doesn't cover Claude Code, `memloft consolidate`, or the check that the memor
 ## Run it
 
 ```
-uv run --locked python tests/live.py run
+uv run --locked python tests/live run
 ```
 
 It takes a few minutes. `--model-url` and `--model` name another model, and `--keep` keeps the folder to look at.
@@ -37,7 +37,7 @@ It takes a few minutes. `--model-url` and `--model` name another model, and `--k
 To see what a user sees, or to walk the maintainer through it:
 
 ```
-uv run --locked python tests/live.py shell
+uv run --locked python tests/live shell
 ```
 
 Type these only at the `TEST>` prompt: anywhere else they would use the real setup. They work in Bash and in PowerShell 7.
@@ -64,7 +64,7 @@ notes, not here. Ask if there are none.
 **Linux on a Windows PC:** run it in WSL, with an environment outside the checkout, since the one in it is for Windows:
 
 ```
-UV_PROJECT_ENVIRONMENT=~/.cache/memloft-live-test uv run --locked python tests/live.py run
+UV_PROJECT_ENVIRONMENT=~/.cache/memloft-live-test uv run --locked python tests/live run
 ```
 
 **Another computer, over SSH.** Push the branch first. There, clone it into a new folder and run the same command. If the
@@ -72,7 +72,7 @@ model is on this computer, bring it along in the connection, without opening it 
 
 ```
 ssh -R 127.0.0.1:18090:127.0.0.1:8000 <user>@<computer>
-uv run --locked python tests/live.py run --model-url http://127.0.0.1:18090/v1
+uv run --locked python tests/live run --model-url http://127.0.0.1:18090/v1
 ```
 
 - **A login key:** ask before you make one. Limit it with `from="<this computer's address>",expiry-time="<tomorrow>"` in
