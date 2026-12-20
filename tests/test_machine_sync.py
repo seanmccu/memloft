@@ -15,7 +15,8 @@ from conftest import LATER, URL
 from test_cloud_memory import put_record
 from test_skills import contents, link, put
 
-from memloft import consolidate, files, machine_sync, setup
+from memloft import consolidate, files, machine_sync, setup, working_copy
+from memloft.agents import CLAUDE, Folder
 from memloft.git import GitError
 from memloft.github import PullRequestError
 from memloft.home import Home
@@ -143,7 +144,7 @@ def test_a_rename_an_older_memloft_missed_still_arrives(
     second.sync()
     (first.memory() / "build.md").rename(first.memory() / "Build.md")
     with monkeypatch.context() as m:
-        m.setattr(WorkingCopy, "_forget_old_case", lambda _: None)
+        m.setattr(WorkingCopy, "_forget_old_case", lambda *_: None)
         first.sync()
     for machine in (first, second, first):
         machine.sync()
@@ -189,6 +190,20 @@ def test_memory_md_lists_the_notes_after_a_sync(first: Machine, second: Machine)
     first.sync()
     second.sync()
     assert first.files()["MEMORY.md"] == second.files()["MEMORY.md"] == "- [Build](build.md) — use make\n"
+
+
+def test_a_folder_that_is_new_in_the_memory_repo_keeps_its_line_endings_from_git(
+    first: Machine, second: Machine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(working_copy, "FOLDERS", (CLAUDE, Folder("other", ".other", ())))
+    copy = machine_sync.open_repo(first.home, URL)
+    assert not copy.commit_changes("Nothing new", "pc")  # a folder that isn't there is left out
+    put(copy.path, "other/home/OTHER.md", b"one\n")
+    assert copy.commit_changes("Add a folder", "pc")
+    added = git(copy.path, "show", "--name-only", "--format=", "HEAD").split()
+    assert added == ["other/.gitattributes", "other/home/OTHER.md"]
+    assert (copy.path / "other" / ".gitattributes").read_bytes() == b"* -text\n"
+    assert not copy.commit_changes("Nothing new", "pc")
 
 
 def test_with_nothing_to_sync_there_is_no_commit(remote: Path, first: Machine) -> None:

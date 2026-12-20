@@ -6,7 +6,7 @@ from difflib import unified_diff
 from itertools import groupby
 from pathlib import Path
 
-from memloft.agents import AGENTS, CLAUDE_CODE
+from memloft.agents import Agent
 from memloft.machine_sync import Change, Edit, File, Outlook, Report, State, place
 from memloft.projects import Projects, Reason
 from memloft.sync import Side
@@ -33,16 +33,27 @@ def sync_text(report: Report, url: str) -> str:
     )
 
 
-def status_text(projects: Projects, machine: str, state: State | None, agents: Collection[str]) -> str:
-    """agents names those that are on."""
+def status_text(
+    projects: Projects,
+    machine: str,
+    state: State | None,
+    *,
+    off: Sequence[Agent] = (),
+    missing: Sequence[Agent] = (),
+) -> str:
+    """off has the agents that are off, and missing those that are on but aren't used on this machine."""
     blocks = []
     if state is None:
         blocks.append("Memory repo: none. Set this machine up with memloft init or memloft join.")
     else:
         blocks.append(f"Memory repo: {state.url}\nMachine: {machine}\nLast sync: {state.last_sync or 'none'}")
-    off = [agent.name for agent in AGENTS if agent.name not in agents]
     if off:
-        blocks.append(f"Off, since sync.agents doesn't name it: {', '.join(off)}. memloft leaves its files alone.")
+        names = ", ".join(agent.name for agent in off)
+        blocks.append(f"Off, since sync.agents doesn't name it: {names}. memloft leaves its files alone.")
+    blocks += [
+        f"On, but not used on this machine: {agent.name}. Its files sync once {agent.own.shown} is there."
+        for agent in missing
+    ]
     found = [(key, folder) for key, folders in projects.found.items() for folder in folders]
     blocks.append(_table("Projects on this machine", found))
     if projects.skipped:
@@ -116,15 +127,19 @@ def hooks_text(agent: str, file: Path, events: Mapping[str, bool], agents: Colle
     )
 
 
-def hooks_json(agent: str, file: Path, events: Mapping[str, bool]) -> str:
-    """What memloft hooks status --json prints. Its fields are part of the interface (docs/cli.md)."""
-    hooks = {
-        "agent": agent,
-        "file": str(file),
-        "installed": all(events.values()),
-        "hooks": [{"event": event, "installed": there} for event, there in events.items()],
-    }
-    return json.dumps({"agents": [hooks]}, indent=2)
+def hooks_json(agents: Iterable[tuple[str, Path, Mapping[str, bool]]]) -> str:
+    """What memloft hooks status --json prints, given each agent's name, the file its hooks are in, and which of them
+    are there. Its fields are part of the interface (docs/cli.md)."""
+    found = [
+        {
+            "agent": agent,
+            "file": str(file),
+            "installed": all(events.values()),
+            "hooks": [{"event": event, "installed": there} for event, there in events.items()],
+        }
+        for agent, file, events in agents
+    ]
+    return json.dumps({"agents": found}, indent=2)
 
 
 def _text(edit: Edit) -> list[str]:
@@ -146,7 +161,7 @@ def _rows(changes: Iterable[Change], origin: Side) -> list[tuple[str, ...]]:
 
 
 def _owner(file: File) -> str:
-    return CLAUDE_CODE.shown if file.project is None else file.project
+    return file.home if file.project is None else file.project
 
 
 def _by_place(left_out: Mapping[File, str]) -> list[tuple[File, str]]:

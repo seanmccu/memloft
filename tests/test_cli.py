@@ -6,6 +6,7 @@ import shutil
 import socket
 import subprocess
 from collections.abc import Callable
+from dataclasses import replace
 from importlib.metadata import version
 from pathlib import Path
 from typing import Any
@@ -14,11 +15,12 @@ import pytest
 from conftest import Terminal
 from test_cloud_memory import put_record
 
-from memloft import __version__, cli, lock, machine_sync
+from memloft import __version__, cli, hook_state, lock, machine_sync
 from memloft.cli import main
 from memloft.consolidate import Done
 from memloft.git import GitError
 from memloft.home import Home
+from memloft.machine_sync import STARTED_OVER
 from memloft.projects import Reason, folder_name, full_folder_name
 from memloft.proposals import CLAUDE_MD, Proposals, Task
 from memloft.report import REASONS
@@ -773,7 +775,14 @@ def test_hooks_install_status_and_remove(home: Path, capsys: pytest.CaptureFixtu
 
     def shown(there: bool) -> object:
         hooks = [{"event": event, "installed": there} for event in events]
-        return {"agents": [{"agent": "claude-code", "file": str(file), "installed": there, "hooks": hooks}]}
+        none = [{"event": event, "installed": False} for event in events]
+        other = str(home / ".copilot" / "hooks" / "memloft.json")
+        return {
+            "agents": [
+                {"agent": "claude-code", "file": str(file), "installed": there, "hooks": hooks},
+                {"agent": "copilot-cli", "file": other, "installed": False, "hooks": none},
+            ]
+        }
 
     assert status() == shown(False)
     assert main(["hooks", "install"]) == 0
@@ -797,6 +806,89 @@ def test_hooks_install_status_and_remove(home: Path, capsys: pytest.CaptureFixtu
     assert json.loads(file.read_text()) == {}
     assert main(["hooks", "status"]) == 0
     assert "is off" in capsys.readouterr().out
+
+
+def test_copilot_clis_hooks_are_installed_if_it_is_on_and_used_here(
+    home: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    claude, copilot = home / ".claude" / "settings.json", home / ".copilot" / "hooks" / "memloft.json"
+    (home / ".copilot").mkdir()
+    assert main(["hooks", "install"]) == 0
+    assert claude.exists() and not copilot.exists()
+    assert str(copilot) not in capsys.readouterr().out
+
+    monkeypatch.setenv("MEMLOFT_SYNC_AGENTS", f"claude-code{os.pathsep}copilot-cli")
+    (home / ".copilot").rmdir()
+    assert main(["hooks", "install"]) == 0
+    assert "added no hooks for Copilot CLI, since ~/.copilot isn't there" in capsys.readouterr().err
+    assert not (home / ".copilot").exists()
+
+    (home / ".copilot").mkdir()
+    assert main(["hooks", "install"]) == 0
+    out = capsys.readouterr().out
+    assert f"already on: the hooks are in {claude}" in out and f"now on: the hooks are in {copilot}" in out
+    assert main(["hooks", "status"]) == 0
+    assert capsys.readouterr().out.count("Automatic sync is on") == 2
+
+    monkeypatch.setenv("MEMLOFT_SYNC_AGENTS", "claude-code")
+    assert main(["hooks", "status"]) == 0
+    assert "doesn't name copilot-cli. memloft's hooks are still in" in capsys.readouterr().out
+    assert main(["hooks", "remove"]) == 0
+    assert "now off" in capsys.readouterr().out
+    assert not copilot.exists()
+
+
+def test_copilot_clis_hooks_sync_and_tell_it_what_arrived(
+    home: Path, memory_repo: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("MEMLOFT_SYNC_AGENTS", "copilot-cli")
+    first, second = home / "first", home / "second"
+    for machine, command in ((first, "init"), (second, "join")):
+        use_home(machine, monkeypatch)
+        (machine / ".copilot").mkdir()
+        assert main([command, URL]) == 0
+        assert (machine / ".copilot" / "hooks" / "memloft.json").exists()
+        assert not (machine / ".claude" / "settings.json").exists()
+    options = ("--agent", "copilot-cli")
+    use_home(first, monkeypatch)
+    (first / ".copilot" / "copilot-instructions.md").write_bytes(b"be brief\n")
+    capsys.readouterr()
+    assert run_hook("Stop", monkeypatch, first) == 0  # Claude Code's, which is off
+    assert "copilot-cli" not in git_files(memory_repo)
+    assert run_hook("Stop", monkeypatch, first, *options) == 0
+    assert "copilot-cli/home/copilot-instructions.md" in git_files(memory_repo)
+    assert capsys.readouterr() == ("", "")
+
+    use_home(second, monkeypatch)
+    assert run_hook("SessionStart", monkeypatch, second, *options) == 0
+    answer = json.loads(capsys.readouterr().out)
+    assert answer.keys() == {"additionalContext"}
+    assert "new: ~/.copilot/copilot-instructions.md." in answer["additionalContext"]
+    assert (second / ".copilot" / "copilot-instructions.md").read_bytes() == b"be brief\n"
+
+
+def test_a_sync_shows_what_a_hook_couldnt_and_then_it_is_said(
+    home: Path, memory_repo: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main(["init", URL]) == 0
+    hook_state.update(Home(home), lambda state: (replace(state, started_over=True), None))
+    capsys.readouterr()
+    assert main(["sync"]) == 0
+    assert STARTED_OVER in capsys.readouterr().err
+    assert main(["sync"]) == 0
+    assert capsys.readouterr().err == ""
+
+
+def test_a_later_memlofts_hook_for_another_agent_does_nothing(
+    home: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert run_hook("SessionStart", monkeypatch, home, "--agent", "later") == 0
+    assert capsys.readouterr() == ("", "")
+
+
+def git_files(repo: Path) -> str:
+    command = ["git", "-C", str(repo), "ls-tree", "-r", "--name-only", "HEAD"]
+    return subprocess.run(command, check=True, capture_output=True, text=True).stdout
 
 
 def test_hooks_alone_prints_its_help(capsys: pytest.CaptureFixture[str]) -> None:
@@ -979,6 +1071,170 @@ def test_with_claude_code_off_every_command_leaves_its_files_alone(
     assert "sync.agents has 'codex', which isn't an agent memloft knows" in err
 
 
+def answer(monkeypatch: pytest.MonkeyPatch, *lines: str) -> None:
+    """Somebody sits at the terminal, and types these lines."""
+    monkeypatch.setattr(cli, "can_ask", lambda: True)
+    monkeypatch.setattr("sys.stdin", io.StringIO("".join(f"{line}\n" for line in lines)))
+
+
+def settings_file(home: Path) -> str:
+    return (home / ".memloft" / "config.toml").read_text(encoding="utf-8")
+
+
+QUESTION = "Sync Copilot CLI too? [y/N] "
+
+
+@pytest.mark.parametrize("command", ["init", "join"])
+def test_setup_asks_about_an_agent_it_finds_and_saves_a_yes(
+    home: Path, memory_repo: Path, command: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    if command == "join":
+        use_home(home / "first", monkeypatch)
+        assert main(["init", URL]) == 0
+        use_home(home, monkeypatch)
+    (home / ".copilot").mkdir()
+    (home / ".copilot" / "copilot-instructions.md").write_bytes(b"be brief\n")
+    answer(monkeypatch, "what?", "Y")
+    assert main([command, URL]) == 0
+    err = capsys.readouterr().err
+    assert err.count(QUESTION) == 2 and "look for secrets in them first" in err
+    assert 'agents = ["claude-code", "copilot-cli"]' in settings_file(home)
+    assert "copilot-cli/home/copilot-instructions.md" in git_files(memory_repo)
+    assert (home / ".copilot" / "hooks" / "memloft.json").exists() and (home / ".claude" / "settings.json").exists()
+
+
+@pytest.mark.parametrize("lines", [("n",), ("",), ()])
+def test_anything_but_a_yes_leaves_an_agent_off(
+    home: Path,
+    memory_repo: Path,
+    lines: tuple[str, ...],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    (home / ".copilot").mkdir()
+    (home / ".copilot" / "copilot-instructions.md").write_bytes(b"be brief\n")
+    answer(monkeypatch, *lines)
+    assert main(["init", URL]) == 0
+    assert QUESTION in capsys.readouterr().err
+    assert 'agents = ["claude-code"]' in settings_file(home)
+    assert "copilot" not in git_files(memory_repo) and not (home / ".copilot" / "hooks").exists()
+
+
+@pytest.mark.parametrize("why", ["no terminal", "not used here", "quiet", "chosen", "instructions off"])
+def test_setup_doesnt_ask_without_a_reason_to(
+    home: Path, memory_repo: Path, why: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    if why != "no terminal":  # pytest has none
+        answer(monkeypatch, "y")
+    if why != "not used here":
+        (home / ".copilot").mkdir()
+    if why == "chosen":
+        write_config(home, '[sync]\nagents = ["claude-code"]\n')
+    if why == "instructions off":
+        write_config(home, "[sync]\ninstructions = false\n")
+    before = settings_file(home) if (home / ".memloft" / "config.toml").exists() else ""
+    assert main(["init", URL, *(["--quiet"] if why == "quiet" else [])]) == 0
+    assert QUESTION not in capsys.readouterr().err
+    assert settings_file(home).count("agents") == before.count("agents")
+    assert not (home / ".copilot" / "hooks").exists()
+
+
+def test_a_machine_that_is_set_up_already_isnt_asked(
+    home: Path, memory_repo: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main(["init", URL]) == 0
+    (home / ".copilot").mkdir()
+    answer(monkeypatch, "y")
+    assert main(["init", URL]) == 1
+    err = capsys.readouterr().err
+    assert "already set up" in err and QUESTION not in err
+
+
+def test_the_agents_can_be_named_instead_of_asked_about(
+    home: Path, memory_repo: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (home / ".copilot").mkdir()
+    (home / ".claude").mkdir()
+    (home / ".claude" / "CLAUDE.md").write_bytes(b"be kind\n")
+    answer(monkeypatch)
+    monkeypatch.setenv("COPILOT_HOME", str(home / "elsewhere"))
+    assert main(["init", URL, "--agents", "copilot-cli"]) == 0
+    err = capsys.readouterr().err
+    assert QUESTION not in err and "COPILOT_HOME tells Copilot CLI" in err  # it counts once Copilot CLI is on
+    assert 'agents = ["copilot-cli"]' in settings_file(home)
+    assert "CLAUDE.md" not in git_files(memory_repo)
+
+
+@pytest.mark.parametrize("names", ["codex", "claude-code,codex", ""])
+def test_naming_an_agent_memloft_doesnt_know_is_an_error(
+    home: Path, names: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    with pytest.raises(SystemExit) as stopped:
+        main(["init", URL, "--agents", names])
+    assert stopped.value.code == 2
+    assert "memloft knows claude-code, copilot-cli" in capsys.readouterr().err
+
+
+def test_naming_other_agents_than_the_settings_changes_nothing(
+    home: Path, memory_repo: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("MEMLOFT_SYNC_AGENTS", "claude-code")
+    assert main(["init", URL, "--agents", "claude-code, copilot-cli"]) == 1
+    assert "MEMLOFT_SYNC_AGENTS names other agents than --agents" in capsys.readouterr().err
+    monkeypatch.delenv("MEMLOFT_SYNC_AGENTS")
+    write_config(home, '[sync]\nagents = ["claude-code"]\n')
+    assert main(["init", URL, "--agents", "copilot-cli"]) == 1
+    assert "names other agents: change sync.agents there" in capsys.readouterr().err
+    assert not (home / ".memloft" / "repo").exists()
+
+
+def test_status_says_whether_copilot_cli_is_synced(home: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    def said() -> list[str]:
+        assert main(["status"]) == 0
+        return [line for line in capsys.readouterr().out.splitlines() if "copilot" in line]
+
+    assert said() == []  # it isn't used here, so there is nothing to say
+    (home / ".copilot").mkdir()
+    assert said() == ["Off, since sync.agents doesn't name it: copilot-cli. memloft leaves its files alone."]
+    write_config(home, '[sync]\nagents = ["claude-code", "copilot-cli"]\n')
+    assert said() == []
+    (home / ".copilot").rmdir()
+    assert said() == ["On, but not used on this machine: copilot-cli. Its files sync once ~/.copilot is there."]
+
+
+def test_a_moved_copilot_folder_is_a_warning_once_it_is_on(
+    home: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("COPILOT_HOME", str(home / "elsewhere"))
+    assert main(["status"]) == 0
+    assert capsys.readouterr().err == ""
+    monkeypatch.setenv("MEMLOFT_SYNC_AGENTS", "copilot-cli")
+    assert main(["status"]) == 0
+    assert "COPILOT_HOME tells Copilot CLI to keep its files in" in capsys.readouterr().err
+    monkeypatch.setenv("COPILOT_HOME", str(home / ".copilot"))
+    assert main(["status"]) == 0
+    assert capsys.readouterr().err == ""
+
+
+def test_copilot_clis_files_sync_from_claude_codes_hooks_without_telling_claude(
+    home: Path, memory_repo: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    write_config(home, '[sync]\nagents = ["claude-code", "copilot-cli"]\n')
+    (home / ".copilot").mkdir()
+    assert main(["init", URL]) == 0
+    assert run_hook("Stop", monkeypatch, home) == 0
+    (home / ".copilot" / "copilot-instructions.md").write_bytes(b"be brief\n")
+    assert run_hook("Stop", monkeypatch, home) == 0
+    show = ["git", "-C", str(memory_repo), "show", "HEAD:copilot-cli/home/copilot-instructions.md"]
+    assert subprocess.run(show, capture_output=True).stdout == b"be brief\n"
+    (home / ".copilot" / "copilot-instructions.md").unlink()
+    (home / ".copilot" / ".memloft-synced").unlink()
+    capsys.readouterr()
+    assert run_hook("SessionStart", monkeypatch, home) == 0
+    assert (home / ".copilot" / "copilot-instructions.md").read_bytes() == b"be brief\n"
+    assert capsys.readouterr() == ("", "")
+
+
 def test_the_hooks_of_an_agent_that_is_off_do_nothing_and_miss_nothing(
     home: Path, memory_repo: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -999,7 +1255,7 @@ def test_the_hooks_of_an_agent_that_is_off_do_nothing_and_miss_nothing(
     assert main(["hooks", "status"]) == 0
     assert "Automatic sync is off" in (out := capsys.readouterr().out) and "hooks are still in" in out
     assert main(["hooks", "status", "--json"]) == 0
-    assert [agent["installed"] for agent in json.loads(capsys.readouterr().out)["agents"]] == [True]
+    assert [agent["installed"] for agent in json.loads(capsys.readouterr().out)["agents"]] == [True, False]
 
     monkeypatch.delenv("MEMLOFT_SYNC_AGENTS")
     assert run_hook("Stop", monkeypatch, home) == 0

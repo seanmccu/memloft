@@ -1,5 +1,5 @@
-"""Sync a project's notes, and the user's own CLAUDE.md, between this machine and memloft's working copy of the memory
-repo.
+"""Sync a project's notes, and the user's own instructions, between this machine and memloft's working copy of the
+memory repo.
 
 Each file is compared three ways: this machine's copy, the repo's, and both as they were at the last sync (the
 manifest). plan() decides and touches nothing; apply() carries a plan out. Neither runs git: the caller pulls first,
@@ -13,22 +13,23 @@ from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence, Set
 from contextlib import suppress
 from dataclasses import dataclass, replace
 from enum import StrEnum
+from functools import partial
 from pathlib import Path
 
 from memloft import cloud_memory, files
+from memloft.agents import CLAUDE, Folder
 from memloft.allowlist import INDEX
 from memloft.files import is_a_link
 from memloft.index import has_own_text, rebuild
-from memloft.manifest import Entries, Entry, Manifest, Pair
+from memloft.manifest import Entries, Entry, Manifest, Pair, home_pair
 from memloft.notes import (
     LINK,
     LOOK_ALIKE,
-    REPO_HOME,
     RESTORING,
     Snapshot,
     folded,
     folders_of,
-    is_claude_md,
+    is_own_file,
     look_alikes,
     memory_place,
     not_notes,
@@ -39,9 +40,6 @@ from memloft.notes import (
 from memloft.versions import conflict_name, digest, lf, original_name
 
 OWN_TEXT = "some of its text is in no note, and stays on this machine"
-
-# The files directly in ~/.claude
-HOME = Pair("", REPO_HOME)
 
 
 class Side(StrEnum):
@@ -94,7 +92,7 @@ class Preview:
     """What a sync would do, without doing it."""
 
     repo: Edits
-    machine: Mapping[str, Edits]  # for each folder on this machine: "" is ~/.claude itself
+    machine: Mapping[str, Edits]  # for each folder on this machine
     conflicts: tuple[str, ...]  # those it would leave, from earlier syncs too
     left_out: Mapping[str, str]
 
@@ -191,22 +189,29 @@ def passes[T](folders: Sequence[T]) -> list[T]:
     return [*folders, *folders[:-1]]
 
 
-def sync_claude_md(claude: Path, repo: Path, manifest: Manifest) -> tuple[Manifest, Result]:
-    """Sync the user's own CLAUDE.md. claude is ~/.claude, and repo is the working copy of the memory repo.
+def sync_own_file(folder: Folder, root: Path, repo: Path, manifest: Manifest) -> tuple[Manifest, Result]:
+    """Sync the user's own instructions, such as CLAUDE.md. root is where folder is on this machine, such as ~/.claude,
+    and repo is the working copy of the memory repo.
 
     Run it before sync_project, which brings back the notes whose absence says that ~/.claude was started over. If it
     fails, don't go on to sync_project.
 
     Returns the manifest to save once the push went through."""
     return sync_files(
-        claude, repo, HOME, manifest, permits=is_claude_md, started_over=was_started_over(claude, manifest)
+        root,
+        repo,
+        home_pair(folder),
+        manifest,
+        permits=partial(is_own_file, folder),
+        started_over=was_started_over(folder, root, manifest),
     )
 
 
-def preview_claude_md(claude: Path, stored: Snapshot, manifest: Manifest) -> Preview:
-    """What sync_claude_md would do. stored is what the memory repo holds of it."""
-    started_over = was_started_over(claude, manifest)
-    return preview_files({HOME.machine: claude}, HOME.repo, stored, manifest, is_claude_md, started_over)
+def preview_own_file(folder: Folder, root: Path, stored: Snapshot, manifest: Manifest) -> Preview:
+    """What sync_own_file would do. stored is what the memory repo holds of it."""
+    pair, permits = home_pair(folder), partial(is_own_file, folder)
+    started_over = was_started_over(folder, root, manifest)
+    return preview_files({pair.machine: root}, pair.repo, stored, manifest, permits, started_over)
 
 
 def sync_files(
@@ -261,10 +266,14 @@ def _read_files(folder: Path, permits: Callable[[str], bool], started_over: bool
     return replace(found, new=missing and (started_over or not folder.exists()))
 
 
-def was_started_over(claude: Path, manifest: Manifest) -> bool:
+def was_started_over(folder: Folder, claude: Path, manifest: Manifest) -> bool:
     """Whether every note that was ever synced is gone from ~/.claude. Then somebody deleted the folder, and Claude Code
     made it again: nobody chose to delete CLAUDE.md or the skills. Notes that a sync was still bringing back count as
-    gone. Those that Claude Code moved to the user's account don't."""
+    gone. Those that Claude Code moved to the user's account don't.
+
+    The other folders have no notes to tell it by. machine_sync.py leaves a mark in those."""
+    if folder != CLAUDE:
+        return False
     # The other folders in the manifest are checkouts, which say nothing about ~/.claude
     synced = {
         p.machine.split("/")[1]: p.machine

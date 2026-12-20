@@ -60,6 +60,15 @@ def problem(files: dict[str, bytes], *changes: dict[str, Any], claude_md: bool =
         (f"{APP}/MEMORY.md", None),
         (f"{APP}/deeper/a.md", None),
         ("README.md", None),
+        ("copilot-cli/home/copilot-instructions.md", "copilot-cli"),
+        ("copilot-cli/home/copilot-instructions.conflict-0123456789ab.md", "copilot-cli"),
+        ("copilot-cli/home/instructions/code/style.instructions.md", "copilot-cli"),
+        ("copilot-cli/home/instructions/notes.md", None),
+        ("copilot-cli/home/CLAUDE.md", None),
+        ("copilot-cli/home/skills/release/SKILL.md", "copilot-cli skills"),
+        ("copilot-cli/repos/github.com/you/app/memory/a.md", None),
+        ("agents/home/skills/release/SKILL.md", "agents skills"),
+        ("agents/home/copilot-instructions.md", None),
     ],
 )
 def test_the_files_consolidation_is_about(path: str, project: str | None) -> None:
@@ -116,6 +125,35 @@ def test_a_question_about_rules_has_claude_md_and_only_the_rules_in_conflict() -
     assert all(text in question for text in ("Use tabs.", "Use spaces.", "Be brief.", "rules for every project, like"))
     assert "Rebase." not in question and "Run make" not in question
     assert "a new file has to be a note" in problem(files, change(f"{rules}/new.md", "Run make."))
+
+
+def test_copilot_clis_files_are_settled_by_themselves() -> None:
+    own, style = "copilot-cli/home/copilot-instructions.md", "copilot-cli/home/instructions/style.instructions.md"
+    second = "copilot-cli/home/instructions/style.instructions.conflict-0123456789ab.md"
+    shared, other = "agents/home/skills/release/SKILL.md", "agents/home/skills/release/SKILL.conflict-0123456789ab.md"
+    files = {own: b"Be kind.\n", style: b"Use tabs.\n", second: b"Use spaces.\n", CLAUDE_MD: b"Be brief.\n"}
+    files |= {shared: b"Tag it.\n", other: b"Publish it.\n", f"{APP}/build.md": BUILD}
+    tasks = find_tasks(files)
+    assert tasks == [Task("agents skills", conflicts=(other,)), Task("copilot-cli", conflicts=(second,))]
+    asked: list[str] = []
+
+    def ask(question: str) -> Any:
+        asked.append(question)
+        return {"changes": []}
+
+    consolidate(files, tasks, ask, claude_md=True)
+    skills, instructions = asked
+    assert "agents/home/skills/<name>/SKILL.md holds steps" in skills and "Publish it." in skills
+    assert "another coding agent, GitHub Copilot CLI" in instructions and "Use spaces." in instructions
+    for question in asked:
+        # A note of Claude Code's doesn't become an instruction of another agent's, or the other way round
+        assert not any(text in question for text in ("Be brief.", "Be kind.", "Run make", "belongs in"))
+
+
+def test_copilot_clis_own_instructions_cant_be_deleted() -> None:
+    own = "copilot-cli/home/copilot-instructions.md"
+    files = {own: b"Be kind.\n", "copilot-cli/home/copilot-instructions.conflict-0123456789ab.md": b"Be brief.\n"}
+    assert "it can't be deleted" in problem(files, change(own, None))
 
 
 def test_a_note_cant_become_a_skill() -> None:

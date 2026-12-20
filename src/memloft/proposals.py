@@ -10,18 +10,32 @@ from dataclasses import dataclass, field
 from itertools import combinations
 from typing import Any
 
+from memloft.agents import CLAUDE, COPILOT, FOLDERS, SHARED
 from memloft.allowlist import allowed
 from memloft.frontmatter import body, fields
-from memloft.notes import REPO_HOME, REPOS, is_claude_md, look_alikes, memory_place, portable, repo_folder
+from memloft.notes import REPO_HOME, REPOS, is_own_file, look_alikes, memory_place, portable, repo_folder
 from memloft.personal import LOCAL
 from memloft.rules import RULES
 from memloft.skills import SKILLS
 from memloft.versions import lf, original_name
 
 CLAUDE_MD = f"{REPO_HOME}/CLAUDE.md"
+# The file with the user's instructions for every project, for each agent that has one
+OWN_FILES = {f"{folder.repo_home}/{folder.file}" for folder in FOLDERS if folder.file}
+
 # These stand where a project's key does, for the files that belong to no project. A key always has a / in it
 HOME = ""
 MY_SKILLS = "skills"
+COPILOT_HOME = "copilot-cli"
+# What to call each of those, by the folder the files are in. The skills are apart from the rest
+OWN = {
+    (CLAUDE, False): (HOME, "your CLAUDE.md and rules"),
+    (CLAUDE, True): (MY_SKILLS, "your skills"),
+    (COPILOT, False): (COPILOT_HOME, "your instructions for Copilot CLI"),
+    (COPILOT, True): ("copilot-cli skills", "your skills for Copilot CLI"),
+    (SHARED, True): ("agents skills", f"your skills in {SHARED.shown}"),
+}
+NAMES = dict(OWN.values())
 
 # How much of two notes' words has to be the same
 ALIKE = 0.6
@@ -36,7 +50,7 @@ class AskError(Exception):
 
 @dataclass(frozen=True)
 class Task:
-    """What there is to settle in one project, in the user's own CLAUDE.md and rules, or in their skills."""
+    """What there is to settle in one project, or in one of the groups in OWN."""
 
     project: str
     conflicts: tuple[str, ...] = ()  # the second versions
@@ -92,7 +106,8 @@ def consolidate(
         task = whole.left(now)
         if not task:
             continue
-        rules = claude_md and task.project != MY_SKILLS  # a skill has nothing for CLAUDE.md
+        # A skill has nothing for CLAUDE.md, and neither do another agent's instructions
+        rules = claude_md and (task.project == HOME or task.project not in NAMES)
         shown = _shown(task, now, rules)
         asking(task.project, number)
         try:
@@ -111,13 +126,14 @@ def consolidate(
 
 
 def project_of(path: str) -> str | None:
-    """The project a file belongs to, HOME or MY_SKILLS. None for a file consolidation leaves alone."""
-    for tree, project in ((RULES, HOME), (SKILLS, MY_SKILLS)):
-        if path.startswith(f"{tree.pair.repo}/"):
-            return project if allowed(path.removeprefix(f"{REPO_HOME}/")) else None
+    """The project a file belongs to, or its group in OWN. None for a file consolidation leaves alone."""
+    for home in FOLDERS:
+        inside = path.removeprefix(f"{home.repo_home}/")
+        if inside != path:
+            if not ("/" in inside or is_own_file(home, inside)) or not allowed(inside, home):
+                return None
+            return OWN[home, inside.startswith(f"{SKILLS.name}/")][0]
     folder, name = posixpath.split(path)
-    if folder == REPO_HOME:
-        return HOME if is_claude_md(name) else None
     if not folder.startswith(f"{REPOS}/"):
         return None
     if _is_local(path):
@@ -184,7 +200,8 @@ def _shown(task: Task, files: Files, claude_md: bool) -> list[str]:
 
 
 def _is_note(path: str) -> bool:
-    return project_of(path) not in (None, HOME, MY_SKILLS) and not _is_local(path)
+    project = project_of(path)
+    return project is not None and project not in NAMES and not _is_local(path)
 
 
 def _is_local(path: str) -> bool:
@@ -261,10 +278,19 @@ RULE = f"""\
   listed, keep the rest as the user wrote it, and leave each rule in its own file.
 """
 
-SKILL = f"""\
-- The files below are skills, not notes: {SKILLS.pair.repo}/<name>/SKILL.md holds steps the user wrote for Claude Code.
+COPILOT_RULE = f"""\
+- The files in {COPILOT.repo_home}/ are the user's instructions for another coding agent, GitHub Copilot CLI, not notes.
+  Only settle what is listed, keep the rest as the user wrote it, and leave each instruction in its own file.
+"""
+
+SKILL = """\
+- The files below are skills, not notes: {home}/skills/<name>/SKILL.md holds steps the user wrote for a coding agent.
   Only settle what is listed, and keep the rest of the steps as the user wrote them.
 """
+
+ABOUT = {HOME: RULE, COPILOT_HOME: COPILOT_RULE} | {
+    project: SKILL.format(home=folder.repo_home) for (folder, skills), (project, _) in OWN.items() if skills
+}
 
 
 def prompt(task: Task, files: Files, shown: Collection[str], *, claude_md: bool) -> str:
@@ -275,7 +301,7 @@ def prompt(task: Task, files: Files, shown: Collection[str], *, claude_md: bool)
         ("Deleted on one machine, changed on another: keep the note or delete it", task.kept),
         ("Likely duplicates", [f"{one} and {other}" for one, other in task.duplicates]),
     ]
-    more = {HOME: RULE, MY_SKILLS: SKILL}.get(task.project, "") + (PROMOTE if claude_md else "")
+    more = ABOUT.get(task.project, "") + (PROMOTE if claude_md else "")
     parts = [INSTRUCTIONS.format(more=more, repos=REPOS)]
     parts += [f"{title}:\n" + "".join(f"- {line}\n" for line in lines) for title, lines in lists if lines]
     for path in shown:
@@ -315,7 +341,7 @@ def _problem(path: str, content: str | None, files: Files, shown: Collection[str
     if content is None:
         if path not in shown:
             return "it can only delete a file it was shown"
-        return "it can't be deleted" if path == CLAUDE_MD else None
+        return "it can't be deleted" if path in OWN_FILES else None
     if not content.strip():
         return "it would be empty"
     if original_name(path) != path:
@@ -330,7 +356,7 @@ def _problem(path: str, content: str | None, files: Files, shown: Collection[str
 
 
 def _projects(files: Files) -> set[str]:
-    return {project for path in files if (project := project_of(path)) not in (None, HOME, MY_SKILLS)}
+    return {project for path in files if (project := project_of(path)) is not None and project not in NAMES}
 
 
 def _as_a_file(content: str) -> bytes:

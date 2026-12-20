@@ -7,7 +7,7 @@ from functools import cache
 from pathlib import Path
 
 from memloft import cloud_memory, hook_events, machine_sync, transcripts
-from memloft.agents import CLAUDE_CODE
+from memloft.agents import AGENTS, CLAUDE_CODE, Agent, folders_of
 from memloft.checkouts import find_checkouts
 from memloft.git import Finder, look
 from memloft.home import Home
@@ -20,6 +20,20 @@ from memloft.sync import Side
 def claude_code_is_on(settings: Settings) -> bool:
     """Whether memloft syncs Claude Code's files."""
     return CLAUDE_CODE.name in settings.agents
+
+
+def agents_on(settings: Settings) -> list[Agent]:
+    return [agent for agent in AGENTS if agent.name in settings.agents]
+
+
+def agents_off(home: Home, settings: Settings) -> list[Agent]:
+    """The agents that are off, but for those that aren't used on this machine anyway."""
+    return [agent for agent in AGENTS if agent.name not in settings.agents and home.of(agent.own).is_dir()]
+
+
+def agents_missing(home: Home, settings: Settings) -> list[Agent]:
+    """The agents that are on, but aren't used on this machine."""
+    return [agent for agent in agents_on(settings) if not home.has(agent)]
 
 
 def missing_folders(settings: Settings) -> list[Path]:
@@ -83,7 +97,7 @@ def hook_work(
     return hook_events.Work(
         sync,
         has_changes,
-        lambda: hook_events.fingerprint(home.claude),
+        lambda: hook_events.fingerprint({folder: home.of(folder) for folder in folders_of(agents_on(settings))}),
         project,
         lambda: cloud_memory.warning(projects().in_cloud),
     )

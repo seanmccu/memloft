@@ -1,9 +1,9 @@
-"""Where memloft keeps its own files on this machine, ~/.memloft, and where Claude Code keeps its own."""
+"""Where memloft keeps its own files on this machine, ~/.memloft, and where the agents keep their own."""
 
 from dataclasses import dataclass
 from pathlib import Path
 
-from memloft.agents import CLAUDE_CODE
+from memloft.agents import CLAUDE, CLAUDE_CODE, Agent, Folder
 from memloft.files import any_length
 
 
@@ -47,10 +47,19 @@ class Home:
         """Held while memloft syncs, so that two never do at once."""
         return self.root / "lock"
 
+    def of(self, folder: Folder) -> Path:
+        """Where a folder that agents read is on this machine."""
+        return any_length(self.user / folder.path)
+
+    def has(self, agent: Agent) -> bool:
+        """Whether an agent is used on this machine. Claude Code always counts: its folder is made if it isn't there, so
+        that a new machine has the user's notes before the first session."""
+        return agent == CLAUDE_CODE or self.of(agent.own).is_dir()
+
     @property
     def claude(self) -> Path:
         """Claude Code's own folder."""
-        return any_length(self.user / CLAUDE_CODE.folder)
+        return self.of(CLAUDE)
 
     @property
     def hook_state(self) -> Path:
@@ -62,10 +71,9 @@ class Home:
         """Held for the moment it takes to change hook_state."""
         return self.root / "hooks.lock"
 
-    @property
-    def claude_settings(self) -> Path:
-        """Claude Code's own settings file, where its hooks are. The commands print it, so it is the normal path."""
-        return self.user / CLAUDE_CODE.folder / CLAUDE_CODE.settings
+    def hooks_file(self, agent: Agent) -> Path:
+        """Where memloft's hooks for an agent go. The commands print it, so it is the normal path."""
+        return self.user / agent.own.path / agent.settings
 
     @property
     def claude_projects(self) -> Path:

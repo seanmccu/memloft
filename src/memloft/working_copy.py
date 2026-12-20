@@ -8,19 +8,20 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from memloft.agents import CLAUDE_CODE
+from memloft.agents import CLAUDE, FOLDERS
 from memloft.files import any_length
 from memloft.git import GitError, run
 
 LAYOUT = 1
 # Says the repo is memloft's, and which layout it has
 MARKER = "memloft.json"
-# Everything memloft syncs is in here
-FOLDER = CLAUDE_CODE.name
+# What Claude Code keeps is in here, and it is there from the start
+FOLDER = CLAUDE.name
+# memloft gives files Linux line endings itself: git may not change them
+ATTRIBUTES = (".gitattributes", b"* -text\n")
 LAYOUT_FILES = {
     MARKER: (json.dumps({"layout": LAYOUT}) + "\n").encode(),
-    # memloft gives files Linux line endings itself: git may not change them
-    f"{FOLDER}/.gitattributes": b"* -text\n",
+    f"{FOLDER}/{ATTRIBUTES[0]}": ATTRIBUTES[1],
 }
 # The memory repo's branch, as of the last fetch
 UPSTREAM = "@{upstream}"
@@ -74,22 +75,27 @@ class WorkingCopy:
         self._commit(message, machine)
 
     def commit_changes(self, message: str, machine: str) -> bool:
-        """Commit whatever is different in memloft's folder. Returns whether anything was."""
-        self._forget_old_case()
-        self._stage(FOLDER)
+        """Commit whatever is different in the folders memloft syncs. Returns whether anything was."""
+        folders = [folder.name for folder in FOLDERS if (self.files / folder.name).is_dir()]
+        for folder in folders:
+            attributes = self.files / folder / ATTRIBUTES[0]
+            if not attributes.exists():  # this sync made the folder
+                attributes.write_bytes(ATTRIBUTES[1])
+            self._forget_old_case(folder)
+        self._stage(*folders)
         if not git(self.path, "diff", "--cached", "--name-only"):
             return False
         self._commit(message, machine)
         return True
 
-    def _forget_old_case(self) -> None:
+    def _forget_old_case(self, folder: str) -> None:
         """Take files that were renamed only in upper and lower case out of git's index under their old name.
 
         Windows and macOS find a file under either name, so git thinks the old one is still there, and staging
         everything doesn't record the rename."""
-        listed = _run(self.path, ["ls-files", "-z", "--", FOLDER]).decode("utf-8", "surrogateescape")
+        listed = _run(self.path, ["ls-files", "-z", "--", folder]).decode("utf-8", "surrogateescape")
         known = {name for name in listed.split("\0") if name}
-        found = {path.relative_to(self.files).as_posix() for path in (self.files / FOLDER).rglob("*") if path.is_file()}
+        found = {path.relative_to(self.files).as_posix() for path in (self.files / folder).rglob("*") if path.is_file()}
         new_names = {name.casefold() for name in found - known}
         # If git knows both names, they are two files in the memory repo, though only one can be here: both stay
         old_names = [name for name in known - found if name.casefold() in new_names]
@@ -185,7 +191,9 @@ class WorkingCopy:
         trees = list(trees)
         wanted = {folder: dict[str, bytes | None]() for folder in (*folders, *trees)}
         blobs: list[tuple[str, str, str]] = []
-        for line in _run(self.path, ["ls-tree", "-r", "-z", UPSTREAM, "--", f"{FOLDER}/"]).split(b"\0"):
+        for line in _run(
+            self.path, ["ls-tree", "-r", "-z", UPSTREAM, "--", *(f"{folder.name}/" for folder in FOLDERS)]
+        ).split(b"\0"):
             if not line:
                 continue
             about, _, path = line.decode("utf-8", "surrogateescape").partition("\t")

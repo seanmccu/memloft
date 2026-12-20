@@ -9,6 +9,7 @@ import pytest
 from test_skills import link
 
 from memloft import hook_state
+from memloft.agents import CLAUDE, CLAUDE_CODE, COPILOT_CLI, Agent, Folder
 from memloft.git import GitError
 from memloft.home import Home
 from memloft.hook_events import MOST_NAMES, Answer, Event, Work, describe, fingerprint, handle, read_event, to_json
@@ -56,10 +57,10 @@ class Machine:
         self.looks += 1
         return self.changed
 
-    def event(self, name: str, folder: str = APP) -> Answer:
+    def event(self, name: str, folder: str = APP, agent: Agent = CLAUDE_CODE) -> Answer:
         """The folder is named after its project."""
         work = Work(self.sync, self.has_changes, lambda: self.mark, lambda folder: folder, lambda: self.not_local)
-        return handle(Event(name, folder), self.home, work)
+        return handle(Event(name, folder), self.home, work, agent)
 
 
 @pytest.fixture
@@ -75,10 +76,10 @@ def test_a_session_pulls_every_time_it_starts(machine: Machine) -> None:
 
 def test_a_session_is_told_what_its_own_pull_brought_in(machine: Machine) -> None:
     machine.result = arrives("build.md")
-    said = machine.event("SessionStart").for_claude
+    said = machine.event("SessionStart").for_model
     assert said and "new: build.md." in said
     machine.result = arrives("test.md", kind=Kind.CHANGED)
-    said = machine.event("SessionStart").for_claude
+    said = machine.event("SessionStart").for_model
     assert said and "changed: test.md." in said and "build.md" not in said
     machine.result = NOTHING
     assert machine.event("SessionStart") == Answer()
@@ -99,7 +100,7 @@ def test_a_session_isnt_told_about_other_projects(machine: Machine) -> None:
 @pytest.mark.parametrize("path", ["CLAUDE.md", "rules/code/style.md"])
 def test_every_session_is_told_about_the_users_instructions(machine: Machine, path: str) -> None:
     machine.result = Report((Change(File(None, path), Kind.CHANGED, Side.REPO),), (), {}, ())
-    said = machine.event("SessionStart", folder=OTHER).for_claude
+    said = machine.event("SessionStart", folder=OTHER).for_model
     assert said and f"changed: ~/.claude/{path}." in said
 
 
@@ -177,7 +178,8 @@ def test_a_damaged_state_file_starts_over(machine: Machine) -> None:
 
 
 def test_the_state_is_read_back_as_it_was_saved(machine: Machine) -> None:
-    state = State(frozenset({note("é.md"), File(None, "CLAUDE.md")}), checked="a", failure="no network")
+    files = {note("é.md"), File(None, "CLAUDE.md"), File(None, "skills/a/SKILL.md", "~/.other")}
+    state = State(frozenset(files), checked="a", failure="no network", started_over=True)
     update(machine.home, lambda _: (state, None))
     assert hook_state.load(machine.home.hook_state) == state
 
@@ -242,33 +244,50 @@ def test_an_event_is_read_with_the_folder_the_session_started_in() -> None:
 
 @pytest.mark.parametrize("data", [b"", b"[]", b"{}", b"\xff"])
 def test_anything_else_isnt_an_event(data: bytes) -> None:
-    with pytest.raises(ValueError, match="hook events"):
+    with pytest.raises(ValueError, match="hook event"):
         read_event(data, {})
 
 
 def test_the_fingerprint_changes_with_the_notes_only(tmp_path: Path) -> None:
     memory = tmp_path / "projects" / "app" / "memory"
     memory.mkdir(parents=True)
-    marks = [fingerprint(tmp_path)]
+    marks = [fingerprint({CLAUDE: tmp_path})]
     note = memory / "build.md"
     note.write_text("one")
-    marks.append(fingerprint(tmp_path))
+    marks.append(fingerprint({CLAUDE: tmp_path}))
     about = note.stat()
     os.utime(note, ns=(about.st_atime_ns, about.st_mtime_ns + 1_000_000_000))
-    marks.append(fingerprint(tmp_path))
+    marks.append(fingerprint({CLAUDE: tmp_path}))
     note.rename(memory / "test.md")
-    marks.append(fingerprint(tmp_path))
+    marks.append(fingerprint({CLAUDE: tmp_path}))
     (tmp_path / "skills" / "release").mkdir(parents=True)
     (tmp_path / "skills" / "release" / "SKILL.md").write_text("one")
-    marks.append(fingerprint(tmp_path))
+    marks.append(fingerprint({CLAUDE: tmp_path}))
     (tmp_path / "rules" / "code").mkdir(parents=True)
     (tmp_path / "rules" / "code" / "style.md").write_text("one")
-    marks.append(fingerprint(tmp_path))
+    marks.append(fingerprint({CLAUDE: tmp_path}))
     link(tmp_path / "rules" / "loop", tmp_path / "rules")  # it isn't followed, or this would never end
     assert len(set(marks)) == len(marks)
     (memory / "MEMORY.md").write_text("index")
     (memory.parent / "session.jsonl").write_text("{}")
-    assert fingerprint(tmp_path) == marks[-1]
+    assert fingerprint({CLAUDE: tmp_path}) == marks[-1]
+
+
+def test_the_fingerprint_tells_folders_apart(tmp_path: Path) -> None:
+    other = Folder("other", ".other", ("CLAUDE.md", "deep/**/*.md"))
+    one, two = tmp_path / "one", tmp_path / "two"
+    (two / "deep" / "er").mkdir(parents=True)
+    one.mkdir()
+    marks = [fingerprint({CLAUDE: one, other: two})]
+    (one / "CLAUDE.md").write_text("same")
+    marks.append(fingerprint({CLAUDE: one, other: two}))
+    (one / "CLAUDE.md").rename(two / "CLAUDE.md")
+    marks.append(fingerprint({CLAUDE: one, other: two}))
+    (two / "deep" / "er" / "a.md").write_text("one")
+    marks.append(fingerprint({CLAUDE: one, other: two}))
+    assert len(set(marks)) == len(marks)
+    (two / "settings.json").write_text("{}")
+    assert fingerprint({CLAUDE: one, other: two}) == marks[-1]
 
 
 def test_notes_that_arent_local_are_said_at_every_start_but_not_after_a_turn(machine: Machine) -> None:
@@ -276,5 +295,54 @@ def test_notes_that_arent_local_are_said_at_every_start_but_not_after_a_turn(mac
     assert machine.event("SessionStart") == machine.event("SessionStart") == Answer(for_user=("not here",))
     machine.result = arrives("build.md")
     answer = machine.event("SessionStart")
-    assert answer.for_claude and answer.for_user == ("not here",)
+    assert answer.for_model and answer.for_user == ("not here",)
     assert machine.event("Stop") == Answer()
+
+
+def copilot(path: str, home: str = "~/.copilot") -> Change:
+    return Change(File(None, path, home), Kind.CHANGED, Side.REPO)
+
+
+def test_each_agent_is_told_about_its_own_files_only(machine: Machine) -> None:
+    changes = (
+        *arrives("build.md").changes,
+        Change(File(None, "CLAUDE.md"), Kind.CHANGED, Side.REPO),
+        copilot("copilot-instructions.md"),
+        copilot("skills/release/SKILL.md", "~/.agents"),
+    )
+    machine.result = Report(changes, (), {}, ())
+    machine.not_local = "about Claude Code's notes"
+    answer = machine.event("SessionStart", agent=COPILOT_CLI)
+    # Copilot CLI read its skills before the hook ran, so they count too
+    names = "~/.agents/skills/release/SKILL.md, ~/.copilot/copilot-instructions.md"
+    assert answer.for_model and f"differs: changed: {names}." in answer.for_model
+    assert answer.for_user == ()
+    said = machine.event("SessionStart").for_model
+    assert said and "new: build.md; changed: ~/.claude/CLAUDE.md." in said
+
+
+@pytest.mark.parametrize("event", ["SessionStart", "Stop"])
+def test_what_copilot_cli_may_not_have_shown_is_said_until_claude_code_has(machine: Machine, event: str) -> None:
+    machine.changed = True
+    machine.result = GitError("no network")
+    machine.event(event, agent=COPILOT_CLI)
+    assert "no network" in machine.event("Stop").for_user[0]  # Claude Code can show it, so it wasn't taken as said
+
+    conflict = f"conflict: {APP}: memory/build.md waits for consolidation"
+    machine.result = Report((), (note("build.md"),), {}, (), started_over=True)
+    machine.event(event, agent=COPILOT_CLI)
+    machine.result = Report((), (note("build.md"),), {}, ())  # to the next sync, the memory repo is an ordinary one
+    for agent in (COPILOT_CLI, COPILOT_CLI, CLAUDE_CODE):
+        assert machine.event("SessionStart", agent=agent).for_user == (STARTED_OVER, conflict)
+    for agent in (COPILOT_CLI, CLAUDE_CODE):
+        assert machine.event("SessionStart", agent=agent).for_user == ()
+
+
+def test_the_answer_is_in_copilot_clis_format() -> None:
+    assert to_json("SessionStart", Answer(), COPILOT_CLI) == ""
+    assert json.loads(to_json("SessionStart", Answer("read é"), COPILOT_CLI)) == {"additionalContext": "read é"}
+    both = json.loads(to_json("SessionStart", Answer("read é", ("one", "two")), COPILOT_CLI))
+    asked = "Tell the user this before anything else. memloft sync shows it too:\nmemloft: one\nmemloft: two"
+    assert both == {"additionalContext": f"{asked}\n\nread é"}
+    # Any answer to the end of a turn could make it go on working
+    assert to_json("Stop", Answer("read é", ("one",)), COPILOT_CLI) == ""

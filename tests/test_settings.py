@@ -150,12 +150,14 @@ def test_unknown_keys_and_variables_are_warnings() -> None:
 
 def test_an_agent_is_on_if_its_name_is_listed() -> None:
     assert settled().agents == settled({"sync": {"agents": ["claude-code"]}}).agents == ("claude-code",)
+    both = settled({"sync": {"agents": ["copilot-cli", "claude-code"]}})
+    assert (both.agents, both.warnings) == (("claude-code", "copilot-cli"), ())
     off = settled({"sync": {"agents": []}})
     assert (off.agents, off.warnings) == ((), ())
 
 
 def test_an_agent_memloft_doesnt_know_is_a_warning_and_the_others_stay_on() -> None:
-    says = "has 'codex', which isn't an agent memloft knows: it knows claude-code"
+    says = "has 'codex', which isn't an agent memloft knows: it knows claude-code, copilot-cli"
     listed = settled({"sync": {"agents": ["codex", "claude-code"]}})
     assert (listed.agents, listed.warnings) == (("claude-code",), (f"config.toml: sync.agents {says}",))
     named = settled({}, {"MEMLOFT_SYNC_AGENTS": "codex"})
@@ -233,6 +235,44 @@ def test_a_file_the_url_cant_be_added_to_is_an_error(tmp_path: Path, text: str) 
     path.write_text(text, encoding="utf-8")
     with pytest.raises(SettingsError, match=r"Set url under \[repo\] yourself"):
         with_repo_url(path, "URL")
+
+
+BOTH = ["claude-code", "copilot-cli"]
+AGENTS_LINE = 'agents = ["claude-code", "copilot-cli"]\n'
+
+
+@pytest.mark.parametrize(
+    ("before", "after"),
+    [
+        (None, f'[repo]\nurl = "URL"\n\n[sync]\n{AGENTS_LINE}'),
+        (
+            "[sync]  # mine\ninstructions = true\n",
+            f'[sync]  # mine\n{AGENTS_LINE}instructions = true\n\n[repo]\nurl = "URL"\n',
+        ),
+        # Already there, in another order
+        ('repo.url = "URL"\nsync.agents = ["copilot-cli", "claude-code"]', None),
+    ],
+)
+def test_the_agents_are_added_with_the_url(tmp_path: Path, before: str | None, after: str | None) -> None:
+    path = tmp_path / "config.toml"
+    if before is not None:
+        path.write_bytes(before.encode())
+    assert with_repo_url(path, "URL", BOTH) == (after or before or "").encode()
+
+
+@pytest.mark.parametrize(
+    ("text", "problem"),
+    [
+        ('[sync]\nagents = ["claude-code"]\n', "names other agents: change sync.agents there"),
+        ("sync = {}\n", r"Set agents under \[sync\] yourself"),
+        ("sync.instructions = true\n", r"Set agents under \[sync\] yourself"),
+    ],
+)
+def test_a_file_the_agents_cant_be_added_to_is_an_error(tmp_path: Path, text: str, problem: str) -> None:
+    path = tmp_path / "config.toml"
+    path.write_text(text, encoding="utf-8")
+    with pytest.raises(SettingsError, match=problem):
+        with_repo_url(path, "URL", BOTH)
 
 
 def test_a_file_that_names_another_repo_is_an_error(tmp_path: Path) -> None:

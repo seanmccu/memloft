@@ -11,33 +11,35 @@ from pathlib import Path
 from typing import Any
 
 from memloft import files
-from memloft.agents import CLAUDE_CODE
+from memloft.agents import CLAUDE_CODE, Agent
 
 # memloft hooks run, with any path, quotes and options around it
 _OWN_HOOK = re.compile(r"""\bmemloft(\.exe)?["']?\s(.*\s)?hooks\s+run\b""", re.IGNORECASE)
 
 
 class HooksError(Exception):
-    """The settings file isn't one memloft can change. It is left as it is."""
+    """The file an agent's hooks are in isn't one memloft can change. It is left as it is."""
 
 
-def command(config: Path | None, *, windows: bool = os.name == "nt") -> str:
-    """What the hooks run. config is the settings file memloft was given, if it isn't the usual one.
+def command(config: Path | None, agent: Agent = CLAUDE_CODE, *, windows: bool = os.name == "nt") -> str:
+    """What an agent's hooks run. config is the settings file memloft was given, if it isn't the usual one.
 
-    It has to mean the same in every shell Claude Code can pick: sh, Git Bash, or PowerShell."""
+    It has to mean the same in every shell the agent can pick: sh, Git Bash, or PowerShell."""
+    # Without a name it is Claude Code, as the hooks 0.1.0 installed have it
+    run = "memloft hooks run" if agent == CLAUDE_CODE else f"memloft hooks run --agent {agent.name}"
     if config is None:
-        return "memloft hooks run"
+        return run
     path = os.path.abspath(config)
     if not windows:
-        return f"memloft hooks run --config {shlex.quote(path)}"
+        return f"{run} --config {shlex.quote(path)}"
     # Git Bash and PowerShell write a quote inside single quotes differently. No Windows path has a double quote in it.
     quote = '"' if "'" in path else "'"
-    return f"memloft hooks run --config {quote}{path.replace(os.sep, '/')}{quote}"
+    return f"{run} --config {quote}{path.replace(os.sep, '/')}{quote}"
 
 
 def installed(path: Path) -> dict[str, bool]:
     """Each event memloft uses, and whether its hook is in the settings file."""
-    hooks = _hooks(path, _read(path)[1])
+    hooks = _hooks(path, read(path)[1])
     return {event: any(_own_handlers(group) for group in hooks.get(event, [])) for event in CLAUDE_CODE.hooks}
 
 
@@ -46,7 +48,7 @@ def install(path: Path, command: str) -> bool:
 
     A hook that runs this command already stays as it is, with a timeout the user changed, say. One that runs memloft
     another way, such as with another --config, is replaced."""
-    old, doc = _read(path)
+    old, doc = read(path)
     hooks = _hooks(path, doc)
     new = dict(hooks)
     for event, timeout in CLAUDE_CODE.hooks.items():
@@ -56,20 +58,20 @@ def install(path: Path, command: str) -> bool:
             new[event] = [*_without_own(groups), {"hooks": [handler]}]
     if new == hooks:
         return False
-    _write(path, {**doc, "hooks": new}, old)
+    write(path, {**doc, "hooks": new}, old)
     return True
 
 
 def remove(path: Path) -> bool:
     """Take memloft's hooks out of the settings file, whichever events they are on. Returns whether there were any."""
-    old, doc = _read(path)
+    old, doc = read(path)
     hooks = _hooks(path, doc)
     left = {event: _without_own(groups) for event, groups in hooks.items()}
     if left == hooks:
         return False
     # What memloft's hooks leave empty goes too. What was empty before isn't memloft's.
     left = {event: groups for event, groups in left.items() if groups or not hooks[event]}
-    _write(
+    write(
         path, {name: left if name == "hooks" else value for name, value in doc.items() if name != "hooks" or left}, old
     )
     return True
@@ -80,7 +82,12 @@ def _own_handlers(group: Any) -> list[Any]:
     handlers = group.get("hooks") if isinstance(group, dict) else None
     if not isinstance(handlers, list):
         return []
-    return [h for h in handlers if isinstance(h, dict) and _OWN_HOOK.search(str(h.get("command", "")))]
+    return [handler for handler in handlers if is_own(handler)]
+
+
+def is_own(handler: Any) -> bool:
+    """Whether a hook runs memloft hooks run."""
+    return isinstance(handler, dict) and _OWN_HOOK.search(str(handler.get("command", ""))) is not None
 
 
 def _without_own(groups: list[Any]) -> list[Any]:
@@ -103,7 +110,7 @@ def _hooks(path: Path, doc: Mapping[str, Any]) -> dict[str, list[Any]]:
     return hooks
 
 
-def _read(path: Path) -> tuple[bytes, dict[str, Any]]:
+def read(path: Path) -> tuple[bytes, dict[str, Any]]:
     """The file as it is, and what it holds. Both are empty if there is none."""
     try:
         data = path.read_bytes()
@@ -128,7 +135,7 @@ def _parse(data: bytes) -> dict[str, Any]:
     return doc
 
 
-def _write(path: Path, doc: dict[str, Any], old: bytes) -> None:
+def write(path: Path, doc: dict[str, Any], old: bytes) -> None:
     # A settings file that is a link, as some dotfiles tools make it, stays one: the file it points to is written
     files.replace(path.resolve(), _layout(doc, old))
 

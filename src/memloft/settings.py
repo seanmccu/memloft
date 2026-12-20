@@ -10,7 +10,7 @@ import os
 import re
 import socket
 import tomllib
-from collections.abc import Collection, Mapping
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from importlib import resources
@@ -172,31 +172,44 @@ def resolve(
     )
 
 
-def with_repo_url(path: Path, url: str) -> bytes:
-    """The settings file's contents with repo.url set to url, and everything else as the user wrote it. Writes nothing.
+def with_repo_url(path: Path, url: str, agents: Sequence[str] | None = None) -> bytes:
+    """The settings file's contents with repo.url set to url, sync.agents to agents unless that is None, and everything
+    else as the user wrote it. Writes nothing.
 
-    The file may not exist yet. If it names another memory repo, it isn't memloft's to change: that is an error."""
-    table = _read(path) or {}
+    The file may not exist yet. If it names another memory repo or other agents, that isn't memloft's to change: it is
+    an error."""
+    there = _flatten(_read(path) or {})
     data = path.read_bytes() if path.exists() else b""
-    current = _flatten(table).get("repo.url") or None
-    if current == url:
-        return data
-    by_hand = f"{path}: memloft can't add the memory repo's URL to this file. Set url under [repo] yourself"
-    if current is not None:
+    current = there.get("repo.url") or None
+    if current is None:
+        by_hand = f"{path}: memloft can't add the memory repo's URL to this file. Set url under [repo] yourself"
+        data = _with_setting(data, "repo", "url", url, by_hand)
+    elif current != url:
         raise SettingsError([f"{path} names another memory repo, {current}: change repo.url there first"])
-    repo = table.get("repo", {})
-    if not isinstance(repo, dict) or "url" in repo:
+    if agents is not None and "sync.agents" not in there:
+        by_hand = f"{path}: memloft can't add the agents to sync to this file. Set agents under [sync] yourself"
+        data = _with_setting(data, "sync", "agents", list(agents), by_hand)
+    elif agents is not None and set(there["sync.agents"]) != set(agents):
+        raise SettingsError([f"{path} names other agents: change sync.agents there instead"])
+    return data
+
+
+def _with_setting(data: bytes, table: str, name: str, value: Value, by_hand: str) -> bytes:
+    """A settings file's contents with one more setting. by_hand is the error if it can't be added."""
+    before = tomllib.loads(data.decode("utf-8-sig"))
+    old = before.get(table, {})
+    if not isinstance(old, dict) or name in old:
         raise SettingsError([by_hand])  # an empty url, say: a second one wouldn't be valid
     newline = "\r\n" if b"\r\n" in data else "\n"
-    line = f"url = {json.dumps(url, ensure_ascii=False)}{newline}"
+    line = f"{name} = {json.dumps(value, ensure_ascii=False)}{newline}"
     lines = data.decode("utf-8").splitlines(keepends=True)
     if lines and not lines[-1].endswith("\n"):
         lines[-1] += newline
     header = next(
-        (i for i, text in enumerate(lines) if re.fullmatch(r"\s*\[\s*repo\s*\]\s*(#.*)?", text.strip())), None
+        (i for i, text in enumerate(lines) if re.fullmatch(rf"\s*\[\s*{table}\s*\]\s*(#.*)?", text.strip())), None
     )
     if header is None:
-        lines += [*([newline] if lines else []), f"[repo]{newline}", line]
+        lines += [*([newline] if lines else []), f"[{table}]{newline}", line]
     else:
         lines.insert(header + 1, line)
     new = "".join(lines)
@@ -205,7 +218,7 @@ def with_repo_url(path: Path, url: str) -> bytes:
         result = tomllib.loads(new.removeprefix("\ufeff"))
     except tomllib.TOMLDecodeError as e:
         raise SettingsError([by_hand]) from e
-    if result != {**table, "repo": {**repo, "url": url}}:
+    if result != {**before, table: {**old, name: value}}:
         raise SettingsError([by_hand])
     return new.encode("utf-8")
 
