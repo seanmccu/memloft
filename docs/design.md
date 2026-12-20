@@ -325,7 +325,9 @@ isn't enough: Claude Code is on by default, also for somebody who only has Copil
 Code comes first because it can hold its model to a JSON Schema and keeps no session. Somebody who uses only one agent has
 nothing to set, and `consolidate.agent` is for those who want the other one. memloft never
 turns to another agent than the one named there, or to one that is off and isn't named: that would send the notes to a
-company the user didn't choose.
+company the user didn't choose. For the same reason, an agent that memloft supports later is only asked once
+`consolidate.agent` names it: turning it on to sync its files isn't a choice to send it the notes too. With only such
+agents on, `consolidate` stops and asks the user to name one.
 
 **The agent runs without tools.** memloft puts the project's notes and the user's `CLAUDE.md` in the question, with
 only the names of the other projects, and takes back a list of changes: a path, the file's new contents or its deletion,

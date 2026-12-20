@@ -8,7 +8,7 @@ from pathlib import Path
 from shutil import which
 
 from memloft import cloud_memory, hook_events, machine_sync, transcripts
-from memloft.agents import AGENTS, CLAUDE_CODE, Agent, folders_of
+from memloft.agents import AGENTS, CLAUDE_CODE, COPILOT_CLI, Agent, folders_of
 from memloft.checkouts import find_checkouts
 from memloft.git import Finder, look
 from memloft.home import Home
@@ -28,15 +28,23 @@ def agents_on(settings: Settings) -> list[Agent]:
     return [agent for agent in AGENTS if agent.name in settings.agents]
 
 
-def agent_to_ask(settings: Settings) -> Agent:
-    """The agent that consolidates: the one the settings name, or else the first that is on and whose command is
-    installed. Claude Code is on by default, so that it is on doesn't mean that the user has it.
+# The agents that consolidate without being named. One memloft supports later only does once consolidate.agent names it:
+# until then, a user who turns it on to sync its files would also send their notes to its company without choosing to
+ASKED_UNNAMED = (CLAUDE_CODE, COPILOT_CLI)
 
-    If none is installed, it is the first that is on, and asking it says what is missing. If none is on, there is
-    nothing to ask."""
+
+def agent_to_ask(settings: Settings) -> Agent:
+    """The agent that consolidates: the one the settings name, or else the first of ASKED_UNNAMED that is on and whose
+    command is installed. Claude Code is on by default, so that it is on doesn't mean that the user has it.
+
+    If none is installed, it is the first of them that is on, and asking it says what is missing. If no agent is on,
+    there is nothing to ask. If only others are, the user has to name one."""
     name = settings.consolidate_agent
     if name is None:
-        on = agents_on(settings)
+        on = [agent for agent in agents_on(settings) if agent in ASKED_UNNAMED]
+        others = [agent.name for agent in agents_on(settings) if agent not in ASKED_UNNAMED]
+        if others and not on:
+            raise AskError(f"set consolidate.agent to the agent to ask, such as {others[0]!r}: memloft won't choose")
         return next((agent for agent in on if which(agent.command)), on[0] if on else CLAUDE_CODE)
     for agent in AGENTS:
         if agent.name == name:
