@@ -183,6 +183,10 @@ class WorkingCopy:
             return False
         return not git(self.path, "rev-list", "--max-count=1", commit, f"^{last}")
 
+    def holds(self, path: str) -> bool:
+        """Whether the memory repo had this file at the last fetch."""
+        return bool(git(self.path, "ls-tree", "--name-only", UPSTREAM, "--", path))
+
     def stored(self, folders: Iterable[str], trees: Iterable[str] = ()) -> dict[str, dict[str, bytes | None]]:
         """What the memory repo held at the last fetch: the files directly in each folder, None for one that isn't a
         regular file. Of each of the trees, the files in folders inside it too, by their path in it.

@@ -95,6 +95,8 @@ class Preview:
     machine: Mapping[str, Edits]  # for each folder on this machine
     conflicts: tuple[str, ...]  # those it would leave, from earlier syncs too
     left_out: Mapping[str, str]
+    # What the memory repo holds now, if repo.before has what other folders on this machine put there first
+    held: Mapping[str, bytes] | None = None
 
 
 @dataclass(frozen=True)
@@ -156,6 +158,13 @@ def preview(
     folders: Mapping[str, Snapshot], pairs: Mapping[str, Pair], stored: Snapshot, manifest: Manifest
 ) -> Preview:
     """What a sync would do to folders on this machine that share one in the memory repo."""
+    return foresee(folders, pairs, stored, manifest)[0]
+
+
+def foresee(
+    folders: Mapping[str, Snapshot], pairs: Mapping[str, Pair], stored: Snapshot, manifest: Manifest
+) -> tuple[Preview, Manifest]:
+    """What preview says, and the manifest there would be after it."""
     machine, repo = dict(folders), stored
     left_out: dict[str, str] = {}
     for folder in passes(list(folders)):
@@ -166,12 +175,13 @@ def preview(
         manifest = manifest.updated(pairs[folder], _entries_once_done(todo, last))
         left_out |= todo.left_out
     conflicts = {name for pair in pairs.values() for name in waiting_conflicts(manifest.entries(pair))}
-    return Preview(
+    found = Preview(
         Edits(stored.notes, repo.notes),
         {folder: Edits(folders[folder].notes, machine[folder].notes) for folder in machine},
         tuple(sorted(conflicts)),
         left_out,
     )
+    return found, manifest
 
 
 def project_conflicts(project: str, folders: Iterable[str], manifest: Manifest) -> set[str]:

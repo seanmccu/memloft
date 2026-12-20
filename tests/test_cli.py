@@ -124,12 +124,13 @@ def test_config_shows_each_value_and_where_it_came_from(
     assert capsys.readouterr().out == (
         f"Settings file: {path}\n"
         "\n"
-        "repo.url           git@example.com:you/memories.git  MEMLOFT_REPO_URL\n"
-        "machine.name       laptop-7                          MEMLOFT_MACHINE_NAME\n"
-        "sync.agents        claude-code                       default\n"
-        "sync.instructions  false                             MEMLOFT_SYNC_INSTRUCTIONS\n"
-        "consolidate.agent  (none)                            default\n"
-        "checkouts.folders  ~/git, ~/work                     file\n"
+        "repo.url            git@example.com:you/memories.git  MEMLOFT_REPO_URL\n"
+        "machine.name        laptop-7                          MEMLOFT_MACHINE_NAME\n"
+        "sync.agents         claude-code                       default\n"
+        "sync.instructions   false                             MEMLOFT_SYNC_INSTRUCTIONS\n"
+        "sync.across_agents  (none)                            default\n"
+        "consolidate.agent   (none)                            default\n"
+        "checkouts.folders   ~/git, ~/work                     file\n"
     )
 
 
@@ -152,6 +153,7 @@ def test_config_json(home: Path, capsys: pytest.CaptureFixture[str]) -> None:
             {"key": "machine.name", "value": socket.gethostname(), "source": "default"},
             {"key": "sync.agents", "value": ["claude-code"], "source": "default"},
             {"key": "sync.instructions", "value": True, "source": "default"},
+            {"key": "sync.across_agents", "value": [], "source": "default"},
             {"key": "consolidate.agent", "value": None, "source": "default"},
             {"key": "checkouts.folders", "value": ["~/café"], "source": "file"},
         ],
@@ -668,6 +670,23 @@ def test_status_names_the_files_that_arent_synced(
     ]
     assert main(["status", "--quiet"]) == 0
     assert "memory/shared.md" in capsys.readouterr().err
+
+
+def test_skills_are_shared_if_the_setting_says_so_and_status_warns_where_it_doesnt(
+    home: Path, memory_repo: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    skill = home / ".claude" / "skills" / "release" / "SKILL.md"
+    skill.parent.mkdir(parents=True)
+    skill.write_text("tag it", encoding="utf-8")
+    monkeypatch.setenv("MEMLOFT_SYNC_ACROSS_AGENTS", "skills")
+    assert main(["init", URL, "--no-hooks"]) == 0
+    assert (home / ".agents" / "skills" / "release" / "SKILL.md").read_text(encoding="utf-8") == "tag it"
+    capsys.readouterr()
+    assert main(["status"]) == 0
+    assert capsys.readouterr().err == ""
+    monkeypatch.delenv("MEMLOFT_SYNC_ACROSS_AGENTS")
+    assert main(["status", "--json"]) == 0
+    assert "another machine shares its skills between agents, and this one doesn't" in capsys.readouterr().err
 
 
 def test_a_conflict_makes_every_command_exit_with_3_and_quiet_prints_only_that(

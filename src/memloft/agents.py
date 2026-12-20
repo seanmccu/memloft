@@ -85,7 +85,7 @@ COPILOT = Folder(
     file="copilot-instructions.md",
 )
 
-# No agent's own: several read it
+# No agent's own: nearly every one but Claude Code reads it. With sync.across_agents, Claude Code's skills are in it too
 SHARED = Folder(name="agents", path=".agents", patterns=SKILLS)
 
 CLAUDE_CODE = Agent(
@@ -118,7 +118,9 @@ AGENTS = (CLAUDE_CODE, COPILOT_CLI)
 FOLDERS = tuple(dict.fromkeys(folder for agent in AGENTS for folder in agent.folders))
 
 
-def folders_of(agents: Collection[Agent]) -> tuple[Folder, ...]:
-    """The folders that these agents read, each once."""
+def folders_of(agents: Collection[Agent], *, share_skills: bool = False) -> tuple[Folder, ...]:
+    """The folders that these agents read, each once. With share_skills, SHARED is one of them whichever they are."""
     read = {folder for agent in agents for folder in agent.folders}
+    if agents and share_skills:
+        read.add(SHARED)
     return tuple(folder for folder in FOLDERS if folder in read)

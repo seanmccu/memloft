@@ -85,6 +85,7 @@ def scope_of(settings: Settings, projects: Projects) -> Scope:
         instructions=settings.sync_instructions,
         checkouts=checkouts,
         agents=settings.agents,
+        share_skills=settings.share_skills,
     )
 
 
@@ -113,10 +114,14 @@ def hook_work(
         checkout = look(folder).checkout
         return project_key(checkout.remote) if checkout and checkout.remote else None
 
+    def fingerprint() -> str:
+        folders = folders_of(agents_on(settings), share_skills=settings.share_skills)
+        return hook_events.fingerprint({folder: home.of(folder) for folder in folders})
+
     return hook_events.Work(
         sync,
         has_changes,
-        lambda: hook_events.fingerprint({folder: home.of(folder) for folder in folders_of(agents_on(settings))}),
+        fingerprint,
         project,
         lambda: cloud_memory.warning(projects().in_cloud),
     )
