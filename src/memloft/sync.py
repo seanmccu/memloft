@@ -17,7 +17,7 @@ from functools import partial
 from pathlib import Path
 
 from memloft import cloud_memory, files
-from memloft.agents import Folder
+from memloft.agents import CLAUDE, Folder
 from memloft.allowlist import INDEX
 from memloft.files import is_a_link
 from memloft.index import has_own_text, rebuild
@@ -203,14 +203,15 @@ def sync_own_file(folder: Folder, root: Path, repo: Path, manifest: Manifest) ->
         home_pair(folder),
         manifest,
         permits=partial(is_own_file, folder),
-        started_over=was_started_over(root, manifest),
+        started_over=was_started_over(folder, root, manifest),
     )
 
 
 def preview_own_file(folder: Folder, root: Path, stored: Snapshot, manifest: Manifest) -> Preview:
     """What sync_own_file would do. stored is what the memory repo holds of it."""
     pair, permits = home_pair(folder), partial(is_own_file, folder)
-    return preview_files({pair.machine: root}, pair.repo, stored, manifest, permits, was_started_over(root, manifest))
+    started_over = was_started_over(folder, root, manifest)
+    return preview_files({pair.machine: root}, pair.repo, stored, manifest, permits, started_over)
 
 
 def sync_files(
@@ -265,10 +266,14 @@ def _read_files(folder: Path, permits: Callable[[str], bool], started_over: bool
     return replace(found, new=missing and (started_over or not folder.exists()))
 
 
-def was_started_over(claude: Path, manifest: Manifest) -> bool:
+def was_started_over(folder: Folder, claude: Path, manifest: Manifest) -> bool:
     """Whether every note that was ever synced is gone from ~/.claude. Then somebody deleted the folder, and Claude Code
     made it again: nobody chose to delete CLAUDE.md or the skills. Notes that a sync was still bringing back count as
-    gone. Those that Claude Code moved to the user's account don't."""
+    gone. Those that Claude Code moved to the user's account don't.
+
+    The other folders have no notes to tell it by. machine_sync.py leaves a mark in those."""
+    if folder != CLAUDE:
+        return False
     # The other folders in the manifest are checkouts, which say nothing about ~/.claude
     synced = {
         p.machine.split("/")[1]: p.machine

@@ -26,7 +26,7 @@ from memloft import (
     setup,
     this_machine,
 )
-from memloft.agents import CLAUDE, CLAUDE_CODE
+from memloft.agents import CLAUDE_CODE
 from memloft.claude_hooks import HooksError
 from memloft.consolidate import ConsolidateError
 from memloft.git import GitError
@@ -142,7 +142,7 @@ def _main(argv: list[str]) -> int:
         for problem in e.problems:
             print(f"memloft: error: {problem}", file=sys.stderr)
         return 1
-    for warning in (*settings.warnings, *other_claude_folder(home, os.environ)):
+    for warning in (*settings.warnings, *moved_folders(home, settings, os.environ)):
         print(f"memloft: warning: {warning}", file=sys.stderr)
     try:
         return run(args, home, settings, progress_for(args))
@@ -164,15 +164,17 @@ def _main(argv: list[str]) -> int:
         return 1
 
 
-def other_claude_folder(home: Home, environ: Mapping[str, str]) -> list[str]:
-    """A warning if Claude Code is told to keep its files where memloft doesn't look."""
-    folder, ours = environ.get("CLAUDE_CONFIG_DIR"), home.user / CLAUDE.path
-    if not folder or os.path.normcase(os.path.realpath(folder)) == os.path.normcase(os.path.realpath(ours)):
-        return []
-    return [
-        f"CLAUDE_CONFIG_DIR tells Claude Code to keep its files in {folder}, and memloft doesn't support that yet: it "
-        f"only looks in {ours}"
-    ]
+def moved_folders(home: Home, settings: Settings, environ: Mapping[str, str]) -> list[str]:
+    """A warning for each agent that is told to keep its files where memloft doesn't look."""
+    warnings = []
+    for agent in (CLAUDE_CODE, *(agent for agent in this_machine.agents_on(settings) if agent != CLAUDE_CODE)):
+        folder, ours = environ.get(agent.moved_by), home.user / agent.own.path
+        if folder and os.path.normcase(os.path.realpath(folder)) != os.path.normcase(os.path.realpath(ours)):
+            warnings.append(
+                f"{agent.moved_by} tells {agent.title} to keep its files in {folder}, and memloft doesn't support that "
+                f"yet: it only looks in {ours}"
+            )
+    return warnings
 
 
 def progress_for(args: argparse.Namespace) -> Progress:
@@ -332,7 +334,8 @@ def status(home: Home, settings: Settings, progress: Progress, *, quiet: bool, a
     if as_json:
         print(report.status_json(projects, settings.machine_name, state))
     elif not quiet:
-        print(report.status_text(projects, settings.machine_name, state, settings.agents))
+        off, missing = this_machine.agents_off(home, settings), this_machine.agents_missing(home, settings)
+        print(report.status_text(projects, settings.machine_name, state, off=off, missing=missing))
     elif state:
         _warn_left_out(state.left_out)
         _say_conflicts(state.conflicts)

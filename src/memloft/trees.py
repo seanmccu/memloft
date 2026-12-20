@@ -88,5 +88,7 @@ class Tree:
             for side in (here, stored)
         )
         # Deleting the files leaves the folder they are all in. Without that one, it wasn't the user who deleted them
-        lost = not any(map(self.synced, here)) and (not folder.is_dir() or was_started_over(root, manifest))
+        lost = not any(map(self.synced, here)) and (
+            not folder.is_dir() or was_started_over(self.folder, root, manifest)
+        )
         return replace(mine, new=lost, restoring=(folder / RESTORING).exists()), theirs

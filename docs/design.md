@@ -14,8 +14,9 @@ memloft does three things with the memories Claude Code keeps:
 
 ## Claude Code first
 
-memloft starts with Claude Code. Other agents can come later. What is there for them now is a setting, `sync.agents`, and
-a [place in the memory repo](#adding-to-the-layout).
+memloft started with Claude Code, and does the most for it. It also syncs the files of [Copilot CLI](#copilot-cli), for
+those who turn it on with the setting `sync.agents`. Others can follow: each gets a [place in the memory
+repo](#adding-to-the-layout).
 
 Claude Code's auto memory is plain files in `~/.claude/projects/<folder>/memory/`:
 
@@ -33,6 +34,7 @@ Only files that belong to the user. Files committed in a project are never synce
 |---|---|
 | Each checkout | `CLAUDE.local.md` |
 | Home folder | `~/.claude/CLAUDE.md`, the user's [rules](#rules) in `~/.claude/rules/`, the `SKILL.md` of each of the user's [skills](#skills) in `~/.claude/skills/`, each project's auto memory (`~/.claude/projects/<folder>/memory/`) |
+| Home folder, with [Copilot CLI](#copilot-cli) on | `~/.copilot/copilot-instructions.md`, the `.instructions.md` files in `~/.copilot/instructions/`, and the skills in `~/.copilot/skills/` and `~/.agents/skills/` |
 
 Transcripts are never synced.
 
@@ -113,10 +115,38 @@ anybody looking at it; a script can hold a secret; and a folder would have to ar
 **A folder without a `SKILL.md` isn't a skill,** so memloft neither syncs nor reports it. Claude Code keeps folders of its
 own there: `synced/`, for skills it downloads, and `.trash/`.
 
+### Copilot CLI
+
+GitHub Copilot CLI has the user's instructions and skills in files, in `~/.copilot`. They sync by the [same rules as a
+note](#how-a-sync-compares).
+
+- **Its memories aren't synced.** Copilot Memory belongs to a repository or to the user's GitHub settings, so it isn't
+  tied to a machine. There is no documented way for a user to export it either, so memloft can't back it up.
+- **Each agent syncs with itself.** `copilot-instructions.md` isn't kept the same as `CLAUDE.md`.
+- **The files in `instructions/` sync as [rules](#rules) do,** but only those Copilot CLI loads, whose names end in
+  `.instructions.md`. The second version from a conflict ends in `.conflict-<hash>.md`, which it [doesn't
+  load](#3-which-files-are-loaded).
+- **`~/.agents/skills` belongs to no agent.** Several read it, so it has a folder of its own in the memory repo, and
+  syncs once an agent that reads it is on and used on the machine.
+- **memloft doesn't create `~/.copilot`.** Without it, Copilot CLI isn't used on the machine, and nothing of it is synced
+  there.
+- **All of it is instructions,** so `sync.instructions = false` turns all of it off.
+- **`settings.json` and `providers.json` aren't synced,** for the same reasons as [Claude Code's
+  settings](#settings-files). The second keeps API keys as plain text.
+
+**A folder that was made again gets its files back.** If somebody deletes `~/.copilot` and Copilot CLI makes it again, it
+must not look as if the user had deleted their instructions, or they would go on every machine. In `~/.claude`, memloft
+sees that by the notes, which are gone too. Copilot CLI has none, so memloft leaves a small file called
+`.memloft-synced` in `~/.copilot` and `~/.agents` once files there have synced. If that file is gone, the folder is
+compared as on a first sync, which deletes nothing. The other ways to tell were worse: the folder's number on the disk,
+since Linux can give it to the next folder, and bringing everything back whenever all of it is gone, since a user with
+one file could then never delete it.
+
 ## An allowlist
 
-`~/.claude` also holds credentials, so memloft works from an allowlist: only the paths listed above ever leave it.
-Anything not on the list stays on the machine, including files Claude Code adds in later versions.
+`~/.claude` and `~/.copilot` also hold credentials, so memloft works from an allowlist for each folder: only the paths
+listed above ever leave it. Anything not on the list stays on the machine, including files the agent adds in later
+versions.
 
 ## One memory per project, not per folder
 
@@ -333,7 +363,24 @@ claude-code/
       CLAUDE.local.md
       memory/
         <note>.md
+copilot-cli/
+  .gitattributes
+  home/
+    copilot-instructions.md
+    instructions/
+      <name>.instructions.md
+    skills/
+      <name>/
+        SKILL.md
+agents/
+  .gitattributes
+  home/
+    skills/
+      <name>/
+        SKILL.md
 ```
+
+`init` makes only `claude-code/`. The other two are there once something in them has synced.
 
 - **`memloft.json` marks the repo as memloft's** and holds the layout's version, `{"layout": 1}`. A memloft that
   doesn't know the version stops instead of guessing.
