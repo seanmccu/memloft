@@ -7,7 +7,7 @@ from functools import cache
 from pathlib import Path
 
 from memloft import cloud_memory, hook_events, machine_sync, transcripts
-from memloft.agents import CLAUDE_CODE
+from memloft.agents import CLAUDE_CODE, folders_on
 from memloft.checkouts import find_checkouts
 from memloft.git import Finder, look
 from memloft.home import Home
@@ -83,7 +83,7 @@ def hook_work(
     return hook_events.Work(
         sync,
         has_changes,
-        lambda: hook_events.fingerprint(home.claude),
+        lambda: hook_events.fingerprint({folder: home.of(folder) for folder in folders_on(settings.agents)}),
         project,
         lambda: cloud_memory.warning(projects().in_cloud),
     )

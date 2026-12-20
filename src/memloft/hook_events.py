@@ -9,13 +9,12 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 
 from memloft import hook_state
-from memloft.agents import CLAUDE_CODE
+from memloft.agents import Folder
 from memloft.allowlist import allowed
 from memloft.git import GitError
 from memloft.home import Home
 from memloft.machine_sync import SKILL_FILES, STARTED_OVER, Change, File, Kind, NotReady, Report
 from memloft.manifest import ManifestError
-from memloft.rules import RULES
 from memloft.sync import Side
 from memloft.trees import walk
 
@@ -27,7 +26,7 @@ FAILURES = (GitError, ManifestError, NotReady, OSError)
 
 @dataclass(frozen=True)
 class Event:
-    name: str  # one of CLAUDE_CODE.hooks. The caller leaves any other alone
+    name: str  # one of the agent's hooks. The caller leaves any other alone
     folder: str  # where the session is
 
 
@@ -81,23 +80,33 @@ def handle(event: Event, home: Home, work: Work) -> Answer:
     return _pull(event, home, work)
 
 
-def fingerprint(claude: Path) -> str:
-    """Changes when a synced file in ~/.claude is added, changed or deleted. It only looks at sizes and times,
-    which takes a few milliseconds, so it can run after every turn."""
+def fingerprint(folders: Mapping[Folder, Path]) -> str:
+    """Changes when a synced file in one of these folders, such as ~/.claude, is added, changed or deleted. It only
+    looks at sizes and times, which takes a few milliseconds, so it can run after every turn."""
     found = hashlib.sha256()
-    paths = {path for pattern in CLAUDE_CODE.patterns if "**" not in pattern for path in claude.glob(pattern)}
-    rules = claude / RULES.pair.machine
-    if rules.is_dir():
-        paths |= {rules / name for name, _ in walk(rules)}
-    for path in sorted(paths):
-        name = path.relative_to(claude).as_posix()
-        if allowed(name):
-            try:
-                about = path.lstat()
-            except FileNotFoundError:
-                continue  # deleted just now
-            found.update(f"{name}\0{about.st_size}\0{about.st_mtime_ns}\0".encode("utf-8", "surrogateescape"))
+    for folder, root in folders.items():
+        for path in sorted(_candidates(folder, root)):
+            name = path.relative_to(root).as_posix()
+            if allowed(name, folder):
+                try:
+                    about = path.lstat()
+                except FileNotFoundError:
+                    continue  # deleted just now
+                line = f"{folder.name}/{name}\0{about.st_size}\0{about.st_mtime_ns}\0"
+                found.update(line.encode("utf-8", "surrogateescape"))
     return found.hexdigest()
+
+
+def _candidates(folder: Folder, root: Path) -> set[Path]:
+    """Every file in a folder that may be synced, and some that may not."""
+    paths: set[Path] = set()
+    for pattern in folder.patterns:
+        top, deep, _ = pattern.partition("/**/")
+        if not deep:
+            paths |= set(root.glob(pattern))
+        elif (root / top).is_dir():
+            paths |= {root / top / name for name, _ in walk(root / top)}
+    return paths
 
 
 def _push(home: Home, work: Work) -> tuple[str, ...]:

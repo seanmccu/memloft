@@ -10,14 +10,14 @@ from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
-from memloft.agents import CLAUDE_CODE
+from memloft.agents import CLAUDE, Folder
 from memloft.allowlist import INDEX, allowed
 from memloft.files import is_a_link
 from memloft.versions import lf, original_name
 
-REPOS = CLAUDE_CODE.repo_projects
+REPOS = CLAUDE.repo_projects
 # Where the files directly in ~/.claude go
-REPO_HOME = CLAUDE_CODE.repo_home
+REPO_HOME = CLAUDE.repo_home
 
 LINK = "it is a link, so something else manages it"
 IN_A_FOLDER = "only the notes directly in the memory folder are"
@@ -127,7 +127,12 @@ def with_claude_md(notes: Notes, claude: Path) -> Notes:
 
 def is_claude_md(path: str) -> bool:
     """Whether a path in ~/.claude is the user's own CLAUDE.md, or a second version of it from a conflict."""
-    return original_name(path) == "CLAUDE.md" and allowed(path)
+    return is_own_file(CLAUDE, path)
+
+
+def is_own_file(folder: Folder, path: str) -> bool:
+    """Whether a path in a folder that agents read is the user's own instructions, or a second version of them."""
+    return original_name(path) == folder.file and allowed(path, folder)
 
 
 def read(folder: Path, place: str, permits: Callable[[str], bool] = allowed) -> Snapshot:

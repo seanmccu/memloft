@@ -1,21 +1,24 @@
-"""Whether a path in ~/.claude is one of the few memloft reads to sync: those the patterns in agents.py name. Everything
-else there stays on the machine, credentials and files later versions of Claude Code add included."""
+"""Whether a path in an agent's folder, such as ~/.claude, is one of the few memloft reads to sync: those the patterns
+in agents.py name. Everything else there stays on the machine, credentials and files later versions of the agent add
+included."""
 
 from fnmatch import fnmatchcase
 
-from memloft.agents import CLAUDE_CODE
+from memloft.agents import CLAUDE, Folder
 
 # Claude Code's index of a project's notes. Each machine rebuilds its own, so it isn't synced. A rule can have
 # this name.
 INDEX = "MEMORY.md"
 
 
-def allowed(path: str) -> bool:
-    """Whether the file at this path in ~/.claude, written with /, may be synced."""
+def allowed(path: str, folder: Folder = CLAUDE) -> bool:
+    """Whether the file at this path in a folder, written with /, may be synced."""
     parts = path.split("/")
-    if ".." in parts or (parts[0] == "projects" and parts[-1].casefold() == INDEX.casefold()):
+    if ".." in parts:
         return False
-    return any(_matches(parts, pattern.split("/")) for pattern in CLAUDE_CODE.patterns)
+    if folder == CLAUDE and parts[0] == "projects" and parts[-1].casefold() == INDEX.casefold():
+        return False
+    return any(_matches(parts, pattern.split("/")) for pattern in folder.patterns)
 
 
 def _matches(parts: list[str], pattern: list[str]) -> bool:

@@ -6,8 +6,9 @@ from pathlib import Path
 import pytest
 
 from memloft import files
+from memloft.agents import CLAUDE
 from memloft.manifest import Entry, Manifest, Pair
-from memloft.sync import Result, sync_claude_md, sync_files, sync_project
+from memloft.sync import Result, sync_files, sync_own_file, sync_project
 from memloft.versions import conflict_name, original_name
 
 PROJECT = "github.com/you/app"
@@ -30,7 +31,7 @@ class Machine:
         return self.claude / "projects" / "app" / "memory"
 
     def sync(self) -> Result:
-        manifest, result = sync_claude_md(self.claude, self.repo, self.manifest)
+        manifest, result = sync_own_file(CLAUDE, self.claude, self.repo, self.manifest)
         self.manifest, _ = sync_project(self.claude / "projects", self.repo, PROJECT, ["app"], manifest)
         return result
 

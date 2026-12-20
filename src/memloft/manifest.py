@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from memloft import files
+from memloft.agents import CLAUDE, Folder
 
 VERSION = 1
 
@@ -35,10 +36,16 @@ Entries = Mapping[str, Entry]
 @dataclass(frozen=True)
 class Pair:
     """A folder on this machine, and the one in the memory repo it syncs with. machine is relative to ~/.claude, or a
-    full path if it isn't in there."""
+    full path if it isn't in there. Another agent's folder is written with its ~/ in front."""
 
     machine: str
     repo: str
+
+
+def home_pair(folder: Folder, name: str = "") -> Pair:
+    """A folder that agents read, or the folder of this name in it, and where its files go in the memory repo."""
+    here = [name] if folder == CLAUDE else [folder.shown, name]
+    return Pair("/".join(filter(None, here)), "/".join(filter(None, [folder.repo_home, name])))
 
 
 @dataclass(frozen=True)
