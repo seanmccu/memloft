@@ -9,7 +9,7 @@ import pytest
 from test_skills import link
 
 from memloft import hook_state
-from memloft.agents import CLAUDE, Folder
+from memloft.agents import CLAUDE, CLAUDE_CODE, COPILOT_CLI, Agent, Folder
 from memloft.git import GitError
 from memloft.home import Home
 from memloft.hook_events import MOST_NAMES, Answer, Event, Work, describe, fingerprint, handle, read_event, to_json
@@ -57,10 +57,10 @@ class Machine:
         self.looks += 1
         return self.changed
 
-    def event(self, name: str, folder: str = APP) -> Answer:
+    def event(self, name: str, folder: str = APP, agent: Agent = CLAUDE_CODE) -> Answer:
         """The folder is named after its project."""
         work = Work(self.sync, self.has_changes, lambda: self.mark, lambda folder: folder, lambda: self.not_local)
-        return handle(Event(name, folder), self.home, work)
+        return handle(Event(name, folder), self.home, work, agent)
 
 
 @pytest.fixture
@@ -76,10 +76,10 @@ def test_a_session_pulls_every_time_it_starts(machine: Machine) -> None:
 
 def test_a_session_is_told_what_its_own_pull_brought_in(machine: Machine) -> None:
     machine.result = arrives("build.md")
-    said = machine.event("SessionStart").for_claude
+    said = machine.event("SessionStart").for_model
     assert said and "new: build.md." in said
     machine.result = arrives("test.md", kind=Kind.CHANGED)
-    said = machine.event("SessionStart").for_claude
+    said = machine.event("SessionStart").for_model
     assert said and "changed: test.md." in said and "build.md" not in said
     machine.result = NOTHING
     assert machine.event("SessionStart") == Answer()
@@ -100,7 +100,7 @@ def test_a_session_isnt_told_about_other_projects(machine: Machine) -> None:
 @pytest.mark.parametrize("path", ["CLAUDE.md", "rules/code/style.md"])
 def test_every_session_is_told_about_the_users_instructions(machine: Machine, path: str) -> None:
     machine.result = Report((Change(File(None, path), Kind.CHANGED, Side.REPO),), (), {}, ())
-    said = machine.event("SessionStart", folder=OTHER).for_claude
+    said = machine.event("SessionStart", folder=OTHER).for_model
     assert said and f"changed: ~/.claude/{path}." in said
 
 
@@ -244,7 +244,7 @@ def test_an_event_is_read_with_the_folder_the_session_started_in() -> None:
 
 @pytest.mark.parametrize("data", [b"", b"[]", b"{}", b"\xff"])
 def test_anything_else_isnt_an_event(data: bytes) -> None:
-    with pytest.raises(ValueError, match="hook events"):
+    with pytest.raises(ValueError, match="hook event"):
         read_event(data, {})
 
 
@@ -295,5 +295,50 @@ def test_notes_that_arent_local_are_said_at_every_start_but_not_after_a_turn(mac
     assert machine.event("SessionStart") == machine.event("SessionStart") == Answer(for_user=("not here",))
     machine.result = arrives("build.md")
     answer = machine.event("SessionStart")
-    assert answer.for_claude and answer.for_user == ("not here",)
+    assert answer.for_model and answer.for_user == ("not here",)
     assert machine.event("Stop") == Answer()
+
+
+def copilot(path: str, home: str = "~/.copilot") -> Change:
+    return Change(File(None, path, home), Kind.CHANGED, Side.REPO)
+
+
+def test_each_agent_is_told_about_its_own_files_only(machine: Machine) -> None:
+    changes = (
+        *arrives("build.md").changes,
+        Change(File(None, "CLAUDE.md"), Kind.CHANGED, Side.REPO),
+        copilot("copilot-instructions.md"),
+        copilot("skills/release/SKILL.md", "~/.agents"),
+    )
+    machine.result = Report(changes, (), {}, ())
+    machine.not_local = "about Claude Code's notes"
+    answer = machine.event("SessionStart", agent=COPILOT_CLI)
+    # Copilot CLI read its skills before the hook ran, so they count too
+    names = "~/.agents/skills/release/SKILL.md, ~/.copilot/copilot-instructions.md"
+    assert answer.for_model and f"differs: changed: {names}." in answer.for_model
+    assert answer.for_user == ()
+    said = machine.event("SessionStart").for_model
+    assert said and "new: build.md; changed: ~/.claude/CLAUDE.md." in said
+
+
+def test_what_copilot_cli_cant_show_after_a_turn_is_said_at_the_next_start(machine: Machine) -> None:
+    machine.changed = True
+    machine.result = GitError("no network")
+    machine.event("Stop", agent=COPILOT_CLI)
+    assert "no network" in machine.event("Stop").for_user[0]  # Claude Code can show it, so it isn't taken as said
+
+    conflict = f"conflict: {APP}: memory/build.md waits for consolidation"
+    machine.result = Report((), (note("build.md"),), {}, ())
+    machine.event("Stop", agent=COPILOT_CLI)
+    assert machine.event("SessionStart", agent=COPILOT_CLI).for_user == (conflict,)
+    assert machine.event("SessionStart", agent=COPILOT_CLI).for_user == ()
+
+
+def test_the_answer_is_in_copilot_clis_format() -> None:
+    assert to_json("SessionStart", Answer(), COPILOT_CLI) == ""
+    assert json.loads(to_json("SessionStart", Answer("read é"), COPILOT_CLI)) == {"additionalContext": "read é"}
+    both = json.loads(to_json("SessionStart", Answer("read é", ("one", "two")), COPILOT_CLI))
+    asked = "Tell the user this before anything else:\nmemloft: one\nmemloft: two"
+    assert both == {"additionalContext": f"{asked}\n\nread é"}
+    # Any answer to the end of a turn could make it go on working
+    assert to_json("Stop", Answer("read é", ("one",)), COPILOT_CLI) == ""

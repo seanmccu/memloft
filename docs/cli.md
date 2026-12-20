@@ -319,7 +319,10 @@ memloft hooks install
 ```
 
 Turns automatic sync on for this machine: adds memloft's hooks to `~/.claude/settings.json` and leaves everything else
-in the file alone. Running it again changes nothing. If the file isn't valid JSON, memloft stops and leaves it as it is.
+in the file alone. If `copilot-cli` is in [`sync.agents`](#settings), it also writes `~/.copilot/hooks/memloft.json`, a
+file only for memloft's hooks. It doesn't create `~/.copilot`: without that folder, it warns and adds none there.
+
+Running it again changes nothing. If the file isn't valid JSON, memloft stops and leaves it as it is.
 
 The hooks run `memloft` by name, so it has to be on the PATH. If it isn't, memloft adds them and warns.
 
@@ -331,8 +334,9 @@ The file isn't synced, so turning automatic sync on or off on one machine doesn'
 memloft hooks remove
 ```
 
-Turns automatic sync off for this machine: takes memloft's hooks out of `~/.claude/settings.json` and leaves everything
-else alone. If there are none, it does nothing and exits with 0. The machine stays joined to the memory repo, and
+Turns automatic sync off for this machine: takes memloft's hooks out of `~/.claude/settings.json` and
+`~/.copilot/hooks/memloft.json`, also for an agent that is off, and leaves everything else alone. The second file is
+deleted if nothing else is in it. If there are none, it does nothing and exits with 0. The machine stays joined to the memory repo, and
 `memloft sync` still works.
 
 ### hooks status
@@ -354,6 +358,15 @@ Says whether memloft's hooks are installed on this machine. It exits with 0 eith
         {"event": "SessionStart", "installed": true},
         {"event": "Stop", "installed": false}
       ]
+    },
+    {
+      "agent": "copilot-cli",
+      "file": "/home/you/.copilot/hooks/memloft.json",
+      "installed": false,
+      "hooks": [
+        {"event": "SessionStart", "installed": false},
+        {"event": "Stop", "installed": false}
+      ]
     }
   ]
 }
@@ -361,22 +374,22 @@ Says whether memloft's hooks are installed on this machine. It exits with 0 eith
 
 | Field | What it holds |
 |---|---|
-| `agents` | one entry for each agent memloft knows. For now that is only Claude Code |
-| `agent` | the agent's name: `claude-code` |
-| `file` | the agent's settings file that was read |
+| `agents` | one entry for each agent memloft knows, also one that is off. Without `--json`, only those that are used |
+| `agent` | the agent's name: `claude-code` or `copilot-cli` |
+| `file` | the file that was read, where memloft's hooks for the agent go |
 | `installed` | `true` only if every hook is there; if some are missing, `memloft hooks install` adds them |
 | `hooks` | each `event` of the agent that memloft uses, and whether its hook is there |
 
 ### hooks run
 
 ```
-memloft hooks run
+memloft hooks run [--agent NAME]
 ```
 
-The command the installed hooks call. Claude Code runs it and passes the event on standard input; it isn't for use by
+The command the installed hooks call. The agent runs it and passes the event on standard input; it isn't for use by
 hand. It is part of the interface because it is written into users' `settings.json`: a new version of memloft has to
-keep working with the hooks an older one installed. So without an agent's name, it always means Claude Code, also once
-memloft has hooks for other agents.
+keep working with the hooks an older one installed. So without `--agent`, it always means Claude Code. Copilot CLI's
+hooks call it with `--agent copilot-cli`. For an agent it doesn't know, it does nothing.
 
 | Event | When | What it does |
 |---|---|---|
@@ -394,7 +407,12 @@ nothing.
   that keeps failing for the same reason is tried after every turn but shown once. At every `SessionStart`, it also
   warns the user of projects whose notes are [in their Claude account](design.md#notes-in-the-users-claude-account).
 - **Claude Code stops waiting** for it after 60 seconds. The next sync finishes what was cut off. Running
-  `hooks install` again keeps a `timeout` the user changed.
+  `hooks install` again keeps a `timeout` the user changed. The same goes for Copilot CLI and its `timeoutSec`.
+- **For Copilot CLI,** both events do the same, and the answer is in its own format. It names only files in `~/.copilot`
+  and `~/.agents`, and skills too, since Copilot CLI has read them by then. Copilot CLI shows the user nothing a hook
+  says, so at `SessionStart` memloft asks the model to pass on errors and new conflicts. After `Stop`, it answers
+  nothing. What went wrong then is said when the next session starts, if it still does. It has no event for a session
+  that was compacted.
 - **It reads the settings file the hooks were installed with.** When `hooks install`, `init` or `join` is given
   `--config FILE`, the installed hooks carry the file's full path.
 

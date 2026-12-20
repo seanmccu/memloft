@@ -127,15 +127,19 @@ def hooks_text(agent: str, file: Path, events: Mapping[str, bool], agents: Colle
     )
 
 
-def hooks_json(agent: str, file: Path, events: Mapping[str, bool]) -> str:
-    """What memloft hooks status --json prints. Its fields are part of the interface (docs/cli.md)."""
-    hooks = {
-        "agent": agent,
-        "file": str(file),
-        "installed": all(events.values()),
-        "hooks": [{"event": event, "installed": there} for event, there in events.items()],
-    }
-    return json.dumps({"agents": [hooks]}, indent=2)
+def hooks_json(agents: Iterable[tuple[str, Path, Mapping[str, bool]]]) -> str:
+    """What memloft hooks status --json prints, given each agent's name, the file its hooks are in, and which of them
+    are there. Its fields are part of the interface (docs/cli.md)."""
+    found = [
+        {
+            "agent": agent,
+            "file": str(file),
+            "installed": all(events.values()),
+            "hooks": [{"event": event, "installed": there} for event, there in events.items()],
+        }
+        for agent, file, events in agents
+    ]
+    return json.dumps({"agents": found}, indent=2)
 
 
 def _text(edit: Edit) -> list[str]:

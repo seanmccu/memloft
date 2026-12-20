@@ -71,10 +71,9 @@ class Home:
         """Held for the moment it takes to change hook_state."""
         return self.root / "hooks.lock"
 
-    @property
-    def claude_settings(self) -> Path:
-        """Claude Code's own settings file, where its hooks are. The commands print it, so it is the normal path."""
-        return self.user / CLAUDE.path / CLAUDE_CODE.settings
+    def hooks_file(self, agent: Agent) -> Path:
+        """Where memloft's hooks for an agent go. The commands print it, so it is the normal path."""
+        return self.user / agent.own.path / agent.settings
 
     @property
     def claude_projects(self) -> Path:

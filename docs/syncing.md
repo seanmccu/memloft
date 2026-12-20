@@ -22,7 +22,8 @@ So some changes take a while to arrive:
 If the memory repo can't be reached, nothing changes and the next sync finishes the work.
 
 `memloft hooks remove` turns this off on one machine, `memloft hooks install` turns it on, and `memloft hooks status`
-says which it is. They change only memloft's own hooks in `~/.claude/settings.json`. The hooks run `memloft`, so it has
+says which it is. They change only memloft's own hooks in `~/.claude/settings.json`, and those for [Copilot CLI](#github-copilot-cli) if it
+is on. The hooks run `memloft`, so it has
 to be on your PATH.
 
 ## Syncing by hand
@@ -99,7 +100,7 @@ agents = ["claude-code", "copilot-cli"]
 ```
 
 Look for secrets in the files first, as you did for [Claude Code's](../README.md#the-first-machine). Then run
-`memloft sync`. It syncs:
+`memloft sync`, and `memloft hooks install` so that Copilot CLI's own hooks start memloft too. It syncs:
 
 - **`~/.copilot/copilot-instructions.md`,** your instructions for every project;
 - **`~/.copilot/instructions`,** the files whose names end in `.instructions.md`, and those in folders in it;
@@ -109,6 +110,9 @@ Look for secrets in the files first, as you did for [Claude Code's](../README.md
 **Copilot's memories aren't synced.** GitHub keeps them with a repository or in your GitHub account, not on your machine,
 and has no way to export them, so memloft can't back them up either.
 
+- **A session of Copilot CLI** syncs when it starts or resumes, and after each turn if a synced file changed. Copilot CLI
+  reads its files before that, so memloft tells it which ones the sync changed. It can't show you what memloft has to
+  say, such as a new conflict, so memloft asks it to tell you when a session starts.
 - **Each agent has its own files.** Your `CLAUDE.md` isn't copied to Copilot CLI, or the other way round.
 - **Only where you use it.** If a machine has no `~/.copilot`, nothing is synced there, and memloft doesn't create it.
 - **`sync.instructions = false`** turns all of this off too.
