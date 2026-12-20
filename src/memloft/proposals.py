@@ -33,7 +33,7 @@ OWN = {
     (CLAUDE, True): (MY_SKILLS, "your skills"),
     (COPILOT, False): (COPILOT_HOME, "your instructions for Copilot CLI"),
     (COPILOT, True): ("copilot-cli skills", "your skills for Copilot CLI"),
-    (SHARED, True): ("agents skills", f"your skills in {SHARED.shown}"),
+    (SHARED, True): ("shared skills", f"your skills in {SHARED.shown}"),
 }
 NAMES = dict(OWN.values())
 

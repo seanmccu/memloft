@@ -86,14 +86,14 @@ def test_they_reach_the_other_machine_and_so_do_changes_and_deletions(machines: 
 
 def test_a_new_folder_in_the_memory_repo_comes_with_its_gitattributes(machines: tuple[Machine, Machine]) -> None:
     first, _ = machines
-    assert not any(name.startswith(("copilot-cli/", "agents/")) for name in stored(first))
+    assert not any(name.startswith(("copilot-cli/", "shared/")) for name in stored(first))
     write(first, FILES)
     first.sync()
     copy = machine_sync.open_repo(first.home, URL)
     added = set(git(copy.path, "show", "--name-only", "--format=", "HEAD").split())
     assert added == {
-        "agents/.gitattributes",
-        "agents/home/skills/release/SKILL.md",
+        "shared/.gitattributes",
+        "shared/home/skills/release/SKILL.md",
         "copilot-cli/.gitattributes",
         "copilot-cli/home/copilot-instructions.md",
         "copilot-cli/home/instructions/code/python.instructions.md",
@@ -128,7 +128,7 @@ def test_nothing_is_synced_or_made_until_it_is_on_and_used_here(machines: tuple[
     write(first, FILES)
     on, first.scope = first.scope, replace(first.scope, agents=("claude-code",))
     first.sync()
-    assert not any(name.startswith(("copilot-cli/", "agents/")) for name in stored(first))
+    assert not any(name.startswith(("copilot-cli/", "shared/")) for name in stored(first))
     assert found(first) == FILES and not list(first.home.user.glob(f"*/{MARK}"))
 
     first.scope = on
@@ -147,7 +147,7 @@ def test_the_users_instructions_stay_if_they_arent_to_be_synced(machines: tuple[
     write(first, FILES)
     first.scope = replace(first.scope, instructions=False)
     first.sync()
-    assert not any(name.startswith(("copilot-cli/", "agents/")) for name in stored(first))
+    assert not any(name.startswith(("copilot-cli/", "shared/")) for name in stored(first))
 
 
 def remove_all(machine: Machine) -> None:

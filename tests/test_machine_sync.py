@@ -37,11 +37,13 @@ class Machine:
 
     def __init__(self, user: Path, *folders: str, first: bool = False) -> None:
         self.home = Home(user)
+        self.name = user.name
         self.scope = Scope({APP: list(folders or ("app",))})
         user.mkdir()
         if first:
             notes = gather(self.home.claude_projects, {})
-            setup.init(self.home, URL, self.home.config, machine="pc", why_not_private=private, gather=lambda: notes)
+            config = self.home.config
+            setup.init(self.home, URL, config, machine=self.name, why_not_private=private, gather=lambda: notes)
         else:
             setup.join(self.home, URL, self.home.config, why_not_private=private)
         self.sync()
@@ -49,11 +51,11 @@ class Machine:
     def sync(self, check: Callable[[str], str | None] | None = None) -> Report:
         copy = machine_sync.open_repo(self.home, URL)
         return machine_sync.sync(
-            self.home, copy, self.scope, machine="pc", why_not_private=check or private, now=lambda: NOW
+            self.home, copy, self.scope, machine=self.name, why_not_private=check or private, now=lambda: NOW
         )
 
     def state(self) -> State:
-        return machine_sync.state(self.home, machine_sync.open_repo(self.home, URL), self.scope)
+        return machine_sync.state(self.home, machine_sync.open_repo(self.home, URL), self.scope, machine=self.name)
 
     def look_ahead(self) -> Outlook:
         return machine_sync.look_ahead(self.home, machine_sync.open_repo(self.home, URL), self.scope)

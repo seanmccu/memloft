@@ -86,7 +86,7 @@ COPILOT = Folder(
 )
 
 # No agent's own: nearly every one but Claude Code reads it. With sync.across_agents, Claude Code's skills are in it too
-SHARED = Folder(name="agents", path=".agents", patterns=SKILLS)
+SHARED = Folder(name="shared", path=".agents", patterns=SKILLS)
 
 CLAUDE_CODE = Agent(
     name="claude-code",

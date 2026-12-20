@@ -108,7 +108,8 @@ def hook_work(
 
     def has_changes() -> bool:
         copy = machine_sync.open_repo(home, settings.repo_url)
-        return any(change.origin is Side.MACHINE for change in machine_sync.state(home, copy, scope()).waiting)
+        state = machine_sync.state(home, copy, scope(), machine=settings.machine_name)
+        return any(change.origin is Side.MACHINE for change in state.waiting)
 
     def project(folder: str) -> str | None:
         checkout = look(folder).checkout

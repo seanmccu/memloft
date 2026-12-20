@@ -154,7 +154,7 @@ one file could then never delete it.
 Nearly every coding agent reads the user's skills from `~/.agents/skills`, and Claude Code only from `~/.claude/skills`.
 With `sync.across_agents = ["skills"]`, memloft keeps the two the same.
 
-- **Both sync with `agents/home/skills`** in the memory repo, as two checkouts of one project share their notes there. So
+- **Both sync with `shared/home/skills`** in the memory repo, as two checkouts of one project share their notes there. So
   a change or deletion in one reaches the other in the same sync, by the [same rules as a note](#how-a-sync-compares). A
   place for each agent in the repo was the alternative, but then one conflict would show up twice.
 - **Links instead of copies** were an alternative too. On Windows, making one takes a special permission, and memloft
@@ -166,8 +166,10 @@ With `sync.across_agents = ["skills"]`, memloft keeps the two the same.
 - **It is off by default,** since it writes into a folder the user filled for one agent. An update shouldn't start that.
   `init` and `join` ask, as about [each agent](#what-is-synced).
 - **The setting is each machine's own,** like the others. If only some machines share, their skills drift apart. So a
-  machine that shares leaves `agents/across-agents.json` in the memory repo, and `memloft status` warns on one that
-  doesn't. The file stays if sharing is turned off everywhere; delete it from the repo then.
+  machine that shares has a file of its own in `shared/across-agents/` in the memory repo, named for `machine.name`,
+  and `memloft status` warns on a machine that doesn't share while another does. A file of its own, since two machines
+  writing one list at once would conflict. A machine that stops sharing deletes its file. One that is renamed leaves the
+  old one behind, and with it the warning on the others: delete it from the repo then.
 - **It doesn't depend on which other agents memloft syncs.** Others, such as Codex and Cursor, read `~/.agents/skills` too.
 - **`~/.copilot/skills` isn't shared.** If a skill of the same name is in `~/.agents/skills` too, Copilot CLI 1.0.112
   loaded the one in `~/.copilot/skills`.
@@ -426,9 +428,10 @@ copilot-cli/
     skills/
       <name>/
         SKILL.md
-agents/
+shared/
   .gitattributes
-  across-agents.json
+  across-agents/
+    <machine>.json
   home/
     skills/
       <name>/
@@ -436,7 +439,7 @@ agents/
 ```
 
 `init` makes only `claude-code/`. The other two are there once something in them has synced, and
-`across-agents.json` once a machine [shares its skills](#sharing-skills-between-agents).
+`across-agents/` while a machine [shares its skills](#sharing-skills-between-agents).
 
 - **`memloft.json` marks the repo as memloft's** and holds the layout's version, `{"layout": 1}`. A memloft that
   doesn't know the version stops instead of guessing.

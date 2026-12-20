@@ -447,7 +447,8 @@ def status(home: Home, settings: Settings, progress: Progress, *, quiet: bool, a
     copy = machine_sync.open_repo(home, settings.repo_url) if home.repo.exists() else None
     projects = projects_here(home, settings, progress)
     with progress.show("comparing files"):
-        state = machine_sync.state(home, copy, scope_of(settings, projects)) if copy else None
+        scope = scope_of(settings, projects)
+        state = machine_sync.state(home, copy, scope, machine=settings.machine_name) if copy else None
     _warn_not_local(projects)
     if state and state.others_share:
         print(
