@@ -28,6 +28,9 @@ uv run mypy               # types
 The tests fail if they cover less than 95% of the lines and branches. To run only some of them, add `--no-cov`:
 `uv run pytest tests/test_sync.py --no-cov`.
 
+`uv run python tests/live.py run` tests memloft in the real Copilot CLI, with a model of your own. CI doesn't run it. The
+steps are in [live-test](.agents/skills/live-test/SKILL.md).
+
 CI (`.github/workflows/ci.yml`) runs the same checks on Linux, Windows and macOS, plus a secret scan, on every pull
 request into any branch and on every push to `main`. One job, `memloft: all checks`, passes only when all the others
 do; it's the check `main` requires. Renovate (`renovate.json`) opens weekly update PRs, grouped, for versions at
@@ -54,7 +57,8 @@ environment, which only runs from `main` and `v*` tags.
 | Path | What |
 |---|---|
 | `src/memloft/` | the package; `cli.py` is the `memloft` command, `defaults.toml` the settings and their defaults |
-| `tests/` | its tests (pytest); `check_skills.py` checks the skills for coding agents working here, if there are any |
+| `tests/` | its tests (pytest); `check_skills.py` checks the skills below, and `live.py` tests memloft in the real Copilot CLI |
+| `.agents/skills/`, `.claude/skills/` | skills for coding agents working here: `live-test` |
 | `README.md` | what memloft is and how to set it up; PyPI shows it too |
 | `docs/syncing.md`, `docs/consolidating.md`, `docs/troubleshooting.md` | how to use it |
 | `docs/cli.md` | the command-line interface: commands, options, output, exit codes, settings |
