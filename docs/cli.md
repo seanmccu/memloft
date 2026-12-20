@@ -104,15 +104,17 @@ should ignore fields it doesn't know. Times are in UTC, such as `2026-12-14T18:3
 ### init
 
 ```
-memloft init <repo-url> [--agents NAMES] [--across-agents] [--no-hooks]
+memloft init <repo-url> [--agents NAMES] [--across-agents WHAT] [--no-hooks]
 ```
 
 Sets up the first machine. The repo has to exist already and be private; it can be empty. memloft:
 
 1. clones it into `~/.memloft`;
 2. adds memloft's layout, this machine's memories and the user's `~/.claude/CLAUDE.md` to the repo, and pushes;
-3. writes `repo.url`, and [what you choose about agents](#which-agents), to `~/.memloft/config.toml`, or to the file `--config`
-   names, which can be a new one;
+3. writes `repo.url`, `sync.agents` and `sync.across_agents` to `~/.memloft/config.toml`, or to the file `--config`
+   names, which can be a new one. The last two are [what you choose about agents](#which-agents), or else the
+   defaults, so that a later version with other defaults doesn't change what this machine syncs. A setting the file
+   or an environment variable has already stays where it is;
 4. installs the hooks, as [`hooks install`](#hooks-install) does, unless given `--no-hooks`. If it can't, it carries on
    with the last step, then says what to fix and exits with 1;
 5. runs a first [`sync`](#sync), which sends the user's rules and skills and each checkout's `CLAUDE.local.md`
@@ -143,17 +145,18 @@ answer is saved in `sync.agents`, also if it is no.
   `--agents claude-code,copilot-cli`, and syncs only those.
 - **It doesn't ask** if `sync.agents` is set already, if `sync.instructions` is `false`, with `--quiet`, or if nobody is at
   a terminal, as in a script. Without an answer, the setting stays as it is: by default, only `claude-code`.
-- **If `sync.agents` is set to something else** than `--agents` says, it stops and changes nothing.
+- **If `sync.agents` is set to something else** than `--agents` says, it stops before any question and changes nothing.
 
 If Claude Code and another agent are then on and used on this machine, it also asks whether to [share the user's
 skills](multiple-agents.md#sharing-skills) between them, and saves the answer in `sync.across_agents`. The same rules hold:
-only `y` or `yes` turns it on, and it doesn't ask if the setting is there already. **`--across-agents`** turns it on
-without a question, also with only Claude Code on, for users of an agent that memloft doesn't sync.
+only `y` or `yes` turns it on, and it doesn't ask if the setting is there already. **`--across-agents WHAT`** answers
+without a question: `skills` shares them, also with only Claude Code on, for users of an agent that memloft doesn't
+sync, and `none` doesn't. If `sync.across_agents` says otherwise, it stops before any question and changes nothing.
 
 ### join
 
 ```
-memloft join <repo-url> [--agents NAMES] [--across-agents] [--no-hooks]
+memloft join <repo-url> [--agents NAMES] [--across-agents WHAT] [--no-hooks]
 ```
 
 Adds another machine. It takes the same steps as `init`, but the repo has to hold memloft's layout already (if not, use

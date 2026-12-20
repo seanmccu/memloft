@@ -42,7 +42,7 @@ from memloft.progress import CHECKING, FETCHING, Progress
 from memloft.projects import Projects
 from memloft.proposals import ANSWER, Ask, AskError, Task
 from memloft.remote import why_not_private
-from memloft.settings import Chosen, Setting, Settings, SettingsError, Source, env_name, load
+from memloft.settings import SKILLS, Chosen, Setting, Settings, SettingsError, Source, env_name, load, with_repo_url
 from memloft.this_machine import claude_code_is_on, hook_work, scope_of
 from memloft.working_copy import WorkingCopy
 
@@ -77,8 +77,9 @@ def parser() -> argparse.ArgumentParser:
         )
         p_setup.add_argument(
             "--across-agents",
-            action="store_true",
-            help="share your skills between Claude Code and other agents. Without it, memloft asks if you use two",
+            type=_across_agents,
+            metavar="WHAT",
+            help="what your agents share on this machine: skills, or none. Without it, memloft asks if you use two",
         )
     _add_command(commands, "sync", "pull, merge and push everything now")
     status = _add_command(commands, "status", "show what is synced, waiting or in conflict. Changes nothing")
@@ -94,7 +95,9 @@ def parser() -> argparse.ArgumentParser:
     _add_command(hook_commands, "install", "turn automatic sync on: add memloft's hooks to each agent that is on")
     _add_command(hook_commands, "remove", "turn automatic sync off: take memloft's hooks out again")
     hooks_status = _add_command(hook_commands, "status", "say whether automatic sync is on. Changes nothing")
-    _add_command(hook_commands, "run", "what the installed hooks call; not for use by hand")
+    hooks_run = _add_command(hook_commands, "run", "what the installed hooks call; not for use by hand")
+    # run_hook reads it on its own: this is for the help
+    hooks_run.add_argument("--agent", metavar="NAME", help="the agent whose hook it is. Without it, Claude Code")
     hooks.set_defaults(print_help=hooks.print_help)
     for p_json in (status, config, hooks_status):
         p_json.add_argument("--json", action="store_true", help="print one JSON object, for scripts")
@@ -108,6 +111,13 @@ def _agents(text: str) -> tuple[str, ...]:
     if not names <= set(known):
         raise argparse.ArgumentTypeError(f"memloft knows {', '.join(known)}: name one or more, with commas in between")
     return tuple(name for name in known if name in names)
+
+
+def _across_agents(text: str) -> bool:
+    """What --across-agents names: whether skills are shared."""
+    if text not in (SKILLS, "none"):
+        raise argparse.ArgumentTypeError(f"memloft can share {SKILLS}: write {SKILLS}, or none")
+    return text == SKILLS
 
 
 def _add_command(
@@ -213,6 +223,7 @@ def progress_for(args: argparse.Namespace) -> Progress:
 def run(args: argparse.Namespace, home: Home, settings: Settings, progress: Progress) -> int:
     if args.command in ("init", "join"):
         check_settings(settings, args.url)
+        check_options(home, settings, args)
         ask = can_ask() and not args.quiet
         agents = choose_agents(home, settings, args.agents, ask=ask)
         if agents is not None:
@@ -220,7 +231,7 @@ def run(args: argparse.Namespace, home: Home, settings: Settings, progress: Prog
         share_skills = choose_to_share(home, settings, named=args.across_agents, ask=ask)
         if share_skills is not None:
             settings = replace(settings, share_skills=share_skills)
-        chosen = Chosen(agents, share_skills)
+        chosen = set_up_with(settings, _said(agents, share_skills))
         for warning in moved_folders(home, settings, os.environ):
             print(f"memloft: warning: {warning}", file=sys.stderr)
         set_up = init if args.command == "init" else join
@@ -254,6 +265,38 @@ def can_ask() -> bool:
     return all(stream is not None and stream.isatty() for stream in (sys.stdin, sys.stderr))
 
 
+def check_options(home: Home, settings: Settings, args: argparse.Namespace) -> None:
+    """Refuse options that say otherwise than the settings, before any question is asked."""
+    found = {setting.key: setting for setting in settings.all}
+    if args.agents is not None and found["sync.agents"].source is Source.ENVIRONMENT:
+        if set(args.agents) != set(settings.agents):
+            raise SettingsError([f"{env_name('sync.agents')} names other agents than --agents: take one of them out"])
+    if args.across_agents is not None and found["sync.across_agents"].source is Source.ENVIRONMENT:
+        if args.across_agents != settings.share_skills:
+            raise SettingsError([f"{env_name('sync.across_agents')} says otherwise than --across-agents: take one out"])
+    options = Chosen(args.agents, args.across_agents, _said(args.agents, args.across_agents))
+    with_repo_url(args.config or home.config, args.url, options)  # only for its errors: it writes nothing
+
+
+def set_up_with(settings: Settings, said: frozenset[str]) -> Chosen:
+    """What goes in the settings file: what the user said, and what the machine gets by default, so that a later version
+    with other defaults doesn't change what it syncs. An environment variable stays the user's: its value isn't
+    saved."""
+    found = {setting.key: setting.source for setting in settings.all}
+    saved = {key for key in ("sync.agents", "sync.across_agents") if key in said or found[key] is Source.DEFAULT}
+    return Chosen(
+        settings.agents if "sync.agents" in saved else None,
+        settings.share_skills if "sync.across_agents" in saved else None,
+        said,
+    )
+
+
+def _said(agents: tuple[str, ...] | None, share_skills: bool | None) -> frozenset[str]:
+    """The settings that the user gave with an option or an answer."""
+    said = {"sync.agents": agents, "sync.across_agents": share_skills}
+    return frozenset(key for key, value in said.items() if value is not None)
+
+
 def choose_agents(
     home: Home, settings: Settings, named: tuple[str, ...] | None, *, ask: bool
 ) -> tuple[str, ...] | None:
@@ -261,8 +304,6 @@ def choose_agents(
     on this machine and off. None if there is nothing to choose, so the settings stay as they are."""
     (setting,) = (setting for setting in settings.all if setting.key == "sync.agents")
     if named is not None:
-        if setting.source is Source.ENVIRONMENT and set(named) != set(settings.agents):
-            raise SettingsError([f"{env_name(setting.key)} names other agents than --agents: take one of them out"])
         return named
     if not ask or setting.source is not Source.DEFAULT or not settings.sync_instructions or home.repo.exists():
         return None
@@ -271,14 +312,12 @@ def choose_agents(
     return tuple(agent.name for agent in AGENTS if agent.name in wanted) if off else None
 
 
-def choose_to_share(home: Home, settings: Settings, *, named: bool, ask: bool) -> bool | None:
-    """Whether agents share their skills from now on: yes with --across-agents, or else what the user answers, if Claude
-    Code and another agent are on and used here. None if there is nothing to choose, as for choose_agents."""
+def choose_to_share(home: Home, settings: Settings, *, named: bool | None, ask: bool) -> bool | None:
+    """Whether agents share their skills from now on: what --across-agents says, or else what the user answers, if
+    Claude Code and another agent are on and used here. None if there is nothing to choose, as for choose_agents."""
     (setting,) = (setting for setting in settings.all if setting.key == "sync.across_agents")
-    if named:
-        if setting.source is Source.ENVIRONMENT and not settings.share_skills:
-            raise SettingsError([f"{env_name(setting.key)} doesn't name skills, and --across-agents shares them"])
-        return True
+    if named is not None:
+        return named
     others = [agent for agent in this_machine.agents_on(settings) if agent != CLAUDE_CODE and home.has(agent)]
     if not ask or setting.source is not Source.DEFAULT or not settings.sync_instructions or home.repo.exists():
         return None

@@ -33,7 +33,7 @@ Nearly every coding agent reads your skills from `~/.agents/skills`. Claude Code
 keep the two the same, so that you write a skill once.
 
 If you sync Claude Code and Copilot CLI, `memloft init` and `memloft join` ask whether to share your skills. For another
-agent, such as Codex or Cursor, add `--across-agents` to the command. On a machine that is set up already, put this in
+agent, such as Codex or Cursor, add `--across-agents skills` to the command. On a machine that is set up already, put this in
 `~/.memloft/config.toml`, then run `memloft sync`:
 
 ```toml

@@ -191,18 +191,22 @@ def resolve(
 
 @dataclass(frozen=True)
 class Chosen:
-    """What the user chose while setting the machine up, for the settings file. None is for what they didn't choose."""
+    """What a machine is set up with, for the settings file. None is for what isn't decided.
+
+    said names the settings the user gave just now, with an option or an answer: the file can't say otherwise. The
+    others are only added where the file has nothing, so that the defaults are free to change later."""
 
     agents: Sequence[str] | None = None
     share_skills: bool | None = None
+    said: frozenset[str] = frozenset()
 
 
 NOTHING_CHOSEN = Chosen()
 
 
 def with_repo_url(path: Path, url: str, chosen: Chosen = NOTHING_CHOSEN) -> bytes:
-    """The settings file's contents with repo.url set to url, what the user chose, and everything else as they wrote it.
-    Writes nothing.
+    """The settings file's contents with repo.url set to url, what the machine is set up with, and everything else as
+    the user wrote it. Writes nothing.
 
     The file may not exist yet. If it names another memory repo, or says something else than the user chose, that isn't
     memloft's to change: it is an error."""
@@ -217,13 +221,13 @@ def with_repo_url(path: Path, url: str, chosen: Chosen = NOTHING_CHOSEN) -> byte
     if chosen.agents is not None and "sync.agents" not in there:
         by_hand = f"{path}: memloft can't add the agents to sync to this file. Set agents under [sync] yourself"
         data = _with_setting(data, "sync", "agents", list(chosen.agents), by_hand)
-    elif chosen.agents is not None and set(there["sync.agents"]) != set(chosen.agents):
+    elif "sync.agents" in chosen.said and set(there["sync.agents"]) != set(chosen.agents or ()):
         raise SettingsError([f"{path} names other agents: change sync.agents there instead"])
     if chosen.share_skills is not None and "sync.across_agents" not in there:
         by_hand = f"{path}: memloft can't add what agents share to this file. Set across_agents under [sync] yourself"
         shared = [SKILLS] if chosen.share_skills else []
         data = _with_setting(data, "sync", "across_agents", shared, by_hand)
-    elif chosen.share_skills is not None and (SKILLS in there["sync.across_agents"]) != chosen.share_skills:
+    elif "sync.across_agents" in chosen.said and (SKILLS in there["sync.across_agents"]) != chosen.share_skills:
         raise SettingsError([f"{path} says otherwise about sharing skills: change sync.across_agents there instead"])
     return data
 
