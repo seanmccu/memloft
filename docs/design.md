@@ -164,6 +164,7 @@ With `sync.across_agents = ["skills"]`, memloft keeps the two the same.
 - **Turning it on compares the two as on a first sync,** which deletes nothing. Two skills that have the same name and
   differ are a conflict.
 - **It is off by default,** since it writes into a folder the user filled for one agent. An update shouldn't start that.
+  `init` and `join` ask, as about [each agent](#what-is-synced).
 - **The setting is each machine's own,** like the others. If only some machines share, their skills drift apart. So a
   machine that shares leaves `agents/across-agents.json` in the memory repo, and `memloft status` warns on one that
   doesn't. The file stays if sharing is turned off everywhere; delete it from the repo then.

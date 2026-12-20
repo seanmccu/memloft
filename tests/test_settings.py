@@ -6,7 +6,7 @@ from typing import Any
 import pytest
 
 from memloft.home import Home
-from memloft.settings import Settings, SettingsError, Source, env_name, load, resolve, with_repo_url
+from memloft.settings import Chosen, Settings, SettingsError, Source, env_name, load, resolve, with_repo_url
 
 USER = Path.cwd().anchor + "home"  # a full path on every system
 DEFAULTS = {
@@ -281,7 +281,7 @@ def test_the_agents_are_added_with_the_url(tmp_path: Path, before: str | None, a
     path = tmp_path / "config.toml"
     if before is not None:
         path.write_bytes(before.encode())
-    assert with_repo_url(path, "URL", BOTH) == (after or before or "").encode()
+    assert with_repo_url(path, "URL", Chosen(BOTH)) == (after or before or "").encode()
 
 
 @pytest.mark.parametrize(
@@ -296,7 +296,19 @@ def test_a_file_the_agents_cant_be_added_to_is_an_error(tmp_path: Path, text: st
     path = tmp_path / "config.toml"
     path.write_text(text, encoding="utf-8")
     with pytest.raises(SettingsError, match=problem):
-        with_repo_url(path, "URL", BOTH)
+        with_repo_url(path, "URL", Chosen(BOTH))
+
+
+@pytest.mark.parametrize(("share", "line"), [(True, 'across_agents = ["skills"]\n'), (False, "across_agents = []\n")])
+def test_whether_skills_are_shared_is_added_with_the_url(tmp_path: Path, share: bool, line: str) -> None:
+    path = tmp_path / "config.toml"
+    path.write_bytes(b'[repo]\nurl = "URL"\n[sync]\ninstructions = true\n')
+    after = with_repo_url(path, "URL", Chosen(share_skills=share))
+    assert after.decode() == f'[repo]\nurl = "URL"\n[sync]\n{line}instructions = true\n'
+    path.write_bytes(after)
+    assert with_repo_url(path, "URL", Chosen(share_skills=share)) == after
+    with pytest.raises(SettingsError, match="change sync.across_agents there"):
+        with_repo_url(path, "URL", Chosen(share_skills=not share))
 
 
 def test_a_file_that_names_another_repo_is_an_error(tmp_path: Path) -> None:
