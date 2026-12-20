@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from memloft import files, lock
+from memloft.agents import CLAUDE
 from memloft.home import Home
 from memloft.machine_sync import File, Report
 
@@ -53,7 +54,9 @@ def record(home: Home, report: Report) -> tuple[File, ...]:
 
 def _to_json(state: State) -> dict[str, Any]:
     return {
-        "conflicts": [{"project": file.project, "file": file.path} for file in sorted(state.conflicts, key=str)],
+        "conflicts": [
+            {"project": file.project, "file": file.path, "home": file.home} for file in sorted(state.conflicts, key=str)
+        ],
         "checked": state.checked,
         "failure": state.failure,
     }
@@ -61,5 +64,8 @@ def _to_json(state: State) -> dict[str, Any]:
 
 def _from_json(data: Any) -> State:
     return State(
-        frozenset(File(file["project"], file["file"]) for file in data["conflicts"]), data["checked"], data["failure"]
+        # 0.1.0 wrote no home, and knew only Claude Code's
+        frozenset(File(file["project"], file["file"], file.get("home", CLAUDE.shown)) for file in data["conflicts"]),
+        data["checked"],
+        data["failure"],
     )

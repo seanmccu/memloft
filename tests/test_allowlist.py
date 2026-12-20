@@ -1,5 +1,6 @@
 import pytest
 
+from memloft.agents import Folder
 from memloft.allowlist import allowed
 
 
@@ -56,3 +57,11 @@ def test_what_is_synced_is_allowed(path: str) -> None:
 )
 def test_everything_else_is_not(path: str) -> None:
     assert not allowed(path)
+
+
+def test_each_folder_has_an_allowlist_of_its_own() -> None:
+    other = Folder("other", ".other", ("OTHER.md", "projects/*.md"))
+    assert allowed("OTHER.md", other)
+    assert not allowed("OTHER.md")
+    assert not allowed("CLAUDE.md", other)
+    assert allowed("projects/MEMORY.md", other)  # only Claude Code makes an index of that name

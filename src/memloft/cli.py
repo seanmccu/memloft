@@ -26,7 +26,7 @@ from memloft import (
     setup,
     this_machine,
 )
-from memloft.agents import CLAUDE_CODE
+from memloft.agents import CLAUDE, CLAUDE_CODE
 from memloft.claude_hooks import HooksError
 from memloft.consolidate import ConsolidateError
 from memloft.git import GitError
@@ -166,7 +166,7 @@ def _main(argv: list[str]) -> int:
 
 def other_claude_folder(home: Home, environ: Mapping[str, str]) -> list[str]:
     """A warning if Claude Code is told to keep its files where memloft doesn't look."""
-    folder, ours = environ.get("CLAUDE_CONFIG_DIR"), home.user / CLAUDE_CODE.folder
+    folder, ours = environ.get("CLAUDE_CONFIG_DIR"), home.user / CLAUDE.path
     if not folder or os.path.normcase(os.path.realpath(folder)) == os.path.normcase(os.path.realpath(ours)):
         return []
     return [

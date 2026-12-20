@@ -1,47 +1,48 @@
 """Sync this whole machine, or work out what a sync would do: memloft sync, status and diff.
 
-sync.py compares one project's notes, or CLAUDE.md, trees.py the rules and the skills, and personal.py
-the user's own CLAUDE.local.md in a project's checkouts. This adds everything around them: the lock, git, every
-project, and the record of the last sync."""
+sync.py compares one project's notes, or the user's own instructions such as CLAUDE.md, trees.py the rules and the
+skills, and personal.py the user's own CLAUDE.local.md in a project's checkouts. This adds everything around them: the
+lock, git, every project, and the record of the last sync."""
 
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from enum import StrEnum
+from functools import partial
 
 from memloft import index, lock, manifest, personal
-from memloft.agents import CLAUDE_CODE
+from memloft.agents import CLAUDE, CLAUDE_CODE, Folder, folders_on
 from memloft.allowlist import INDEX
 from memloft.files import is_a_link
 from memloft.git import GitError
 from memloft.home import Home
-from memloft.manifest import Manifest
-from memloft.notes import LINK, REPO_HOME, is_claude_md, memory_place, project_folder, repo_folder, sort_out
+from memloft.manifest import Manifest, home_pair
+from memloft.notes import LINK, is_own_file, memory_place, project_folder, repo_folder, sort_out
 from memloft.personal import checkout_conflicts, preview_checkouts, sync_checkouts
 from memloft.progress import FETCHING, PUSHING, Step
 from memloft.rules import RULES
 from memloft.skills import SKILLS
 from memloft.sync import (
-    HOME,
     Preview,
     Result,
     Side,
     Write,
-    preview_claude_md,
+    preview_own_file,
     preview_project,
     project_conflicts,
-    sync_claude_md,
+    sync_own_file,
     sync_project,
     waiting_conflicts,
 )
+from memloft.trees import Tree
 from memloft.versions import lf, original_name
 from memloft.working_copy import WorkingCopy
 
 # Where a project's notes are, as docs/cli.md writes it
 NOTES = "memory/"
-# The folders in ~/.claude where the user keeps rules and skills
+# The folders where the user keeps rules and skills, in those that agents read
 TREES = (RULES, SKILLS)
-RULE_FILES, SKILL_FILES = (f"{tree.pair.machine}/" for tree in TREES)
+RULE_FILES, SKILL_FILES = (f"{tree.name}/" for tree in (RULES, SKILLS))
 
 # What to tell the user when Report.started_over
 STARTED_OVER = (
@@ -58,9 +59,9 @@ class Scope:
     """What to sync."""
 
     projects: Mapping[str, Sequence[str]]  # each project's key, and its folders in ~/.claude/projects
-    instructions: bool = True  # whether the user's CLAUDE.md, rules and skills in ~/.claude are synced
+    instructions: bool = True  # whether the user's own files in the home folder are: CLAUDE.md, rules and skills
     checkouts: Mapping[str, Sequence[str]] = field(default_factory=dict)  # the paths of each project's checkouts
-    # The names of those that are on. All of the above is Claude Code's: if it is off, none of it counts
+    # The names of those that are on. The projects and the checkouts are Claude Code's: if it is off, they don't count
     agents: Collection[str] = (CLAUDE_CODE.name,)
 
 
@@ -78,11 +79,12 @@ class Kind(StrEnum):
 
 @dataclass(frozen=True)
 class File:
-    project: str | None  # None for a file in ~/.claude
-    path: str  # inside the project or ~/.claude, as docs/cli.md writes it: memory/<note>.md
+    project: str | None  # None for a file in the home folder
+    path: str  # inside the project or home, as docs/cli.md writes it: memory/<note>.md
+    home: str = CLAUDE.shown  # the folder an agent reads that the file is in, if it has no project
 
     def __str__(self) -> str:
-        return f"{CLAUDE_CODE.shown}/{self.path}" if self.project is None else f"{self.project}: {self.path}"
+        return f"{self.home}/{self.path}" if self.project is None else f"{self.project}: {self.path}"
 
 
 @dataclass(frozen=True)
@@ -119,7 +121,8 @@ class Edit:
     """One file a sync would change. None stands for no file."""
 
     file: File
-    # The one in ~/.claude/projects, "" for ~/.claude itself, a checkout's path, or None for the memory repo
+    # The one in ~/.claude/projects, or a checkout's path. For a file in the home folder, anything. None for the memory
+    # repo
     folder: str | None
     before: bytes | None
     after: bytes | None
@@ -130,8 +133,20 @@ class Edit:
 
 
 @dataclass(frozen=True)
+class _Group:
+    """Files that sync together."""
+
+    project: str | None
+    prefix: str  # what goes before their names to make File.path
+    home: str = CLAUDE.shown
+
+    def file(self, name: str) -> File:
+        return File(self.project, self.prefix + name, self.home)
+
+
+@dataclass(frozen=True)
 class _Previews:
-    files: list[tuple[str | None, str, Preview]]  # the project, and what goes before the names to make File.path
+    files: list[tuple[_Group, Preview]]
     left_out: dict[File, str]
 
 
@@ -241,7 +256,7 @@ def look_ahead(
         edits = [edit for preview in previews.files for edit in _edits(home, *preview)]
     return Outlook(
         tuple(edits),
-        tuple(File(project, prefix + name) for project, prefix, p in previews.files for name in p.conflicts),
+        tuple(group.file(name) for group, found in previews.files for name in found.conflicts),
         previews.left_out,
     )
 
@@ -249,32 +264,45 @@ def look_ahead(
 def _merge(home: Home, copy: WorkingCopy, scope: Scope, last: Manifest) -> tuple[Manifest, Report]:
     """Sync every file with the working copy. The manifest keeps what it has of an agent that is off, so that the first
     sync once it is on again goes on from there."""
-    if CLAUDE_CODE.name not in scope.agents:
-        return last, Report((), (), {}, ())
-    results: list[tuple[str | None, str, Result | personal.Result]] = []
+    results: list[tuple[_Group, Result | personal.Result]] = []
     # First, since the notes a sync brings back would hide that ~/.claude was started over
-    if scope.instructions:
-        last, result = sync_claude_md(home.claude, copy.files, last)
-        results.append((None, "", result))
-        for tree in TREES:
-            name = tree.pair.machine
-            if is_a_link(home.claude / name):
-                results.append((None, "", Result((), (), {name: LINK}, ())))
+    for folder in _home_folders(scope):
+        root, whole = home.of(folder), _Group(None, "", folder.shown)
+        if folder.file:
+            last, result = sync_own_file(folder, root, copy.files, last)
+            results.append((whole, result))
+        for tree in _trees(folder):
+            if is_a_link(root / tree.name):
+                results.append((whole, Result((), (), {tree.name: LINK}, ())))
             else:
-                last, result = tree.sync(home.claude, copy.files, last)
-                results.append((None, f"{name}/", result))
-    for project, folders in scope.projects.items():
-        last, result = sync_project(home.claude_projects, copy.files, project, folders, last)
-        results.append((project, NOTES, result))
-    for project, checkouts in scope.checkouts.items():
-        last, done = sync_checkouts(copy.files, project, checkouts, last)
-        results.append((project, "", done))
+                last, result = tree.sync(root, copy.files, last)
+                results.append((_group(tree), result))
+    if CLAUDE_CODE.name in scope.agents:
+        for project, folders in scope.projects.items():
+            last, result = sync_project(home.claude_projects, copy.files, project, folders, last)
+            results.append((_Group(project, NOTES), result))
+        for project, checkouts in scope.checkouts.items():
+            last, done = sync_checkouts(copy.files, project, checkouts, last)
+            results.append((_Group(project, ""), done))
     return last, Report(
-        tuple(_change(project, prefix, write) for project, prefix, result in results for write in result.writes),
+        tuple(_change(group, write) for group, result in results for write in result.writes),
         (),
-        {File(project, prefix + name): why for project, prefix, r in results for name, why in r.left_out.items()},
-        tuple(File(project, prefix + name) for project, prefix, result in results for name in sorted(result.busy)),
+        {group.file(name): why for group, result in results for name, why in result.left_out.items()},
+        tuple(group.file(name) for group, result in results for name in sorted(result.busy)),
     )
+
+
+def _home_folders(scope: Scope) -> tuple[Folder, ...]:
+    """The folders to sync the user's own files in."""
+    return folders_on(scope.agents) if scope.instructions else ()
+
+
+def _trees(folder: Folder) -> list[Tree]:
+    return [tree for tree in TREES if tree.folder == folder]
+
+
+def _group(tree: Tree) -> _Group:
+    return _Group(None, f"{tree.name}/", tree.folder.shown)
 
 
 def _keep_flags(earlier: Manifest, new: Manifest) -> Manifest:
@@ -306,34 +334,38 @@ def _message(report: Report) -> str:
 
 def _previews(home: Home, copy: WorkingCopy, scope: Scope, last: Manifest) -> _Previews:
     """What a sync would do."""
-    if CLAUDE_CODE.name not in scope.agents:
-        return _Previews([], {})
-    places = [REPO_HOME, *map(repo_folder, scope.projects), *map(project_folder, scope.checkouts)]
-    stored = copy.stored(places, trees=[tree.pair.repo for tree in TREES])
+    own = _home_folders(scope)
+    claude_code = CLAUDE_CODE.name in scope.agents
+    projects, checkouts = (scope.projects, scope.checkouts) if claude_code else ({}, {})
+    places = [folder.repo_home for folder in own]
+    places += [*map(repo_folder, projects), *map(project_folder, checkouts)]
+    stored = copy.stored(places, trees=[tree.pair.repo for folder in own for tree in _trees(folder)])
     previews = _Previews([], {})
-    if scope.instructions:
-        claude_md = preview_claude_md(home.claude, sort_out(stored[REPO_HOME], "", is_claude_md), last)
-        previews.files.append((None, "", claude_md))
-        for tree in TREES:
-            name = tree.pair.machine
-            if is_a_link(home.claude / name):
-                previews.left_out[File(None, name)] = LINK
+    for folder in own:
+        root, whole = home.of(folder), _Group(None, "", folder.shown)
+        if folder.file:
+            there = sort_out(stored[folder.repo_home], "", partial(is_own_file, folder))
+            previews.files.append((whole, preview_own_file(folder, root, there, last)))
+        for tree in _trees(folder):
+            if is_a_link(root / tree.name):
+                previews.left_out[whole.file(tree.name)] = LINK
             else:
-                previews.files.append((None, f"{name}/", tree.preview(home.claude, stored[tree.pair.repo], last)))
-    for project, folders in scope.projects.items():
+                previews.files.append((_group(tree), tree.preview(root, stored[tree.pair.repo], last)))
+    for project, folders in projects.items():
         # The allowlist is the same for each of the folders
         notes = sort_out(stored[repo_folder(project)], memory_place(folders[0]))
-        previews.files.append((project, NOTES, preview_project(home.claude_projects, notes, project, folders, last)))
-    for project, checkouts in scope.checkouts.items():
-        found = preview_checkouts(stored[project_folder(project)], project, checkouts, last)
-        previews.files.append((project, "", found.files))
-        previews.left_out.update({File(project, name): why for name, why in found.left_out.items()})
-    for owner, prefix, files in previews.files:
-        previews.left_out.update({File(owner, prefix + name): why for name, why in files.left_out.items()})
+        found = preview_project(home.claude_projects, notes, project, folders, last)
+        previews.files.append((_Group(project, NOTES), found))
+    for project, paths in checkouts.items():
+        local = preview_checkouts(stored[project_folder(project)], project, paths, last)
+        previews.files.append((_Group(project, ""), local.files))
+        previews.left_out.update({File(project, name): why for name, why in local.left_out.items()})
+    for group, files in previews.files:
+        previews.left_out.update({group.file(name): why for name, why in files.left_out.items()})
     return previews
 
 
-def _waiting(project: str | None, prefix: str, preview: Preview) -> set[Change]:
+def _waiting(group: _Group, preview: Preview) -> set[Change]:
     """What the next sync would move, as docs/cli.md lists it. A note changed on both sides is listed for both, and
     under its own name: the second version the sync will make of it doesn't exist yet."""
     here = {name for notes in preview.machine.values() for name in notes.before}
@@ -341,7 +373,7 @@ def _waiting(project: str | None, prefix: str, preview: Preview) -> set[Change]:
     found = set()
 
     def add(name: str, kind: Kind, origin: Side) -> None:
-        found.add(Change(File(project, prefix + name), kind, origin))
+        found.add(Change(group.file(name), kind, origin))
 
     for name, before, after in preview.repo.differences():
         if name in here or before is not None:
@@ -356,46 +388,44 @@ def _waiting(project: str | None, prefix: str, preview: Preview) -> set[Change]:
     return found
 
 
-def _edits(home: Home, project: str | None, prefix: str, preview: Preview) -> list[Edit]:
-    edits = [Edit(File(project, prefix + name), None, *texts) for name, *texts in preview.repo.differences()]
+def _edits(home: Home, group: _Group, preview: Preview) -> list[Edit]:
+    edits = [Edit(group.file(name), None, *texts) for name, *texts in preview.repo.differences()]
     for folder, notes in preview.machine.items():
-        edits += [Edit(File(project, prefix + name), folder, *texts) for name, *texts in notes.differences()]
-        if prefix == NOTES:
+        edits += [Edit(group.file(name), folder, *texts) for name, *texts in notes.differences()]
+        if group.prefix == NOTES:
             old, new = index.preview(home.claude_projects / folder / "memory", notes.before, notes.after)
             if old != new:
-                edits.append(Edit(File(project, NOTES + INDEX), folder, old, new))
+                edits.append(Edit(group.file(INDEX), folder, old, new))
     return edits
 
 
 def _conflicts(scope: Scope, last: Manifest) -> tuple[File, ...]:
     """Every conflict the manifest knows of, but for those of an agent that is off."""
-    if CLAUDE_CODE.name not in scope.agents:
-        return ()
     found: list[File] = []
-    if scope.instructions:
-        found += [File(None, name) for name in waiting_conflicts(last.entries(HOME))]
-        for tree in TREES:
-            names = waiting_conflicts(last.entries(tree.pair))
-            found += [File(None, f"{tree.pair.machine}/{name}") for name in names]
-    for project, folders in scope.projects.items():
-        found += [File(project, NOTES + name) for name in project_conflicts(project, folders, last)]
-    for project, checkouts in scope.checkouts.items():
-        found += [File(project, name) for name in checkout_conflicts(project, checkouts, last)]
+    for folder in _home_folders(scope):
+        found += [File(None, name, folder.shown) for name in waiting_conflicts(last.entries(home_pair(folder)))]
+        for tree in _trees(folder):
+            found += [_group(tree).file(name) for name in waiting_conflicts(last.entries(tree.pair))]
+    if CLAUDE_CODE.name in scope.agents:
+        for project, folders in scope.projects.items():
+            found += [File(project, NOTES + name) for name in project_conflicts(project, folders, last)]
+        for project, checkouts in scope.checkouts.items():
+            found += [File(project, name) for name in checkout_conflicts(project, checkouts, last)]
     return tuple(sorted(found, key=place))
 
 
-def place(file: File) -> tuple[str, str]:
+def place(file: File) -> tuple[str, str, str]:
     """What files are put in order by."""
-    return file.project or "", file.path
+    return file.project or "", file.home, file.path
 
 
 def _in_order(changes: Iterable[Change]) -> tuple[Change, ...]:
     return tuple(sorted(changes, key=lambda c: (*place(c.file), c.origin, c.kind)))
 
 
-def _change(project: str | None, prefix: str, write: Write) -> Change:
+def _change(group: _Group, write: Write) -> Change:
     origin = Side.REPO if write.side is Side.MACHINE else Side.MACHINE
-    return Change(File(project, prefix + write.name), kind_of(write.before, write.after), origin)
+    return Change(group.file(write.name), kind_of(write.before, write.after), origin)
 
 
 def kind_of(before: bytes | None, after: bytes | None) -> Kind:

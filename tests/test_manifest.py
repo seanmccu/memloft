@@ -3,7 +3,8 @@ from pathlib import Path
 
 import pytest
 
-from memloft.manifest import Entry, Manifest, ManifestError, Pair, load, save
+from memloft.agents import CLAUDE, Folder
+from memloft.manifest import Entry, Manifest, ManifestError, Pair, home_pair, load, save
 
 URL = "git@github.com:you/memories.git"
 PAIR = Pair("projects/app/memory", "claude-code/repos/github.com/you/app/memory")
@@ -60,3 +61,14 @@ def test_a_file_from_a_newer_memloft_is_an_error(tmp_path: Path) -> None:
     path.write_text('{"version": 2}', encoding="utf-8")
     with pytest.raises(ManifestError, match="update memloft"):
         load(path, URL)
+
+
+def test_two_folders_with_the_same_one_inside_are_kept_apart() -> None:
+    other = Folder("other", ".other", ())
+    # As 0.1.0 wrote them: another name would make every file look new
+    assert home_pair(CLAUDE) == Pair("", "claude-code/home")
+    assert home_pair(CLAUDE, "skills") == Pair("skills", "claude-code/home/skills")
+    assert home_pair(other) == Pair("~/.other", "other/home")
+    assert home_pair(other, "skills") == Pair("~/.other/skills", "other/home/skills")
+    manifest = Manifest(URL).updated(home_pair(CLAUDE, "skills"), ENTRIES).updated(home_pair(other, "skills"), {})
+    assert manifest.entries(home_pair(CLAUDE, "skills")) == ENTRIES

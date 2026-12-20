@@ -9,6 +9,7 @@ import pytest
 from test_skills import link
 
 from memloft import hook_state
+from memloft.agents import CLAUDE, Folder
 from memloft.git import GitError
 from memloft.home import Home
 from memloft.hook_events import MOST_NAMES, Answer, Event, Work, describe, fingerprint, handle, read_event, to_json
@@ -177,7 +178,8 @@ def test_a_damaged_state_file_starts_over(machine: Machine) -> None:
 
 
 def test_the_state_is_read_back_as_it_was_saved(machine: Machine) -> None:
-    state = State(frozenset({note("é.md"), File(None, "CLAUDE.md")}), checked="a", failure="no network")
+    files = {note("é.md"), File(None, "CLAUDE.md"), File(None, "skills/a/SKILL.md", "~/.other")}
+    state = State(frozenset(files), checked="a", failure="no network")
     update(machine.home, lambda _: (state, None))
     assert hook_state.load(machine.home.hook_state) == state
 
@@ -249,26 +251,43 @@ def test_anything_else_isnt_an_event(data: bytes) -> None:
 def test_the_fingerprint_changes_with_the_notes_only(tmp_path: Path) -> None:
     memory = tmp_path / "projects" / "app" / "memory"
     memory.mkdir(parents=True)
-    marks = [fingerprint(tmp_path)]
+    marks = [fingerprint({CLAUDE: tmp_path})]
     note = memory / "build.md"
     note.write_text("one")
-    marks.append(fingerprint(tmp_path))
+    marks.append(fingerprint({CLAUDE: tmp_path}))
     about = note.stat()
     os.utime(note, ns=(about.st_atime_ns, about.st_mtime_ns + 1_000_000_000))
-    marks.append(fingerprint(tmp_path))
+    marks.append(fingerprint({CLAUDE: tmp_path}))
     note.rename(memory / "test.md")
-    marks.append(fingerprint(tmp_path))
+    marks.append(fingerprint({CLAUDE: tmp_path}))
     (tmp_path / "skills" / "release").mkdir(parents=True)
     (tmp_path / "skills" / "release" / "SKILL.md").write_text("one")
-    marks.append(fingerprint(tmp_path))
+    marks.append(fingerprint({CLAUDE: tmp_path}))
     (tmp_path / "rules" / "code").mkdir(parents=True)
     (tmp_path / "rules" / "code" / "style.md").write_text("one")
-    marks.append(fingerprint(tmp_path))
+    marks.append(fingerprint({CLAUDE: tmp_path}))
     link(tmp_path / "rules" / "loop", tmp_path / "rules")  # it isn't followed, or this would never end
     assert len(set(marks)) == len(marks)
     (memory / "MEMORY.md").write_text("index")
     (memory.parent / "session.jsonl").write_text("{}")
-    assert fingerprint(tmp_path) == marks[-1]
+    assert fingerprint({CLAUDE: tmp_path}) == marks[-1]
+
+
+def test_the_fingerprint_tells_folders_apart(tmp_path: Path) -> None:
+    other = Folder("other", ".other", ("CLAUDE.md", "deep/**/*.md"))
+    one, two = tmp_path / "one", tmp_path / "two"
+    (two / "deep" / "er").mkdir(parents=True)
+    one.mkdir()
+    marks = [fingerprint({CLAUDE: one, other: two})]
+    (one / "CLAUDE.md").write_text("same")
+    marks.append(fingerprint({CLAUDE: one, other: two}))
+    (one / "CLAUDE.md").rename(two / "CLAUDE.md")
+    marks.append(fingerprint({CLAUDE: one, other: two}))
+    (two / "deep" / "er" / "a.md").write_text("one")
+    marks.append(fingerprint({CLAUDE: one, other: two}))
+    assert len(set(marks)) == len(marks)
+    (two / "settings.json").write_text("{}")
+    assert fingerprint({CLAUDE: one, other: two}) == marks[-1]
 
 
 def test_notes_that_arent_local_are_said_at_every_start_but_not_after_a_turn(machine: Machine) -> None:
