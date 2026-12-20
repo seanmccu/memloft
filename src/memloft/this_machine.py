@@ -13,6 +13,7 @@ from memloft.git import Finder, look
 from memloft.home import Home
 from memloft.machine_sync import Scope
 from memloft.projects import Checkout, Projects, add_checkouts, find_projects, project_key, set_apart
+from memloft.proposals import AskError
 from memloft.settings import Settings
 from memloft.sync import Side
 
@@ -24,6 +25,19 @@ def claude_code_is_on(settings: Settings) -> bool:
 
 def agents_on(settings: Settings) -> list[Agent]:
     return [agent for agent in AGENTS if agent.name in settings.agents]
+
+
+def agent_to_ask(settings: Settings) -> Agent:
+    """The agent that consolidates: the one the settings name, or else the first that is on. Claude Code is the first of
+    all, also if none is on: then there is nothing to ask."""
+    name = settings.consolidate_agent
+    if name is None:
+        return next(iter(agents_on(settings)), CLAUDE_CODE)
+    for agent in AGENTS:
+        if agent.name == name:
+            return agent
+    # Another agent isn't asked instead: it would send the user's notes to a company they didn't choose
+    raise AskError(f"consolidate.agent names {name!r}, which isn't an agent memloft knows")
 
 
 def agents_off(home: Home, settings: Settings) -> list[Agent]:

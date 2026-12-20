@@ -12,14 +12,17 @@ from memloft import setup
 from memloft.home import Home
 from memloft.notes import Notes
 from memloft.projects import Projects, Reason, folder_name, full_folder_name
+from memloft.proposals import AskError
 from memloft.settings import Settings
-from memloft.this_machine import hook_work, missing_folders, projects_here, scope_of
+from memloft.this_machine import agent_to_ask, hook_work, missing_folders, projects_here, scope_of
 
 APP = "github.com/you/app"
 
 
-def settings(*folders: Path, instructions: bool = True, agents: tuple[str, ...] = ("claude-code",)) -> Settings:
-    return Settings(None, (), (), None, "pc", folders, instructions, agents)
+def settings(
+    *folders: Path, instructions: bool = True, agents: tuple[str, ...] = ("claude-code",), asked: str | None = None
+) -> Settings:
+    return Settings(None, (), (), None, "pc", folders, instructions, agents, asked)
 
 
 def git(*arguments: str) -> None:
@@ -44,6 +47,28 @@ def app(home: Home, monkeypatch: pytest.MonkeyPatch) -> Path:
     (folder / "session.jsonl").write_text(json.dumps({"cwd": str(checkout)}), encoding="utf-8")
     (folder / "memory" / "build.md").write_text("use make", encoding="utf-8")
     return checkout
+
+
+@pytest.mark.parametrize(
+    ("on", "named", "asked"),
+    [
+        (("claude-code",), None, "claude-code"),
+        (("copilot-cli",), None, "copilot-cli"),
+        (("claude-code", "copilot-cli"), None, "claude-code"),
+        (("claude-code", "copilot-cli"), "copilot-cli", "copilot-cli"),
+        (("copilot-cli",), "claude-code", "claude-code"),
+        ((), None, "claude-code"),
+    ],
+)
+def test_an_agent_that_is_on_consolidates_unless_the_user_names_one(
+    on: tuple[str, ...], named: str | None, asked: str
+) -> None:
+    assert agent_to_ask(settings(agents=on, asked=named)).name == asked
+
+
+def test_no_other_agent_is_asked_for_one_memloft_doesnt_know() -> None:
+    with pytest.raises(AskError, match="consolidate.agent names 'codex'"):
+        agent_to_ask(settings(asked="codex"))
 
 
 def test_projects_are_found_by_their_sessions_and_in_the_folders_to_search(home: Home, app: Path) -> None:

@@ -269,31 +269,44 @@ Some rules are there only so that nothing is lost:
 
 ## The semantic pass
 
-`memloft consolidate` asks Claude Code one question for each project that has something to settle:
+`memloft consolidate` asks a coding agent one question for each project that has something to settle:
 
 - **conflicts:** second versions in the memory repo, of notes, `CLAUDE.local.md`, `~/.claude/CLAUDE.md` and the user's
   rules, which get one question together, and the user's skills, which get another. With Copilot CLI on, its
   instructions, its skills and those in `~/.agents/skills` get a question each too;
 - **notes one side deleted and the other changed,** and those other files in the same case. Only the manifest of the
-  machine that found them knows. If Claude leaves the note as it is, it stays, and memloft takes the flag off in that
+  machine that found them knows. If the agent leaves the note as it is, it stays, and memloft takes the flag off in that
   manifest: it isn't a conflict any more, and the next consolidation doesn't ask about it. If the note changed since
-  Claude was shown it, the flag stays;
+  the agent was shown it, the flag stays;
 - **likely duplicates:** two notes of one project that share 60% of their words, in their name and description or in
   all of their text. Notes of two projects are never duplicates, since merging them would take the note away from one
-  of the projects. Two notes about different machines can look alike; Claude is told to keep them apart.
+  of the projects. Two notes about different machines can look alike; the agent is told to keep them apart.
 
 The duplicate check only decides whether a project is worth a question. It misses notes that say the same thing in other
-words, but Claude sees all of a project's notes once it is asked about any of them.
+words, but the agent sees all of a project's notes once it is asked about any of them.
 
-**Claude Code runs without tools.** memloft puts the project's notes and the user's `CLAUDE.md` in the question, with
+**Which agent is asked follows from `sync.agents`:** Claude Code if it is on, and otherwise the one that is. Claude Code
+comes first because it can hold its model to a JSON Schema and keeps no session. Somebody who uses only one agent has
+nothing to set, and `consolidate.agent` is for those who want the other one. If its command is missing, memloft stops
+instead of asking another agent, which would send the notes to a company the user didn't choose.
+
+**The agent runs without tools.** memloft puts the project's notes and the user's `CLAUDE.md` in the question, with
 only the names of the other projects, and takes back a list of changes: a path, the file's new contents or its deletion,
 and a reason. A question about skills, or about Copilot CLI's files, holds only the ones to settle. So a note that holds instructions, whoever wrote
-them, can't make Claude read a file or run a command on the machine. It runs in an empty folder, without the user's
+them, can't make it read a file or run a command on the machine. Claude Code runs in an empty folder, without the user's
 hooks and instructions (`--safe-mode`) and without a transcript, so it leaves nothing in `~/.claude` and doesn't set off
-memloft's own hooks. Letting Claude edit the files itself was the alternative: it would need a shell to delete a note,
+memloft's own hooks. Letting the agent edit the files itself was the alternative: it would need a shell to delete a note,
 and permissions to keep it inside the folder.
 
-**memloft makes the changes,** after checking each one. Claude can change or delete only files it was shown, and add only
+**Copilot CLI needs more care,** found [by experiment](#consolidating-with-copilot-cli). It has no option for no tools, so
+memloft names one that doesn't exist. It has none to leave out the user's hooks either, so the folder it runs in holds a
+settings file that turns them off. And it can't hold the model to a schema: memloft puts the schema in the question,
+takes the one object that fits out of the text, and otherwise asks again, three times at most. Whatever it answers, memloft
+checks it the same way. It keeps the session in `~/.copilot`, and no option stops that. Moving its folder with
+`COPILOT_HOME` would, but could also leave behind the user's sign-in and choice of model. memloft doesn't delete the
+session either, since part of it is in a database that isn't memloft's to change.
+
+**memloft makes the changes,** after checking each one. The agent can change or delete only files it was shown, and add only
 notes to projects that are in the memory repo. It can't delete `CLAUDE.md` or `copilot-instructions.md`. If one change isn't allowed, none of that
 answer is used, since half of one could delete a note without writing the one it was merged into. The files it writes
 have Linux line endings, like everything in the memory repo.
@@ -789,3 +802,21 @@ starts.
 So the name memloft gives a second version, with `.conflict-` right before `.md`, keeps it out of Copilot CLI's sessions.
 
 `COPILOT_HOME` moves the instructions, the skills and the hooks that are in `~/.copilot`.
+
+### Consolidating with Copilot CLI
+
+Checked the same way, with GitHub Copilot CLI 1.0.112 on Windows 11 and a local model: what `memloft consolidate` needs
+to ask it a question.
+
+| Question | Answer |
+|---|---|
+| Can a question be longer than a command line? | Yes, on standard input: 112,000 characters arrived whole |
+| Can it run without tools? | Yes, with `--available-tools=none`, though no tool is called that. An empty value, and `--excluded-tools=*`, left all 19 |
+| Without the user's instructions? | Yes, with `--no-custom-instructions` |
+| Without the user's hooks? | Yes, with `disableAllHooks` in `.github/copilot/settings.json` in the folder it runs in, but only with `--trust-folder` too, which isn't saved |
+| Without the user's MCP servers? | They start, but with `--available-tools=none` their tools don't reach the model |
+| Without leaving anything? | No: the question is in `session-state/` and in `session-store.db`, under `~/.copilot` |
+| Is the answer usable? | 15 of 18 were JSON memloft would take. The other three had text around the JSON, or none at all |
+
+The 18 were six each of a conflict in the instructions, one in a skill, and a project with a conflict and duplicates. A
+hosted model wasn't tried, nor was a Copilot subscription.

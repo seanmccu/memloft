@@ -13,7 +13,7 @@ memloft syncs them through a private git repo of your own:
 - **It runs by itself.** Claude Code's own hooks start it when a session starts and after each turn. Nothing keeps
   running in the background.
 - **A conflict loses nothing.** When two machines changed the same note, both versions are kept until you settle it.
-- **Claude Code tidies up, and you decide.** `memloft consolidate` has it settle conflicts and merge duplicates, as a
+- **Your agent tidies up, and you decide.** `memloft consolidate` has Claude Code or Copilot CLI settle conflicts and merge duplicates, as a
   pull request. Nothing changes on your machines until you merge it.
 - **It is also a backup,** with the full history of every note, in a repo only you can read. memloft refuses a public
   one.
@@ -174,7 +174,7 @@ If something doesn't work, see [troubleshooting.md](https://github.com/seanmccu/
 3. **It checks before every push that the repo is private,** by asking for it as a stranger would.
 4. **It rebuilds each project's `MEMORY.md`,** the index Claude Code loads, from the notes, so the index
    never conflicts.
-5. **Now and then, you run `memloft consolidate`.** Claude Code reads the conflicts and the notes that look alike, and
+5. **Now and then, you run `memloft consolidate`.** Claude Code or Copilot CLI reads the conflicts and the notes that look alike, and
    memloft opens a pull request with what it proposes and why. You review it like any other. When to run it and what to
    look for: [consolidating.md](https://github.com/seanmccu/memloft/blob/main/docs/consolidating.md).
 
@@ -188,7 +188,7 @@ memloft join <repo-url>     # add another one
 memloft status              # what is synced, waiting or in conflict; changes nothing
 memloft diff                # what a sync would change, line by line; changes no memories
 memloft sync                # sync now
-memloft consolidate         # have Claude Code settle conflicts and duplicates, as a pull request
+memloft consolidate         # have your agent settle conflicts and duplicates, as a pull request
 memloft config              # the settings, and where each one came from
 memloft hooks install       # turn automatic sync on; also: remove, status
 ```

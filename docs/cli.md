@@ -18,7 +18,7 @@ From then on, the commands that work on Claude Code's files work on that agent's
 | [`memloft sync`](#sync) | pulls, merges and pushes everything now | this machine, the memory repo |
 | [`memloft status`](#status) | shows what is synced, waiting or in conflict | nothing |
 | [`memloft diff`](#diff) | shows what a sync would change | nothing |
-| [`memloft consolidate`](#consolidate) | has Claude Code consolidate the memories | opens a pull request in the memory repo |
+| [`memloft consolidate`](#consolidate) | has Claude Code or Copilot CLI consolidate the memories | opens a pull request in the memory repo |
 | [`memloft config`](#config) | shows the settings and where each came from | nothing |
 | [`memloft hooks install`](#hooks-install) | turns automatic sync on | `~/.claude/settings.json` |
 | [`memloft hooks remove`](#hooks-remove) | turns automatic sync off | `~/.claude/settings.json` |
@@ -280,27 +280,38 @@ either side. If another memloft is syncing on this machine, it waits for that on
 memloft consolidate
 ```
 
-Runs Claude Code on the projects with conflicts or [likely duplicates](design.md#the-semantic-pass). It merges duplicate
+Asks Claude Code, or [Copilot CLI](#the-agent-that-consolidates), about the projects with conflicts or [likely duplicates](design.md#the-semantic-pass). It merges duplicate
 notes, fixes stale facts, settles the conflicts, and proposes moving notes that are filed under the wrong project and
 rules that apply everywhere into `~/.claude/CLAUDE.md`. With Copilot CLI on, it settles the
 conflicts in its files too, also if Claude Code is off in `sync.agents`. If `sync.instructions` is `false`, it leaves
 `CLAUDE.md`, the user's rules and skills, and Copilot CLI's files alone. The result is a pull request in the memory repo, with the reason for each change. Nothing
 reaches any machine until the user merges it and the machine syncs.
 
-- It uses model time on the user's Claude account, so it only runs when the user runs it, never from a hook.
-- It needs the `claude` command, signed in. Without it, it exits with 1 and says so.
+- It uses model time on the user's account with that agent, so it only runs when the user runs it, never from a hook.
+- It needs the agent's command, `claude` or `copilot`, signed in. Without it, it exits with 1 and says so. It doesn't
+  ask another agent instead.
 - It opens the pull request with GitHub's `gh` command, signed in. Without that, or if the memory repo is on another
   host, it pushes the branch `memloft/consolidate-<date>-<time>`, names it, and exits with 1.
 - It works from what is in the memory repo, so run `memloft sync` first.
-- It also asks about a note that this machine flagged because one side deleted it and the other changed it. If Claude
-  leaves such a note as it is, it stays and isn't a conflict any more, with or without a pull request, and `consolidate`
-  says so. If Claude proposes a change to the note or gives no usable answer, the conflict stays.
-- If Claude Code gives no usable answer for one project, that is a warning, and the pull request has the rest. If it
+- It also asks about a note that this machine flagged because one side deleted it and the other changed it. If the
+  agent leaves such a note as it is, it stays and isn't a conflict any more, with or without a pull request, and `consolidate`
+  says so. If it proposes a change to the note or gives no usable answer, the conflict stays.
+- If the agent gives no usable answer for one project, that is a warning, and the pull request has the rest. If it
   gives none for any, it exits with 1.
-- If Claude Code has no changes to propose, it says so and exits with 0.
+- If the agent has no changes to propose, it says so and exits with 0.
 - With nothing to consolidate, it says so and exits with 0.
 - If an earlier consolidation pull request is still open, it prints the link and exits with 1, without opening another.
   Where it can't see pull requests, a branch of an earlier consolidation that isn't merged stops it the same way.
+
+#### The agent that consolidates
+
+| `sync.agents` | `consolidate.agent` | Which one is asked |
+|---|---|---|
+| `claude-code`, with or without `copilot-cli` | not set | Claude Code |
+| only `copilot-cli` | not set | Copilot CLI |
+| anything | `claude-code` or `copilot-cli` | the one it names, also if its files aren't synced |
+
+Whichever it is, it settles everything there is to settle, so it sees the files of every agent that is on.
 
 ### config
 
@@ -445,6 +456,7 @@ memloft reads settings from three places. A later one wins:
 | `checkouts.folders` | `MEMLOFT_CHECKOUTS_FOLDERS` | empty | folders to search for checkouts Claude Code hasn't opened on this machine yet, up to four levels down, so their memories are there when it does |
 | `sync.agents` | `MEMLOFT_SYNC_AGENTS` | `claude-code` | the coding agents whose files are synced; memloft knows `claude-code` and [`copilot-cli`](syncing.md#github-copilot-cli). One that isn't in the list is [left alone](#turning-an-agent-off) |
 | `sync.instructions` | `MEMLOFT_SYNC_INSTRUCTIONS` | `true` | whether the instructions the user writes for every project are synced: `~/.claude/CLAUDE.md`, the rules in `~/.claude/rules` and the skills in `~/.claude/skills`, and everything memloft syncs of Copilot CLI; `false` if something else, such as a dotfiles tool, already manages them |
+| `consolidate.agent` | `MEMLOFT_CONSOLIDATE_AGENT` | none | the agent [`memloft consolidate` asks](#the-agent-that-consolidates): `claude-code` or `copilot-cli`. Not set, it is Claude Code if that is in `sync.agents`, and otherwise the agent that is |
 
 ```toml
 [repo]
@@ -458,8 +470,8 @@ folders = ["~/git", "~/work"]
   one setting. A list is separated the way `PATH` is: `;` on Windows, `:` elsewhere. `true` and `false` are written
   that way. An empty variable counts as not set.
 - **Paths** can start with `~`.
-- **A key memloft doesn't know,** an agent it doesn't know in `sync.agents`, or a folder in `checkouts.folders` that
-  doesn't exist, is a warning, and memloft carries on. A value of the wrong type is an error.
+- **A key memloft doesn't know,** an agent it doesn't know in `sync.agents` or `consolidate.agent`, or a folder in `checkouts.folders` that
+  doesn't exist, is a warning, and memloft carries on, but `consolidate` stops if it can't tell which agent to ask. A value of the wrong type is an error.
 - **The settings file is this machine's own.** It is never synced.
 
 ### Turning an agent off

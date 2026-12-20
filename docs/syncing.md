@@ -140,7 +140,7 @@ as `<name>.conflict-<hash>.md`, on every machine. To settle it:
 **One machine deleted the file and the other changed it.** The changed version is kept. The machine that noticed reports
 it as a conflict until you change the file or delete it again.
 
-Or have Claude Code settle all of them at once, with [`memloft consolidate`](consolidating.md).
+Or have Claude Code or Copilot CLI settle all of them at once, with [`memloft consolidate`](consolidating.md).
 
 Until it is settled, Claude works with what it finds:
 

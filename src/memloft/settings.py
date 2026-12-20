@@ -61,6 +61,7 @@ class Settings:
     checkout_folders: tuple[Path, ...]
     sync_instructions: bool
     agents: tuple[str, ...]  # those that are on, without names memloft doesn't know
+    consolidate_agent: str | None  # as written, so it can be a name memloft doesn't know
 
 
 def env_name(key: str) -> str:
@@ -151,15 +152,16 @@ def resolve(
         for name in sorted(environ)
         if name.startswith(PREFIX) and name not in names
     ]
-    wanted = found["sync.agents"]
-    names_on = wanted.value if isinstance(wanted.value, list) else []
-    where = env_name(wanted.key) if wanted.source is Source.ENVIRONMENT else f"{file}: {wanted.key}"
+    synced, asked = found["sync.agents"], found["consolidate.agent"]
+    names_on = synced.value if isinstance(synced.value, list) else []
     known_agents = [agent.name for agent in AGENTS]
-    warnings += [
-        f"{where} has {name!r}, which isn't an agent memloft knows: it knows {', '.join(known_agents)}"
-        for name in names_on
-        if name not in known_agents
-    ]
+    for setting, names_in in ((synced, names_on), (asked, [asked.value] if isinstance(asked.value, str) else [])):
+        where = env_name(setting.key) if setting.source is Source.ENVIRONMENT else f"{file}: {setting.key}"
+        warnings += [
+            f"{where} has {name!r}, which isn't an agent memloft knows: it knows {', '.join(known_agents)}"
+            for name in names_in
+            if name not in known_agents
+        ]
     return Settings(
         file=file,
         all=tuple(found.values()),
@@ -169,6 +171,7 @@ def resolve(
         checkout_folders=tuple(checkout_folders),
         sync_instructions=found["sync.instructions"].value is True,
         agents=tuple(name for name in known_agents if name in names_on),
+        consolidate_agent=asked.value if isinstance(asked.value, str) else None,
     )
 
 

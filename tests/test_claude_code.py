@@ -72,7 +72,7 @@ def test_a_failure_says_why(tmp_path: Path, answer: str, said: str) -> None:
 
 def test_without_claude_it_says_so(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("PATH", str(tmp_path))
-    with pytest.raises(AskError, match="isn't installed"):
+    with pytest.raises(AskError, match="its claude command isn't installed.*consolidate.agent"):
         claude_code.find()
 
 

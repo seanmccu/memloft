@@ -1,7 +1,7 @@
-"""memloft consolidate: have Claude Code settle what a sync can't, and open a pull request with what it proposes.
+"""memloft consolidate: have a coding agent settle what a sync can't, and open a pull request with what it proposes.
 
 The work happens in a clone of its own, so a sync can run meanwhile. No memory on this machine changes. Only the record
-of the last sync can: a note that one side deleted stops being a conflict if Claude leaves it as it is."""
+of the last sync can: a note that one side deleted stops being a conflict if the agent leaves it as it is."""
 
 from collections.abc import Callable, Collection, Iterator, Mapping
 from dataclasses import dataclass, replace
@@ -55,6 +55,7 @@ def run(
     agents: Collection[str],
     instructions: bool,
     why_not_private: Callable[[str], str | None],
+    asked: str,
     ask: Callable[[], Ask],
     pull_requests: PullRequests,
     starting: Callable[[list[Task]], None],
@@ -65,9 +66,9 @@ def run(
     """Consolidate what is in the memory repo now.
 
     url is the one this machine is set up with; agents names those that are on; instructions says whether the user's
-    instructions and skills are synced; ask gives what asks Claude Code, once there is something to ask; starting is
-    told what it is about to be asked; keeping is told which notes stay though one side had deleted them; step is told
-    what is done next."""
+    instructions and skills are synced; asked is the agent's name, as the user is told; ask gives what asks it, once
+    there is something to ask; starting is told what it is about to be asked; keeping is told which notes stay though
+    one side had deleted them; step is told what is done next."""
     step(CHECKING)
     real = real_url(url)
     problem = why_not_private(real)
@@ -92,7 +93,7 @@ def run(
         starting(tasks)
 
         def say_asking(project: str, number: int) -> None:
-            step(f"waiting for Claude Code: {name_of(project)} ({number} of {len(tasks)})")
+            step(f"waiting for {asked}: {name_of(project)} ({number} of {len(tasks)})")
 
         proposals = consolidate(files, tasks, asking, claude_md=instructions, asking=say_asking)
         changes = {path: after for path, after in proposals.files().items() if after != files.get(path)}
@@ -111,7 +112,7 @@ def run(
         _settle(home, url, kept, keeping, step)
         step("opening the pull request")
         try:
-            link = pull_requests.create(real, branch, base, TITLE, text(proposals))
+            link = pull_requests.create(real, branch, base, TITLE, text(proposals, asked))
         except PullRequestError as e:
             raise ConsolidateError(
                 f"pushed the changes to the branch {branch} of the memory repo, but couldn't open a pull request: {e}. "
@@ -170,17 +171,17 @@ def _flags(last: Manifest) -> Iterator[tuple[Pair, str, str]]:
 def kept_as_they_are(
     tasks: Collection[Task], proposals: Proposals, changes: Collection[str], files: Files
 ) -> dict[str, str]:
-    """The notes Claude was asked about because one side deleted them and the other changed them, and left as they are,
-    each with the digest of the text it was shown."""
+    """The notes the agent was asked about because one side deleted them and the other changed them, and left as they
+    are, each with the digest of the text it was shown."""
     answered = [task for task in tasks if task.project not in proposals.failed]
     return {path: digest(files[path]) for task in answered for path in task.kept if path not in changes}
 
 
 def _settle(home: Home, url: str, kept: Mapping[str, str], keeping: Callable[[list[str]], None], step: Step) -> None:
-    """Take the flags off what Claude left as it is. Otherwise it would stay a conflict, and every consolidation would
-    ask about it again.
+    """Take the flags off what the agent left as it is. Otherwise it would stay a conflict, and every consolidation
+    would ask about it again.
 
-    kept is from kept_as_they_are(). A note with another text than Claude was shown keeps its flag."""
+    kept is from kept_as_they_are(). A note with another text than the agent was shown keeps its flag."""
     if not kept:
         return
     stay: set[str] = set()
@@ -206,10 +207,10 @@ def failures(failed: Mapping[str, str]) -> list[str]:
     return [f"nothing proposed for {name_of(project)}: {reason}" for project, reason in failed.items()]
 
 
-def text(proposals: Proposals) -> str:
+def text(proposals: Proposals, asked: str) -> str:
     """The pull request's text: every change and why, since the user decides by it."""
     parts = [
-        "`memloft consolidate` had Claude Code propose these changes. Check each one against the diff: nothing reaches "
+        f"`memloft consolidate` had {asked} propose these changes. Check each one against the diff: nothing reaches "
         "your machines until you merge this and they sync. To keep a file as it was, undo its change on this branch "
         "before you merge.",
     ]

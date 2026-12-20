@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Features
+  - `memloft consolidate` can ask Copilot CLI, and does if that is the only agent you sync ([#126](https://github.com/seanmccu/memloft/pull/126))
   - `memloft consolidate` also settles conflicts in Copilot CLI's instructions and skills ([#122](https://github.com/seanmccu/memloft/pull/122))
   - Syncs GitHub Copilot CLI's instructions and skills, if you turn it on ([#120](https://github.com/seanmccu/memloft/pull/120))
   - `memloft init` and `memloft join` ask which other agents to sync, or take them from `--agents` ([#123](https://github.com/seanmccu/memloft/pull/123))

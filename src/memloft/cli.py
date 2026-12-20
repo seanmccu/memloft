@@ -12,7 +12,7 @@ from datetime import UTC, datetime
 from itertools import pairwise
 from pathlib import Path
 from shutil import which
-from typing import Protocol
+from typing import Any, Protocol
 
 from memloft import (
     __version__,
@@ -20,6 +20,7 @@ from memloft import (
     claude_hooks,
     cloud_memory,
     consolidate,
+    copilot_cli,
     copilot_hooks,
     github,
     hook_events,
@@ -80,7 +81,7 @@ def parser() -> argparse.ArgumentParser:
     _add_command(
         commands,
         "consolidate",
-        "have Claude Code settle conflicts and duplicate notes, and open a pull request in the memory repo",
+        "have a coding agent settle conflicts and duplicate notes, and open a pull request in the memory repo",
     )
     config = _add_command(commands, "config", "show the settings and where each came from. Changes nothing")
     hooks = _add_command(commands, "hooks", "turn automatic sync on or off on this machine")
@@ -441,22 +442,36 @@ def diff(home: Home, settings: Settings, progress: Progress, *, quiet: bool) -> 
     return _say_conflicts(outlook.conflicts)
 
 
+class Asker(Protocol):
+    """How an agent is asked a question, through its own command."""
+
+    def find(self) -> str: ...
+
+    def ask(self, command: str, prompt: str, schema: Mapping[str, Any]) -> Any: ...
+
+
+ASKERS: Mapping[str, Asker] = {CLAUDE_CODE.name: claude_code, COPILOT_CLI.name: copilot_cli}
+
+
 def consolidate_memories(home: Home, settings: Settings, progress: Progress, *, quiet: bool) -> int:
+    agent = this_machine.agent_to_ask(settings)
+
     def ask() -> Ask:
-        command = claude_code.find()
-        return lambda prompt: claude_code.ask(command, prompt, ANSWER)
+        asker = ASKERS[agent.name]
+        command = asker.find()
+        return lambda prompt: asker.ask(command, prompt, ANSWER)
 
     def say_starting(tasks: list[Task]) -> None:
         if not quiet:
             names = ", ".join(consolidate.name_of(task.project) for task in tasks)
             with progress.hidden():
-                print(f"Asking Claude Code about {names}. This can take several minutes.", flush=True)
+                print(f"Asking {agent.title} about {names}. This can take several minutes.", flush=True)
 
     def say_keeping(notes: list[str]) -> None:
         if not quiet:
             with progress.hidden():
                 for note in notes:
-                    print(f"Claude Code left {note} as it is, so it stays, though it had been deleted in one place.")
+                    print(f"{agent.title} left {note} as it is, so it stays, though it had been deleted in one place.")
 
     url = machine_sync.open_repo(home, settings.repo_url).url()
     with progress.show(CHECKING):
@@ -467,6 +482,7 @@ def consolidate_memories(home: Home, settings: Settings, progress: Progress, *, 
             agents=settings.agents,
             instructions=settings.sync_instructions,
             why_not_private=why_not_private,
+            asked=agent.title,
             ask=ask,
             pull_requests=github,
             starting=say_starting,
@@ -481,7 +497,7 @@ def consolidate_memories(home: Home, settings: Settings, progress: Progress, *, 
     if done.link:
         print(f"Opened {done.link}\nReview it and merge it, then run memloft sync. Until then, no machine changes.")
     elif done.tasks:
-        print("Claude Code had no changes to propose.")
+        print(f"{agent.title} had no changes to propose.")
     elif not settings.agents:
         print("Nothing to consolidate: sync.agents names no agent, so every one is off.")
     else:

@@ -18,6 +18,11 @@ agents = ["claude-code"]
 # false: something else, such as a dotfiles tool, manages them
 instructions = true
 
+[consolidate]
+# The agent memloft consolidate asks: "claude-code" or "copilot-cli". It doesn't have to be in sync.agents. Empty: Claude
+# Code if it is in that list, and otherwise the one that is
+agent = ""
+
 [checkouts]
 # Folders to search for checkouts Claude Code hasn't opened on this machine yet, such as ["~/git", "~/work"]. Each one
 # is a full path, or starts with ~/

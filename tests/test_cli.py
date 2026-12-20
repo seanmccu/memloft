@@ -128,6 +128,7 @@ def test_config_shows_each_value_and_where_it_came_from(
         "machine.name       laptop-7                          MEMLOFT_MACHINE_NAME\n"
         "sync.agents        claude-code                       default\n"
         "sync.instructions  false                             MEMLOFT_SYNC_INSTRUCTIONS\n"
+        "consolidate.agent  (none)                            default\n"
         "checkouts.folders  ~/git, ~/work                     file\n"
     )
 
@@ -151,6 +152,7 @@ def test_config_json(home: Path, capsys: pytest.CaptureFixture[str]) -> None:
             {"key": "machine.name", "value": socket.gethostname(), "source": "default"},
             {"key": "sync.agents", "value": ["claude-code"], "source": "default"},
             {"key": "sync.instructions", "value": True, "source": "default"},
+            {"key": "consolidate.agent", "value": None, "source": "default"},
             {"key": "checkouts.folders", "value": ["~/café"], "source": "file"},
         ],
     }
@@ -1310,6 +1312,42 @@ def test_consolidate_says_what_came_of_it(
     assert ("left claude-code/home/CLAUDE.md as it is, so it stays" in out) == bool(done.tasks)
     assert main(["consolidate", "--quiet"]) == 0
     assert capsys.readouterr() == ("", "")
+
+
+def test_consolidate_asks_copilot_cli_if_it_is_the_only_agent_or_the_one_named(
+    home: Path, memory_repo: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    for machine in ("first", "second"):
+        use_home(home / machine, monkeypatch)
+        (home / machine / ".copilot").mkdir(parents=True)
+        (home / machine / ".copilot" / "copilot-instructions.md").write_text(f"Use {machine}.", encoding="utf-8")
+        command = "init" if machine == "first" else "join"
+        assert main([command, URL, "--no-hooks", "--agents", "copilot-cli"]) == (0 if command == "init" else 3)
+    asked: list[str] = []
+
+    def answers(name: str) -> Callable[..., object]:
+        def ask(*_: object) -> object:
+            asked.append(name)
+            return {"changes": []}
+
+        return ask
+
+    for module in ("claude_code", "copilot_cli"):
+        monkeypatch.setattr(f"memloft.{module}.find", lambda: "command")
+        monkeypatch.setattr(f"memloft.{module}.ask", answers(module))
+    monkeypatch.setattr("memloft.github.open_pull_requests", lambda _: {})
+    capsys.readouterr()
+    assert main(["consolidate"]) == 0
+    out = capsys.readouterr().out
+    assert "Asking Copilot CLI about your instructions for Copilot CLI." in out
+    assert "Copilot CLI had no changes to propose." in out
+    monkeypatch.setenv("MEMLOFT_CONSOLIDATE_AGENT", "claude-code")
+    assert main(["consolidate"]) == 0
+    assert "Asking Claude Code about" in capsys.readouterr().out
+    assert asked == ["copilot_cli", "claude_code"]
+    monkeypatch.setenv("MEMLOFT_CONSOLIDATE_AGENT", "codex")
+    assert main(["consolidate"]) == 1
+    assert "consolidate.agent names 'codex'" in capsys.readouterr().err
 
 
 def test_consolidate_names_a_project_it_got_no_answer_for(
