@@ -206,8 +206,8 @@ folders = ["~/git", "~/work"]    # where to look for projects you haven't used C
 instructions = false             # leave CLAUDE.md, rules and skills alone, if a dotfiles tool manages them
 ```
 
-To sync Copilot CLI's instructions and skills too, add `agents = ["claude-code", "copilot-cli"]` under `[sync]`, on each
-machine.
+To sync Copilot CLI's instructions and skills too, add `agents = ["claude-code", "copilot-cli"]` under `[sync]` and
+run `memloft hooks install`, on each machine.
 
 Every setting: [cli.md](https://github.com/seanmccu/memloft/blob/main/docs/cli.md#settings).
 

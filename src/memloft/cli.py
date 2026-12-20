@@ -11,6 +11,7 @@ from datetime import UTC, datetime
 from itertools import pairwise
 from pathlib import Path
 from shutil import which
+from typing import Protocol
 
 from memloft import (
     __version__,
@@ -18,6 +19,7 @@ from memloft import (
     claude_hooks,
     cloud_memory,
     consolidate,
+    copilot_hooks,
     github,
     hook_events,
     hook_state,
@@ -26,7 +28,7 @@ from memloft import (
     setup,
     this_machine,
 )
-from memloft.agents import CLAUDE_CODE
+from memloft.agents import AGENTS, CLAUDE_CODE, COPILOT_CLI, Agent
 from memloft.claude_hooks import HooksError
 from memloft.consolidate import ConsolidateError
 from memloft.git import GitError
@@ -47,7 +49,8 @@ STOPPED = 130
 
 DESCRIPTION = (
     "Back up the memories Claude Code keeps, sync them across your machines through a private git repo of your own, "
-    "and consolidate what each machine learned. Claude Code's hooks run it while you work, and memloft sync syncs now."
+    "and consolidate what each machine learned. Claude Code's hooks run it while you work, and memloft sync syncs now. "
+    "It can sync GitHub Copilot CLI's instructions and skills too."
 )
 
 
@@ -75,7 +78,7 @@ def parser() -> argparse.ArgumentParser:
     config = _add_command(commands, "config", "show the settings and where each came from. Changes nothing")
     hooks = _add_command(commands, "hooks", "turn automatic sync on or off on this machine")
     hook_commands = hooks.add_subparsers(title="commands", dest="hooks_command", metavar="<command>")
-    _add_command(hook_commands, "install", "turn automatic sync on: add memloft's hooks to Claude Code's settings")
+    _add_command(hook_commands, "install", "turn automatic sync on: add memloft's hooks to each agent that is on")
     _add_command(hook_commands, "remove", "turn automatic sync off: take memloft's hooks out again")
     hooks_status = _add_command(hook_commands, "status", "say whether automatic sync is on. Changes nothing")
     _add_command(hook_commands, "run", "what the installed hooks call; not for use by hand")
@@ -408,17 +411,41 @@ def consolidate_memories(home: Home, settings: Settings, progress: Progress, *, 
     return 0
 
 
+class HookFile(Protocol):
+    """How memloft's hooks are put in the file an agent reads them from."""
+
+    def installed(self, path: Path) -> dict[str, bool]: ...
+
+    def install(self, path: Path, command: str) -> bool: ...
+
+    def remove(self, path: Path) -> bool: ...
+
+
+HOOK_FILES: Mapping[str, HookFile] = {CLAUDE_CODE.name: claude_hooks, COPILOT_CLI.name: copilot_hooks}
+
+
 def install_hooks(home: Home, settings: Settings, config: Path | None, *, quiet: bool) -> None:
-    if not claude_code_is_on(settings):
+    missing = this_machine.agents_missing(home, settings)
+    here = [agent for agent in this_machine.agents_on(settings) if agent not in missing]
+    for agent in missing:
         print(
-            f"memloft: warning: added no hooks, since sync.agents doesn't name {CLAUDE_CODE.name}: nothing syncs by "
-            "itself",
+            f"memloft: warning: added no hooks for {agent.title}, since {agent.own.shown} isn't there. Once you use it "
+            "on this machine, run memloft hooks install",
             file=sys.stderr,
         )
+    if not here:
+        if not missing:
+            print(
+                f"memloft: warning: added no hooks, since sync.agents doesn't name {CLAUDE_CODE.name}: nothing syncs "
+                "by itself",
+                file=sys.stderr,
+            )
         return
-    changed = claude_hooks.install(home.claude_settings, claude_hooks.command(config))
-    if not quiet:
-        print(f"Automatic sync is {'now on' if changed else 'already on'}: the hooks are in {home.claude_settings}.")
+    for agent in here:
+        file = home.hooks_file(agent)
+        changed = HOOK_FILES[agent.name].install(file, claude_hooks.command(config, agent))
+        if not quiet:
+            print(f"Automatic sync is {'now on' if changed else 'already on'}: the hooks are in {file}.")
     if which("memloft") is None:
         print(
             "memloft: warning: the hooks run the memloft command, which isn't on the PATH: until it is, nothing syncs "
@@ -429,17 +456,21 @@ def install_hooks(home: Home, settings: Settings, config: Path | None, *, quiet:
 
 def remove_hooks(home: Home, *, quiet: bool) -> None:
     # Also of an agent that is off: its hooks do nothing, and this is how to be rid of them
-    changed = claude_hooks.remove(home.claude_settings)
+    changed = [HOOK_FILES[agent.name].remove(home.hooks_file(agent)) for agent in AGENTS]
     if not quiet:
-        print(f"Automatic sync is {'now off' if changed else 'already off'}. memloft sync still works.")
+        print(f"Automatic sync is {'now off' if any(changed) else 'already off'}. memloft sync still works.")
 
 
 def hooks_status(home: Home, settings: Settings, *, quiet: bool, as_json: bool) -> None:
-    events = claude_hooks.installed(home.claude_settings)
+    found = {agent.name: HOOK_FILES[agent.name].installed(home.hooks_file(agent)) for agent in AGENTS}
     if as_json:
-        print(report.hooks_json(CLAUDE_CODE.name, home.claude_settings, events))
+        print(report.hooks_json([(agent.name, home.hooks_file(agent), found[agent.name]) for agent in AGENTS]))
     elif not quiet:
-        print(report.hooks_text(CLAUDE_CODE.name, home.claude_settings, events, settings.agents))
+        for agent in AGENTS:
+            # Nothing to say of one that isn't used, unless its hooks are there
+            used = agent == CLAUDE_CODE or (agent.name in settings.agents and home.has(agent))
+            if used or any(found[agent.name].values()):
+                print(report.hooks_text(agent.name, home.hooks_file(agent), found[agent.name], settings.agents))
 
 
 def _is_hook_run(argv: Sequence[str]) -> bool:
@@ -447,7 +478,7 @@ def _is_hook_run(argv: Sequence[str]) -> bool:
     words = []
     arguments = iter(argv)
     for argument in arguments:
-        if argument == "--config":
+        if argument in ("--config", "--agent"):
             next(arguments, None)
         elif not argument.startswith("-"):
             words.append(argument)
@@ -456,33 +487,39 @@ def _is_hook_run(argv: Sequence[str]) -> bool:
 
 
 def run_hook(argv: Sequence[str]) -> int:
-    """memloft hooks run. Whatever goes wrong, it exits with 0: Claude Code takes 2 as an order to block."""
-    name = ""
+    """memloft hooks run. Whatever goes wrong, it exits with 0: an agent can take 2 as an order to block."""
+    name, agent = "", CLAUDE_CODE
     try:
         if {"-h", "--help", "--version"} & set(argv):
             parser().parse_args(argv)
         # Arguments it doesn't know are left alone: a later version's hooks may have them
         options = argparse.ArgumentParser(add_help=False, allow_abbrev=False, exit_on_error=False)
         options.add_argument("--config", type=Path)
+        # Without a name it is Claude Code, as the hooks 0.1.0 installed have it
+        options.add_argument("--agent", default=CLAUDE_CODE.name)
         args, _ = options.parse_known_args(argv)
+        known: list[Agent] = [each for each in AGENTS if each.name == args.agent]
+        if not known:
+            return 0  # a later memloft's hook
+        agent = known[0]
         if sys.stdin is None or sys.stdin.isatty():
-            raise ValueError("memloft hooks run is for Claude Code's hooks, which pass it an event: run memloft sync")
+            raise ValueError("memloft hooks run is for an agent's hooks, which pass it an event: run memloft sync")
         event = hook_events.read_event(sys.stdin.buffer.read(), os.environ)
         name = event.name
-        if name not in CLAUDE_CODE.hooks:
+        if name not in agent.hooks:
             return 0  # before the settings are read: an older memloft's hook on every message has nothing to say
         home = Home(Path.home())
         settings = load(home, os.environ, args.config)
-        if not claude_code_is_on(settings):
+        if agent.name not in settings.agents:
             # Not even a look at what changed: that would count as seen, and wait for another change once it is on again
             return 0
         work = hook_work(home, settings, lambda: projects_here(home, settings, Progress(None)), why_not_private)
-        answer = hook_events.handle(event, home, work)
+        answer = hook_events.handle(event, home, work, agent)
     except (SystemExit, KeyboardInterrupt):
         return 0  # the help, or a wrong command line, which argparse has printed. Or the user stopped it
     except Exception as e:
         answer = hook_events.Answer(for_user=(f"{e or type(e).__name__}",))
-    text = hook_events.to_json(name, answer)
+    text = hook_events.to_json(name, answer, agent)
     if text:
         print(text)
     return 0

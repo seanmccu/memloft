@@ -42,12 +42,14 @@ def load(path: Path) -> State:
         return State()
 
 
-def record(home: Home, report: Report) -> tuple[File, ...]:
-    """Remember what a sync that worked did. Returns the conflicts that are new since the sync before."""
+def record(home: Home, report: Report, *, said: bool = True) -> tuple[File, ...]:
+    """Remember what a sync that worked did. Returns the conflicts the user wasn't told about yet. said is whether the
+    caller tells them now. If not, a later one has to."""
 
     def change(state: State) -> tuple[State, tuple[File, ...]]:
         new = tuple(file for file in report.conflicts if file not in state.conflicts)
-        return replace(state, conflicts=frozenset(report.conflicts), failure=None), new
+        told = frozenset(report.conflicts) - (frozenset() if said else frozenset(new))
+        return replace(state, conflicts=told, failure=None), new
 
     return update(home, change)
 

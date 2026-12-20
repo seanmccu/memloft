@@ -18,6 +18,8 @@ Then run `memloft sync`. If it fails, it says why.
 - **The sync fails:** Claude Code shows the reason, once for each reason. `memloft sync` shows it again.
 - **`CLAUDE_CONFIG_DIR` is set:** memloft only looks in `~/.claude`, and warns you. It doesn't sync what is in another
   folder.
+- **Copilot CLI's files don't sync:** add it to `sync.agents`, then run `memloft hooks install`. See
+  [syncing.md](syncing.md#github-copilot-cli).
 - **The session was open all along:** an open session gets other machines' notes when it is compacted or resumed.
 
 ## Git can't sign in

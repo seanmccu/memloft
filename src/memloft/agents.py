@@ -40,11 +40,12 @@ class Agent:
     name: str  # as the settings and the commands write it
     title: str  # as its makers do
     folders: tuple[Folder, ...]  # what it reads. Its own comes first
-    settings: str  # the file in its own folder that its hooks are in. It isn't synced
+    settings: str  # the file in its own folder that memloft's hooks go in. It isn't synced
     # The events memloft uses, and how many seconds the agent gives each hook before it goes on without it. Cutting a
     # sync off loses nothing: the next one finishes it
     hooks: Mapping[str, int]
     moved_by: str  # the environment variable that tells it to keep its own folder somewhere else
+    shows_messages: bool  # whether it shows the user what a hook's answer says to them
 
     @property
     def own(self) -> Folder:
@@ -93,6 +94,7 @@ CLAUDE_CODE = Agent(
     settings="settings.json",
     hooks={"SessionStart": 60, "Stop": 60},
     moved_by="CLAUDE_CONFIG_DIR",
+    shows_messages=True,
 )
 
 COPILOT_CLI = Agent(
@@ -100,8 +102,10 @@ COPILOT_CLI = Agent(
     title="Copilot CLI",
     folders=(COPILOT, SHARED),
     settings="hooks/memloft.json",
-    hooks={},
+    # It runs hooks under Claude Code's names for the events too, and only then says which event it is
+    hooks={"SessionStart": 60, "Stop": 60},
     moved_by="COPILOT_HOME",
+    shows_messages=False,
 )
 
 # Every agent memloft knows. The user turns each one on with the setting sync.agents

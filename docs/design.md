@@ -449,9 +449,9 @@ memloft keeps its own files on each machine in `~/.memloft`. None of them are sy
 Settings are read in three layers, and a later one wins: the defaults that ship in the package, `config.toml`, then
 environment variables (`MEMLOFT_<TABLE>_<KEY>`).
 
-## It syncs from Claude Code's hooks
+## It syncs from the agents' hooks
 
-memloft runs from Claude Code's hooks. There is no daemon or background service to install or keep running.
+memloft runs from Claude Code's hooks, and from [Copilot CLI's](#copilot-clis-hooks) if that is on. There is no daemon or background service to install or keep running.
 
 **Push after every turn.** A turn is one message from the user and everything Claude does until it finishes replying.
 When it ends (the `Stop` hook), memloft checks for changes to the files it syncs. If there are any, it makes one
@@ -481,6 +481,20 @@ itself.
 
 **The hooks call `memloft` by name,** not by its full path: the line means the same in sh, Git Bash and PowerShell, and
 it keeps working when an update moves the program.
+
+### Copilot CLI's hooks
+
+Copilot CLI reads every `.json` file in `~/.copilot/hooks`, so memloft has its own there, `memloft.json`, and doesn't
+change one of the user's. The events are the same two, under Claude Code's names: only then does Copilot CLI [say which
+event it is](#2-what-a-hook-gets-and-can-say).
+
+- **What arrived is named, skills too,** since Copilot CLI has [read all its files](#1-instructions-skills-and-the-first-hook)
+  before the hook is done.
+- **The user hears of errors and conflicts through the model.** A hook's answer has no field that Copilot CLI shows to
+  the user, so memloft asks the model to tell them when a session starts.
+- **Nothing is said after a turn.** An answer could make Copilot CLI go on working. memloft doesn't note a conflict or a
+  failure as said then, so the next session that starts says it, or Claude Code does.
+- **Nothing is pulled when a session is compacted,** since Copilot CLI has no event for after that.
 
 ## How Claude Code behaves
 
@@ -738,10 +752,13 @@ Not checked: whether an open session takes up a file that changes later.
 |---|---|---|---|
 | `sessionStart` | `sessionId`, `cwd`, `source` | `{"additionalContext": "..."}` | yes |
 | `SessionStart`, as Claude Code has it | `hook_event_name`, `session_id`, `cwd`, `source` | `{"hookSpecificOutput": {"additionalContext": "..."}}` | no |
+| `SessionStart` | the same | `{"additionalContext": "..."}` | yes |
 
 - Only the second form says which event it is.
 - `source` was `new` for a new session and `resume` for a continued one.
 - `agentStop`, or `Stop`, ran after the turn.
+- The model passed on a message for the user when the hook's answer asked it to, before its own answer. It didn't when
+  the user had asked for a single word.
 - The hook for a new message ran while the one for the start of the session was still waiting.
 
 [Copilot CLI's docs](https://docs.github.com/en/copilot/reference/hooks-configuration) name no event for a session that
