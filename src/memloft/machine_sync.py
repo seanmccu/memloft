@@ -5,6 +5,7 @@ skills, and personal.py the user's own CLAUDE.local.md in a project's checkouts.
 lock, git, every project, and the record of the last sync."""
 
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
+from contextlib import suppress
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from enum import StrEnum
@@ -249,11 +250,14 @@ def _without_new_folders(home: Home, scope: Scope, last: Manifest) -> Manifest:
 
 
 def _leave_marks(home: Home, scope: Scope, last: Manifest) -> None:
+    """Leave the mark where it is missing. Where that fails, the sync has still worked: without the mark, the next one
+    takes the folder for a new one, and deletes nothing."""
     for folder in _home_folders(home, scope):
         pairs = [home_pair(folder), *(tree.pair for tree in _trees(folder))]
         root = home.of(folder)
         if folder != CLAUDE and any(map(last.entries, pairs)) and root.is_dir() and not (root / MARK).exists():
-            files.replace(root / MARK, ABOUT_MARK)
+            with suppress(OSError):
+                files.replace(root / MARK, ABOUT_MARK)
 
 
 def state(home: Home, copy: WorkingCopy, scope: Scope) -> State:

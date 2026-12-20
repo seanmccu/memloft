@@ -10,7 +10,7 @@ from conftest import URL
 from test_machine_sync import Machine, last_message, private
 from test_skills import contents, link, put
 
-from memloft import machine_sync
+from memloft import files, machine_sync
 from memloft.git import GitError
 from memloft.machine_sync import MARK, File
 from memloft.notes import LINK
@@ -199,6 +199,26 @@ def test_a_folder_that_was_made_again_loses_nothing_if_the_push_fails(machines: 
     second.sync(private)
     first.sync()
     assert found(first) == found(second) == FILES | {".copilot/skills/new/SKILL.md": b"new\n"}
+
+
+def test_a_mark_that_cant_be_left_doesnt_fail_the_sync(
+    machines: tuple[Machine, Machine], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    first, second = machines
+    write(first, FILES)
+    replace_file = files.replace
+
+    def refuse_the_mark(path: Path, content: bytes) -> None:
+        if path.name == MARK:
+            raise PermissionError("read-only")
+        replace_file(path, content)
+
+    with monkeypatch.context() as m:
+        m.setattr(files, "replace", refuse_the_mark)
+        assert len(first.sync().changes) == len(FILES)
+        assert first.sync().changes == ()
+    second.sync()
+    assert found(second) == FILES
 
 
 def test_what_cant_be_synced_is_named_with_its_folder(machines: tuple[Machine, Machine], tmp_path: Path) -> None:
