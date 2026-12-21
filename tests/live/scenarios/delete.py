@@ -64,7 +64,8 @@ def run(world: World, agents: Sequence[Agent], results: Results) -> None:
         results.check("the hook doesn't name the skill to Claude Code", GONE not in session.told)
     else:
         results.check(
-            "the hook tells the model the skill was deleted", f"deleted: ~/{agent.skills}/{GONE}" in session.told
+            "the hook tells the model the skill was deleted",
+            f"deleted: {world.named(pc2, f'{agent.skills}/{GONE}')}" in session.told,
         )
 
     # The first machine deletes a skill, and before any sync, the memory repo is started over

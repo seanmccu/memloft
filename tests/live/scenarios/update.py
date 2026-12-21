@@ -74,7 +74,8 @@ def run(world: World, agents: Sequence[Agent], results: Results) -> None:
     )
     results.check("after the update, the second machine's hooks run the new memloft", hook_runs(world) - runs >= 2)
     results.check("its first session pulls what the first machine changed", "PINEAPPLE" in read(theirs))
-    results.check("and the hook names the file to the model", f"changed: ~/{agent.instructions}" in session.told)
+    named = world.named(pc2, agent.instructions)
+    results.check("and the hook names the file to the model", f"changed: {named}" in session.told)
     results.check("a change made during it is pushed after the turn", "metric" in world.in_repo(agent.in_repo))
     results.check(
         "the update leaves its settings and hooks as they were", (settings.read_bytes(), hooks.read_bytes()) == before

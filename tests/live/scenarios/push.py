@@ -18,7 +18,8 @@ def run(world: World, agents: Sequence[Agent], results: Results) -> None:
     results.check("a change made during a session is pushed after the turn", "Captain" in world.in_repo(agent.in_repo))
     session = agent.session(world.pc2, "What is 6 plus 3?")
     results.check("the other machine's next session gets it", "Captain" in read(theirs))
-    results.check("the hook names the file to the model", f"changed: ~/{agent.instructions}" in session.told)
+    named = world.named(world.pc2, agent.instructions)
+    results.check("the hook names the file to the model", f"changed: {named}" in session.told)
 
 
 SCENARIO = Scenario(run)

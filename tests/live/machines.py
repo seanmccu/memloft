@@ -465,6 +465,11 @@ class World:
         if done.returncode:
             raise SystemExit(f"couldn't fetch the memory repo {self.url}:\n{done.stderr.strip()}")
 
+    def named(self, home: Path, path: str) -> str:
+        """How the hook on a machine names a file in its home folder, such as .copilot/copilot-instructions.md, to the
+        model: by its full path after 0.1.0, and with ~ in 0.1.0."""
+        return str(home.joinpath(*path.split("/"))) if self.memlofts[home].meets("after 0.1.0") else f"~/{path}"
+
     def in_repo(self, path: str) -> str:
         """A file as the memory repo's main branch has it, or nothing."""
         return self.git("show", f"main:{path}")
