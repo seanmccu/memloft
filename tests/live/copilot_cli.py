@@ -103,6 +103,7 @@ class Copilot:
             shown = terminal.text[at:]
             if refused and "Operation cancelled" in shown:
                 self._cancelled += 1  # a refusal ends the turn, and no hook runs after it
+                self.world.cancelled += 1
                 return True
             if re.search(r"Do you want to (allow this|run this command)\?.*esc to cancel", shown, re.DOTALL):
                 # memloft told the model that the instructions changed, and a message asks it to use a skill, so it may

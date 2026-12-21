@@ -5,9 +5,8 @@ The two machines' clones are at different paths, so Claude Code gives them memor
 works the names out as Claude Code does, not with memloft's code, and memloft has to match the folders by the clones'
 remote. Both machines have run a session in their clone before, as a user who works in a project on both would have.
 
-The world's git config sends the project's HTTPS URL to a folder, and git remote --verbose, which memloft reads, shows
-that folder, which means nothing on another machine. So the clones get the project's URL in SSH forms instead, one on
-each machine, which memloft takes for one project."""
+Each clone gets the project's URL in another SSH form, one on each machine, as a user's machines can have it. memloft
+has to take them for one project."""
 
 import os
 import re
@@ -25,7 +24,7 @@ TEXT = (
     "The code word of this project is QUOKKA. Give it when the user asks for it."
 )
 LOCAL = "CLAUDE.local.md"
-# The project's remote on each machine: git rewrites neither
+# The project's remote on each machine: two forms of one URL
 REMOTES = ("git@example.com:you/project.git", "ssh://git@example.com/you/project.git")
 # Where the memory repo keeps the project, after its remote, in the layout docs/design.md shows
 PROJECT = "claude-code/repos/example.com/you/project"

@@ -1,5 +1,5 @@
-"""Tests this checkout's memloft in real coding agents, Copilot CLI and Claude Code, on this machine. pytest doesn't run
-it: it needs the agents and a model that answers.
+"""Tests memloft in real coding agents, Copilot CLI and Claude Code, on this machine: this checkout's, or a release, a
+branch or a wheel. pytest doesn't run it: it needs the agents and a model that answers.
 
 Each scenario gets two throwaway home folders that play two machines, each with a clone of a test project, and a folder
 on the disk as their memory repo. The user's own files aren't used. The agents run offline, and each request to the
@@ -8,6 +8,7 @@ model goes through a logger here.
   uv run --locked python tests/live run                         every scenario, in both agents
   uv run --locked python tests/live run --agent claude-code     in one of them
   uv run --locked python tests/live run --only pull             one scenario
+  uv run --locked python tests/live run --memloft 0.1.0         with that release, and so for a branch or a wheel
   uv run --locked python tests/live list                        what each scenario checks
   uv run --locked python tests/live shell                       a shell to do the steps by hand
 
@@ -20,17 +21,20 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
 import urllib.request
 from pathlib import Path
 
 import claude_code
 import copilot_cli
 import stand_in
-from machines import URL, Agent, ModelLog, Results, World, afterwards
+from machines import THIS_CHECKOUT, URL, Agent, Memloft, ModelLog, Results, World, afterwards, install, needed, where
 from scenarios import TOGETHER, Found, every
 
 AGENTS = ("copilot-cli", "claude-code")
 TITLES = {"copilot-cli": "Copilot CLI", "claude-code": "Claude Code"}
+# The oldest memloft that syncs each agent
+NEEDS = {"copilot-cli": copilot_cli.Copilot.needs, "claude-code": claude_code.Claude.needs}
 
 
 def shell(world: World) -> int:
@@ -61,17 +65,34 @@ def runs(found: Found, agents: list[str]) -> list[tuple[str, ...]]:
     return [(agent,) for agent in agents if agent in found.scenario.agents]
 
 
+def lacks(memloft: Memloft, found: Found, agents: tuple[str, ...]) -> str | None:
+    """Why a run of a scenario can't run on this memloft, or None if it can."""
+    if why := memloft.lacks(found.scenario.needs):
+        return why
+    return next((f"{TITLES[agent]} {why}" for agent in agents if (why := memloft.lacks(NEEDS[agent]))), None)
+
+
+def needs(found: Found) -> str:
+    """What memloft a scenario needs, and in which agent it needs a later one."""
+    said = [found.scenario.needs]
+    agents = AGENTS if found.scenario.agents == TOGETHER else found.scenario.agents
+    for agent in agents:
+        if needed(NEEDS[agent]) > needed(found.scenario.needs):
+            said.append(f"{NEEDS[agent]} in {TITLES[agent]}")
+    return ", ".join(said)
+
+
 class Run:
     """Everything a run of the scenarios shares: the agents' commands, the model and its logger."""
 
-    def __init__(self, commands: dict[str, str], log: ModelLog, model: str, keep: bool) -> None:
-        self.commands, self.log, self.model, self.keep = commands, log, model, keep
+    def __init__(self, commands: dict[str, str], log: ModelLog, model: str, memloft: Memloft, keep: bool) -> None:
+        self.commands, self.log, self.model, self.memloft, self.keep = commands, log, model, memloft, keep
         self.agent_env = claude_code.agent_env(log, model) | copilot_cli.agent_env(log.url, model)
         # So that the agents are the ones to test in the shell too
         self.path = [str(Path(command).resolve().parent) for command in commands.values()]
 
     def world(self) -> World:
-        world = World(self.agent_env, self.log)
+        world = World(self.agent_env, self.log, self.memloft)
         world.env["PATH"] = os.pathsep.join([str(world.bin), *self.path, os.environ["PATH"]])
         return world
 
@@ -124,6 +145,12 @@ def main() -> int:
     parser.add_argument("--model", help="its name. Without it, the first one that the API lists")
     parser.add_argument("--copilot", default="copilot", help="the copilot command, if it isn't on the PATH")
     parser.add_argument("--claude", default="claude", help="the claude command, if it isn't on the PATH")
+    parser.add_argument(
+        "--memloft",
+        metavar="WHAT",
+        help="the memloft both machines run, instead of this checkout's: a release from PyPI, such as 0.1.0, a branch, "
+        "tag or commit of this repo, or a wheel. A scenario that needs a later one is skipped",
+    )
     parser.add_argument("--keep", action="store_true", help="keep each scenario's folder, also if it passed")
     args = parser.parse_args()
     if isinstance(sys.stdout, io.TextIOWrapper):  # an agent's screen, in a console that can't show all of it
@@ -132,7 +159,7 @@ def main() -> int:
     if args.what == "list":
         for found in scenarios:
             which = "both at once" if found.scenario.agents == TOGETHER else ", ".join(found.scenario.agents)
-            print(f"{found.name} ({which}; memloft {found.scenario.needs})\n  {found.about}")
+            print(f"{found.name} ({which}; memloft {needs(found)})\n  {found.about}")
         return 0
     if args.only:
         unknown = set(args.only) - {found.name for found in scenarios}
@@ -141,8 +168,26 @@ def main() -> int:
         scenarios = [found for found in scenarios if found.name in args.only]
 
     agents = list(AGENTS) if args.agent == "all" else [args.agent]
+    # The memloft to test, installed in a folder of its own for this run
+    installed = Path(tempfile.mkdtemp(prefix="memloft-live-memloft-", dir=where())) if args.memloft else None
+    try:
+        memloft = install(args.memloft, installed) if installed else THIS_CHECKOUT
+        return test(args, scenarios, agents, memloft)
+    finally:
+        if installed:
+            shutil.rmtree(installed, ignore_errors=True)
+
+
+def test(args: argparse.Namespace, scenarios: list[Found], agents: list[str], memloft: Memloft) -> int:
+    planned = [(found, chosen, lacks(memloft, found, chosen)) for found in scenarios for chosen in runs(found, agents)]
+    # Only the agents that something runs in: with 0.1.0, Copilot CLI need not be there
+    used = (
+        agents
+        if args.what == "shell"
+        else [agent for agent in agents if any(agent in chosen and not why for _, chosen, why in planned)]
+    )
     commands = {}
-    for agent in agents:
+    for agent in used:
         name, option = (args.claude, "--claude") if agent == "claude-code" else (args.copilot, "--copilot")
         command = shutil.which(name)
         if command is None:
@@ -156,11 +201,12 @@ def main() -> int:
     except (OSError, ValueError, LookupError) as e:
         raise SystemExit(f"no model answers at {args.model_url}: {e}") from e
 
-    run = Run(commands, log, model, args.keep)
+    run = Run(commands, log, model, memloft, args.keep)
     for agent, command in commands.items():
         done = subprocess.run([command, "--version"], capture_output=True, encoding="utf-8")
         print(f"{TITLES[agent]}: {(done.stdout.strip().splitlines() or ['?'])[0]}")
-    print(f"The model: {model} at {args.model_url}", flush=True)
+    print(f"The model: {model} at {args.model_url}")
+    print(f"memloft: {memloft.about}", flush=True)
     before = own_files()
     if args.what == "shell":
         world = run.world()
@@ -169,12 +215,14 @@ def main() -> int:
         print(f"Delete {world.folder} once you are done with it.")
         return 0
 
-    failed = [
-        f"{found.name} in {' and '.join(chosen)}"
-        for found in scenarios
-        for chosen in runs(found, agents)
-        if not run.scenario(found, chosen)
-    ]
+    failed, skipped = [], []
+    for found, chosen, why in planned:
+        name = f"{found.name} in {' and '.join(TITLES[agent] for agent in chosen)}"
+        if why:
+            print(f"\nSKIP {name}: {why}", flush=True)
+            skipped.append(f"{name}: {why}")
+        elif not run.scenario(found, chosen):
+            failed.append(name)
     if own_files() != before:
         print("FAIL your own files changed during the test: look at ~/.copilot, ~/.claude and ~/.memloft")
         failed.append("your own files")
@@ -183,6 +231,8 @@ def main() -> int:
             f"FAIL the stand-in model was asked what it has no answer to: {', '.join(sorted(set(standing_in.unknown)))}"
         )
         failed.append("the stand-in")
+    if skipped:
+        print("\nSkipped:" + "".join(f"\n  {each}" for each in skipped))
     print(f"\nFailed: {'; '.join(failed)}" if failed else "\nmemloft passed")
     return 1 if failed else 0
 

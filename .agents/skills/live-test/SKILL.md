@@ -5,7 +5,8 @@ description: Test memloft in the real Copilot CLI and Claude Code on Windows, Li
 
 # Test memloft live
 
-`pytest` runs memloft without an agent. This runs the checked-out code in real agents, Copilot CLI and Claude Code.
+`pytest` runs memloft without an agent. This runs the checked-out code in real agents, Copilot CLI and Claude Code, or
+[another memloft](#another-memloft).
 [tests/live](../../../tests/live) does it. One computer is enough for one system: two folders play two machines, each
 with a clone of a test project at a path of its own, and a third folder is their memory repo.
 
@@ -17,7 +18,7 @@ one starts from a new world where `memloft init` and `join` are done, and runs i
 uv run --locked python tests/live list
 ```
 
-At its end, every scenario also checks that the agents' hooks ran this checkout's memloft, that no hook failed, that
+At its end, every scenario also checks that the agents' hooks ran the test's memloft, that no hook failed, that
 every request asked the chosen model, and that nothing but memloft's files reached the memory repo: no settings,
 transcripts or session logs.
 
@@ -55,9 +56,32 @@ on one computer are fine: each world has a folder of its own.
 
 - **`PASS` and `FAIL`** are about memloft. Any `FAIL` is a bug, in memloft or in the test. That scenario's folder
   stays, and the end of the run names every scenario that failed.
+- **`SKIP`** names a scenario that the memloft under test can't run, and why. It isn't a failure, and the end of the
+  run names each one.
 - **`yes` and `no`** are about the model, and mean nothing with the stand-in. A `no` isn't a failure: whether the model uses a skill is up to it, and Copilot
   CLI can't show what a hook says, so memloft can only ask the model to
   [tell the user](../../../docs/design.md#copilot-clis-hooks). Report how often it did.
+
+## Another memloft
+
+`--memloft` picks the memloft both machines run, instead of this checkout's. The run installs it in a venv of its own,
+in a folder it deletes at the end, and names it at the start.
+
+```
+uv run --locked python tests/live run --memloft 0.1.0                               a release from PyPI
+uv run --locked python tests/live run --memloft origin/feature/live-scenarios       a branch, tag or commit of this repo
+uv run --locked python tests/live run --memloft dist/memloft-0.1.0-py3-none-any.whl a wheel, such as uv build makes
+```
+
+Each scenario says the oldest memloft it needs, and so does each agent: `list` shows both. A run that needs more than
+the memloft under test has is skipped. A release, and a tag `vX.Y.Z`, are that release. This checkout, any other branch
+or commit, and a wheel count as later than every release, since the version in `pyproject.toml` is raised only for a
+release. So `--memloft 0.1.0` runs the Claude Code scenarios that 0.1.0 can, sets up only what it has, and skips
+Copilot CLI, which came after it.
+
+A scenario can also put one machine on another memloft, to update it in place: `install(what, folder)` in `machines.py`
+makes one, and `world.use(home, memloft)` has that machine's hooks, `world.memloft(home, ...)` and
+`world.command(home)` run it from then on.
 
 ## By hand
 
