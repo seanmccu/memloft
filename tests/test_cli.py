@@ -890,7 +890,7 @@ def test_copilot_clis_hooks_sync_and_tell_it_what_arrived(
     assert run_hook("SessionStart", monkeypatch, second, *options) == 0
     answer = json.loads(capsys.readouterr().out)
     assert answer.keys() == {"additionalContext"}
-    assert "new: ~/.copilot/copilot-instructions.md." in answer["additionalContext"]
+    assert f"new: {second / '.copilot' / 'copilot-instructions.md'}." in answer["additionalContext"]
     assert (second / ".copilot" / "copilot-instructions.md").read_bytes() == b"be brief\n"
 
 

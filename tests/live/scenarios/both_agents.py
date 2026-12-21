@@ -50,7 +50,7 @@ def across(world: World, writer: Agent, reader: Agent, name: str, word: str, res
         told = any(name.encode() in body for body in world.log.bodies[first + 1 :])
         results.check(f"{reader.title} tells the model of it by the second message", told)
     else:
-        named = f"new: ~/{reader.skills}/{name}/SKILL.md" in pulled.told
+        named = f"new: {world.named(pc2, f'{reader.skills}/{name}/SKILL.md')}" in pulled.told
         results.check(f"memloft names it to {reader.title}'s model, in the folder it reads", named)
     results.model(f"{reader.title} uses it on {pc2.name}", word in " ".join(pulled.said).upper())
 
