@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.0 - 2026-12-21
 
 - Features
   - `memloft init` and `memloft join` save `sync.agents` and `sync.across_agents`, so that later defaults don't change what a machine syncs ([#140](https://github.com/seanmccu/memloft/pull/140))
