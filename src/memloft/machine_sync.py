@@ -4,12 +4,14 @@ sync.py compares one project's notes, or the user's own instructions such as CLA
 skills, and personal.py the user's own CLAUDE.local.md in a project's checkouts. This adds everything around them: the
 lock, git, every project, and the record of the last sync."""
 
+import json
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from contextlib import suppress
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from enum import StrEnum
 from functools import partial
+from urllib.parse import quote
 
 from memloft import files, index, lock, manifest, personal
 from memloft.agents import AGENTS, CLAUDE, CLAUDE_CODE, COPILOT, SHARED, Folder, folders_of
@@ -18,10 +20,11 @@ from memloft.files import is_a_link
 from memloft.git import GitError
 from memloft.home import Home
 from memloft.manifest import Manifest, home_pair
-from memloft.notes import LINK, is_own_file, memory_place, project_folder, repo_folder, sort_out
+from memloft.notes import LINK, is_own_file, memory_place, portable, project_folder, repo_folder, sort_out
 from memloft.personal import checkout_conflicts, preview_checkouts, sync_checkouts
 from memloft.progress import FETCHING, PUSHING, Step
 from memloft.rules import RULES
+from memloft.settings import SKILLS as SKILLS_SHARED
 from memloft.skills import SKILLS
 from memloft.sync import (
     Preview,
@@ -49,9 +52,9 @@ SKILL_FILES = f"{SKILLS.name}/"
 # Claude Code's skills where agents share them: the same place in the memory repo as ~/.agents/skills
 SHARED_SKILLS = replace(SKILLS, shared_with=SHARED)
 
-# In the memory repo, says that a machine shares its skills, so that status can tell the others
-SHARING = f"{SHARED.name}/across-agents.json"
-ABOUT_SHARING = b'{"across_agents": ["skills"]}\n'
+# In the memory repo, a file for each machine that shares its skills, so that status can tell the others. It goes when
+# the machine stops
+SHARING = f"{SHARED.name}/across-agents"
 
 # In a folder of an agent without notes, once its files have synced. If the folder was deleted and the agent made it
 # again, this is gone too. Then nobody deleted the files one by one, and they come back.
@@ -132,7 +135,7 @@ class State:
     waiting: tuple[Change, ...]
     conflicts: tuple[File, ...]
     left_out: Mapping[File, str] = field(default_factory=dict)  # files memloft won't sync, and why
-    others_share: bool = False  # another machine shares its skills between agents, and this one doesn't
+    others_share: bool = False  # another machine shares its skills between agents now, and this one doesn't
 
 
 @dataclass(frozen=True)
@@ -214,12 +217,12 @@ def sync(
             last = _last_sync(saved, copy)
             step("merging")
             # Always from the last sync that finished: until a push goes through, the repo has nothing of this one
-            new, report = _merge(home, copy, scope, last)
+            new, report = _merge(home, copy, scope, last, machine)
             new = _keep_flags(earlier, new)
             earlier = new
             arrived |= {change for change in report.changes if change.origin is Side.REPO}
             try:
-                if copy.commit_changes(_message(report), machine):
+                if copy.commit_changes(_message(report, sharing=_shares(home, scope)), machine):
                     step(PUSHING)
                     copy.push(why_not_private)
                 break
@@ -268,8 +271,8 @@ def _leave_marks(home: Home, scope: Scope, last: Manifest) -> None:
                 files.replace(root / MARK, ABOUT_MARK)
 
 
-def state(home: Home, copy: WorkingCopy, scope: Scope) -> State:
-    """What waits to sync and what is in conflict. Uses no network and changes nothing."""
+def state(home: Home, copy: WorkingCopy, scope: Scope, *, machine: str) -> State:
+    """What waits to sync and what is in conflict. machine is this one's name. Uses no network and changes nothing."""
     last = _last_sync(manifest.load(home.manifest, copy.url()), copy)
     previews = _previews(home, copy, scope, last)
     waiting = {change for preview in previews.files for change in _waiting(*preview)}
@@ -279,7 +282,7 @@ def state(home: Home, copy: WorkingCopy, scope: Scope) -> State:
         _in_order(waiting),
         _conflicts(home, scope, last),
         previews.left_out,
-        not scope.share_skills and CLAUDE in _home_folders(home, scope) and copy.holds(SHARING),
+        not scope.share_skills and CLAUDE in _home_folders(home, scope) and others_share(copy, machine),
     )
 
 
@@ -305,7 +308,7 @@ def look_ahead(
     )
 
 
-def _merge(home: Home, copy: WorkingCopy, scope: Scope, last: Manifest) -> tuple[Manifest, Report]:
+def _merge(home: Home, copy: WorkingCopy, scope: Scope, last: Manifest, machine: str) -> tuple[Manifest, Report]:
     """Sync every file with the working copy. The manifest keeps what it has of an agent that is off, so that the first
     sync once it is on again goes on from there."""
     last = _without_new_folders(home, scope, last)
@@ -321,8 +324,7 @@ def _merge(home: Home, copy: WorkingCopy, scope: Scope, last: Manifest) -> tuple
     for tree in sync_order(trees):
         last, result = tree.sync(home.of(tree.folder), copy.files, last)
         results.append((_group(tree), result))
-    if any(tree.shared_with for tree in trees) and (copy.files / SHARED.repo_home).is_dir():
-        (copy.files / SHARING).write_bytes(ABOUT_SHARING)
+    _record_sharing(copy, machine, sharing=_shares(home, scope))
     if CLAUDE_CODE.name in scope.agents:
         for project, folders in scope.projects.items():
             last, result = sync_project(home.claude_projects, copy.files, project, folders, last)
@@ -336,6 +338,42 @@ def _merge(home: Home, copy: WorkingCopy, scope: Scope, last: Manifest) -> tuple
         {group.file(name): why for group, result in results for name, why in result.left_out.items()},
         tuple(group.file(name) for group, result in results for name in sorted(result.busy)),
     )
+
+
+def _shares(home: Home, scope: Scope) -> bool:
+    """Whether this machine keeps Claude Code's skills the same as those in ~/.agents/skills."""
+    return any(tree.shared_with for tree in _trees(home, scope))
+
+
+def _record_sharing(copy: WorkingCopy, machine: str, *, sharing: bool) -> None:
+    """Say in the memory repo whether this machine shares its skills: a file of its own, so that no two machines change
+    the same one. Nothing is written while there are no skills to share."""
+    record = copy.files / SHARING / record_name(machine)
+    if not sharing:
+        record.unlink(missing_ok=True)
+    elif (copy.files / SHARED.repo_home).is_dir():
+        record.parent.mkdir(exist_ok=True)
+        record.write_bytes(json.dumps({"machine": machine, "across_agents": [SKILLS_SHARED]}).encode() + b"\n")
+
+
+def record_name(machine: str) -> str:
+    """The file that says a machine shares, by its name. Any character a system could refuse is written as %XX."""
+    name = quote(machine, safe=" -_.")
+    return f"{name if portable(name) and not name.endswith((' ', '.')) else '%' + name}.json"
+
+
+def others_share(copy: WorkingCopy, machine: str) -> bool:
+    """Whether the memory repo records that another machine shares its skills between agents."""
+    return bool(_sharing(copy) - {machine})
+
+
+def _sharing(copy: WorkingCopy) -> set[str]:
+    """The names of the machines that shared their skills at the last fetch."""
+    found = set()
+    for text in copy.stored([SHARING])[SHARING].values():
+        with suppress(ValueError, KeyError, TypeError):
+            found.add(str(json.loads(text or b"")["machine"]))
+    return found
 
 
 def _home_folders(home: Home, scope: Scope) -> tuple[Folder, ...]:
@@ -375,7 +413,7 @@ def _keep_flags(earlier: Manifest, new: Manifest) -> Manifest:
     return replace(new, folders=folders)
 
 
-def _message(report: Report) -> str:
+def _message(report: Report, *, sharing: bool) -> str:
     sent = [change.file for change in report.changes if change.origin is Side.MACHINE]
     at_home = {replace(file, path=original_name(file.path)) for file in sent if file.project is None}
     parts = sorted(file.path for file in at_home if "/" not in file.path)
@@ -390,8 +428,8 @@ def _message(report: Report) -> str:
         projects = sorted({f.project for f in sent if f.project and f.path.startswith(NOTES) is are_notes})
         if projects:
             parts.append(f"{what} of {projects[0] if len(projects) == 1 else f'{len(projects)} projects'}")
-    if not parts:  # only SHARING is new
-        return "Share skills between agents"
+    if not parts:  # only this machine's file in SHARING changed
+        return "Share skills between agents" if sharing else "Stop sharing skills between agents"
     return f"Sync {' and '.join(filter(None, [', '.join(parts[:-1]), *parts[-1:]]))}"
 
 

@@ -97,7 +97,8 @@ project, and memloft leaves it alone.
    ```
 
    If you use GitHub Copilot CLI on this machine, it first asks whether to sync that too,
-   and whether to share your skills between the two. Then it uploads the files, turns
+   and whether to share your skills between the two. Without Claude Code here, a yes
+   syncs Copilot CLI alone. Then it uploads the files, turns
    automatic sync on, and runs a first sync.
 
 ### Every other machine
@@ -110,7 +111,8 @@ project, and memloft leaves it alone.
    memloft join <repo-url>
    ```
 
-   It brings your notes to this machine, sends this machine's notes to the repo, and turns automatic sync on. If a file
+   It asks the same questions as `init`, and whether to share your skills if your other machines do. It brings your
+   notes to this machine, sends this machine's notes to the repo, and turns automatic sync on. If a file
    is different on the two machines, both versions are kept, and `join` prints its name as a conflict.
    [How to settle one](https://github.com/seanmccu/memloft/blob/main/docs/syncing.md#conflicts).
 3. **Say where your projects are, if this machine is new.** memloft only knows the projects you have used Claude Code in
@@ -170,10 +172,10 @@ If something doesn't work, see [troubleshooting.md](https://github.com/seanmccu/
 
 ## How it works
 
-1. **Claude Code's hooks run it,** commands that Claude Code starts at certain moments. When a session starts, is
-   resumed or was compacted, memloft syncs, and tells Claude which notes are new. After each turn, it syncs if one of
-   your files changed. Then it exits. Sending a message never waits for memloft, and a sync that fails never stops a
-   session: you see why, and the next one tries again.
+1. **Your agents' hooks run it,** commands that Claude Code and Copilot CLI start at certain moments. When a session
+   starts, is resumed or was compacted, memloft syncs, and tells the agent which files are new. After each turn, it
+   syncs if one of your files changed. Then it exits. Sending a message never waits for memloft, and a sync that fails
+   never stops a session: you see why, and the next one tries again.
 2. **It compares each file three ways:** this machine's, the repo's, and how both were at the last sync. If one side
    changed, the other gets the change. If both did, it keeps both versions and tells you. No model is involved.
 3. **It checks before every push that the repo is private,** by asking for it as a stranger would.
@@ -226,7 +228,7 @@ Every setting: [cli.md](https://github.com/seanmccu/memloft/blob/main/docs/cli.m
   checking them for secrets and without encrypting them. Your git host can read them. If a secret got in, change it, and
   [start the repo over](https://github.com/seanmccu/memloft/blob/main/docs/troubleshooting.md#starting-the-memory-repo-over).
 - **Give nobody else access to the repo.** Who can read it can read your notes. Who can write to it can change the
-  notes, rules and skills Claude follows on all your machines.
+  notes, instructions and skills your agents follow on all your machines.
 - **Keep apps out of it.** An app installed on all of your repos, such as a CI service or a coding agent, can read this
   one too. On GitHub, open Settings, Applications, then Configure next to each app, choose "Only select repositories",
   and leave this repo out.

@@ -111,11 +111,11 @@ def run(world: World, claude: Claude, log: ModelLog, model: str) -> int:
     results = Results()
     pc1, pc2 = world.pc1, world.pc2
 
-    world.memloft(pc1, "init", URL, "--across-agents")
+    world.memloft(pc1, "init", URL, "--across-agents", "skills")
     results.check("memloft init puts the skill another agent wrote in ~/.claude/skills too", in_both(pc1, HARBOR))
     hooks = (pc1 / ".claude/settings.json").read_text(encoding="utf-8")
     results.check("memloft init adds its hooks to Claude Code's settings", "memloft hooks run" in hooks)
-    world.memloft(pc2, "join", URL, "--across-agents")
+    world.memloft(pc2, "join", URL, "--across-agents", "skills")
     results.check("memloft join puts it in both folders on the other machine", in_both(pc2, HARBOR))
 
     session = claude.session(pc2, f"Use your skill {HARBOR} and tell me what it says.")

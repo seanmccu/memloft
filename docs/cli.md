@@ -20,8 +20,8 @@ From then on, the commands that work on Claude Code's files work on that agent's
 | [`memloft diff`](#diff) | shows what a sync would change | nothing |
 | [`memloft consolidate`](#consolidate) | has Claude Code or Copilot CLI consolidate the memories | opens a pull request in the memory repo |
 | [`memloft config`](#config) | shows the settings and where each came from | nothing |
-| [`memloft hooks install`](#hooks-install) | turns automatic sync on | `~/.claude/settings.json` |
-| [`memloft hooks remove`](#hooks-remove) | turns automatic sync off | `~/.claude/settings.json` |
+| [`memloft hooks install`](#hooks-install) | turns automatic sync on | each agent's hooks: `~/.claude/settings.json`, `~/.copilot/hooks/memloft.json` |
+| [`memloft hooks remove`](#hooks-remove) | turns automatic sync off | each agent's hooks: `~/.claude/settings.json`, `~/.copilot/hooks/memloft.json` |
 | [`memloft hooks status`](#hooks-status) | says whether automatic sync is on | nothing |
 | [`memloft hooks run`](#hooks-run) | what the installed hooks call; not for use by hand | this machine, the memory repo |
 
@@ -64,8 +64,10 @@ No option turns these off:
 - **Sending Claude Code's settings,** [wherever they are](design.md#settings-files): `settings.json` or
   `settings.local.json`.
 
-memloft never stops to ask a question, so it can't hang in a hook or a script. Where it would need an answer, it
-changes nothing, says what to do, and exits with 1.
+memloft never stops to ask a question in a hook or a script, so it can't hang there. Only `init` and `join` ask, about
+[the agents](#which-agents), and only when somebody is at a terminal, without `--quiet`, and when the options don't
+answer it already. Every question has an option that answers it either way. Anywhere else that it would need an
+answer, it changes nothing, says what to do, and exits with 1.
 
 ## Exit codes
 
@@ -104,15 +106,17 @@ should ignore fields it doesn't know. Times are in UTC, such as `2026-12-14T18:3
 ### init
 
 ```
-memloft init <repo-url> [--agents NAMES] [--across-agents] [--no-hooks]
+memloft init <repo-url> [--agents NAMES] [--across-agents WHAT] [--no-hooks]
 ```
 
 Sets up the first machine. The repo has to exist already and be private; it can be empty. memloft:
 
 1. clones it into `~/.memloft`;
 2. adds memloft's layout, this machine's memories and the user's `~/.claude/CLAUDE.md` to the repo, and pushes;
-3. writes `repo.url`, and [what you choose about agents](#which-agents), to `~/.memloft/config.toml`, or to the file `--config`
-   names, which can be a new one;
+3. writes `repo.url`, `sync.agents` and `sync.across_agents` to `~/.memloft/config.toml`, or to the file `--config`
+   names, which can be a new one. The last two are [what you choose about agents](#which-agents), or else the
+   defaults, so that a later version with other defaults doesn't change what this machine syncs. A setting the file
+   or an environment variable has already stays where it is;
 4. installs the hooks, as [`hooks install`](#hooks-install) does, unless given `--no-hooks`. If it can't, it carries on
    with the last step, then says what to fix and exits with 1;
 5. runs a first [`sync`](#sync), which sends the user's rules and skills and each checkout's `CLAUDE.local.md`
@@ -137,23 +141,28 @@ again finishes the job. If only the first sync fails, the machine is set up, and
 
 Before `init` or `join` changes anything, it asks about each agent memloft knows that is on this machine and isn't in
 [`sync.agents`](#settings), such as Copilot CLI if there is a `~/.copilot` folder. Only `y` or `yes` turns it on. The
-answer is saved in `sync.agents`, also if it is no.
+answer is saved in `sync.agents`, also if it is no. Without a `~/.claude` folder, a yes turns on only that agent, since
+Claude Code is only on by default and isn't used on this machine.
 
 - **`--agents NAMES`** answers without a question. It takes the names with commas in between, such as
   `--agents claude-code,copilot-cli`, and syncs only those.
 - **It doesn't ask** if `sync.agents` is set already, if `sync.instructions` is `false`, with `--quiet`, or if nobody is at
   a terminal, as in a script. Without an answer, the setting stays as it is: by default, only `claude-code`.
-- **If `sync.agents` is set to something else** than `--agents` says, it stops and changes nothing.
+- **If `sync.agents` is set to something else** than `--agents` says, it stops before any question and changes nothing.
 
 If Claude Code and another agent are then on and used on this machine, it also asks whether to [share the user's
 skills](multiple-agents.md#sharing-skills) between them, and saves the answer in `sync.across_agents`. The same rules hold:
-only `y` or `yes` turns it on, and it doesn't ask if the setting is there already. **`--across-agents`** turns it on
-without a question, also with only Claude Code on, for users of an agent that memloft doesn't sync.
+only `y` or `yes` turns it on, and it doesn't ask if the setting is there already. **`--across-agents WHAT`** answers
+without a question: `skills` shares them, also with only Claude Code on, for users of an agent that memloft doesn't
+sync, and `none` doesn't. If `sync.across_agents` says otherwise, it stops before any question and changes nothing.
+
+`join` asks this also with Claude Code alone, if the memory repo records that another machine shares its skills: without
+sharing, this machine wouldn't get them. It asks once it has cloned the repo, before it changes anything here.
 
 ### join
 
 ```
-memloft join <repo-url> [--agents NAMES] [--across-agents] [--no-hooks]
+memloft join <repo-url> [--agents NAMES] [--across-agents WHAT] [--no-hooks]
 ```
 
 Adds another machine. It takes the same steps as `init`, but the repo has to hold memloft's layout already (if not, use
@@ -269,9 +278,10 @@ In the last three, `project` is the project's key, or `null` for a file in the h
 - **In a project,** it is the path inside it: `memory/<note>.md` or `CLAUDE.local.md`. In `left_out`, it can also be a
   folder, with a `/` at the end: `memory/<folder>/`, or `memory/` when that is a link. `memory/MEMORY.md` is there if
   it has text that is in no note.
-- **In the home folder,** it is the full place, starting with `~/`: `~/.claude/CLAUDE.md`,
-  `~/.claude/rules/<name>.md` or `~/.claude/skills/<name>/SKILL.md`. In `left_out`, a skill is its folder,
-  `~/.claude/skills/<name>`, and `~/.claude/rules` or `~/.claude/skills` is all of them, when that folder is a link.
+- **Outside a project,** it is the full place, such as `~/.claude/CLAUDE.md`, `~/.claude/rules/<name>.md` or
+  `~/.claude/skills/<name>/SKILL.md`. In `left_out`, a skill is its folder, `~/.claude/skills/<name>`, and
+  `~/.claude/rules` or `~/.claude/skills` is all of them, when that folder is a link. Don't count on the `~/`: an agent
+  that memloft supports later may keep its files outside the home folder.
 
 ### diff
 
@@ -427,8 +437,8 @@ hooks call it with `--agent copilot-cli`. For an agent it doesn't know, it does 
 
 | Event | When | What it does |
 |---|---|---|
-| `SessionStart` | a session starts, resumes or was compacted | pulls, and tells Claude what that brought in |
-| `Stop` | Claude finishes a turn | pushes, if a synced file in `~/.claude` changed |
+| `SessionStart` | a session starts, resumes or was compacted | pulls, and tells the agent what that brought in |
+| `Stop` | the agent finishes a turn | pushes, if a synced file in `~/.claude`, `~/.copilot` or `~/.agents` changed |
 
 A pull and a push are each a whole [`sync`](#sync), so a push also brings in what the repo has. Any other event does
 nothing.

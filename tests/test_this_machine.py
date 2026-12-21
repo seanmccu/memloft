@@ -2,6 +2,7 @@
 
 import json
 import subprocess
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -9,6 +10,7 @@ from conftest import URL
 from test_cloud_memory import put_record
 
 from memloft import setup
+from memloft.agents import AGENTS, COPILOT_CLI
 from memloft.home import Home
 from memloft.notes import Notes
 from memloft.projects import Projects, Reason, folder_name, full_folder_name
@@ -73,6 +75,16 @@ def test_an_installed_agent_that_is_on_consolidates_unless_the_user_names_one(
 ) -> None:
     monkeypatch.setattr("memloft.this_machine.which", lambda command: command if command in installed else None)
     assert agent_to_ask(settings(agents=on, asked=named)).name == asked
+
+
+def test_a_later_agent_consolidates_only_once_it_is_named(monkeypatch: pytest.MonkeyPatch) -> None:
+    later = replace(COPILOT_CLI, name="later", title="Later", command="later")
+    monkeypatch.setattr("memloft.this_machine.AGENTS", (*AGENTS, later))
+    monkeypatch.setattr("memloft.this_machine.which", lambda command: command)
+    assert agent_to_ask(settings(agents=("later", "copilot-cli"))) == COPILOT_CLI
+    with pytest.raises(AskError, match="such as 'later': memloft won't choose"):
+        agent_to_ask(settings(agents=("later",)))  # not Claude Code, which is off: the user didn't choose it
+    assert agent_to_ask(settings(agents=("later",), asked="later")) == later
 
 
 def test_no_other_agent_is_asked_for_one_memloft_doesnt_know() -> None:

@@ -56,14 +56,22 @@ def join(
     *,
     why_not_private: PrivacyCheck,
     chosen: Chosen = NOTHING_CHOSEN,
+    decide: Callable[[WorkingCopy], Chosen] | None = None,
     step: Step = lambda _: None,
 ) -> None:
-    """Add this machine to a memory repo another one set up. chosen and step are as for init."""
+    """Add this machine to a memory repo another one set up. chosen and step are as for init. decide sees the clone
+    before anything changes, and can choose more, for the settings."""
     step(CHECKING)
     new_config = _check(home, url, config, chosen, why_not_private)
     draft = WorkingCopy(home.repo_draft)
     step(CLONING)
     _start(draft, url, set_up=True)
+    if decide is not None:
+        try:
+            new_config = with_repo_url(config, url, decide(draft))
+        except BaseException:
+            draft.delete()  # nothing changed, as the user may have stopped it here
+            raise
     _finish(home, draft, config, new_config)
 
 

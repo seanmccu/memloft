@@ -32,8 +32,9 @@ The details are in [syncing.md](syncing.md).
 Nearly every coding agent reads your skills from `~/.agents/skills`. Claude Code reads only `~/.claude/skills`. memloft can
 keep the two the same, so that you write a skill once.
 
-If you sync Claude Code and Copilot CLI, `memloft init` and `memloft join` ask whether to share your skills. For another
-agent, such as Codex or Cursor, add `--across-agents` to the command. On a machine that is set up already, put this in
+If you sync Claude Code and Copilot CLI, `memloft init` and `memloft join` ask whether to share your skills. `join` also
+asks if another of your machines shares them already. For another
+agent, such as Codex or Cursor, add `--across-agents skills` to the command. On a machine that is set up already, put this in
 `~/.memloft/config.toml`, then run `memloft sync`:
 
 ```toml
@@ -52,6 +53,9 @@ across_agents = ["skills"]
   `~/.agents/skills`. Some, such as Cursor and opencode, read `~/.claude/skills` as well, and find each skill twice.
 - **A skill can do more in Claude Code.** It can run commands while it loads, and use tools without asking if it has
   `allowed-tools`. Look through the skills you have from others in `~/.agents/skills` before you turn this on.
+
+**What is shared.** `skills` is `~/.agents/skills` and `~/.claude/skills`, and stays that, also once memloft syncs more
+agents. A later agent with a skills folder of its own would get a value of its own, which you turn on.
 
 **Skills for one agent.** What is in `~/.copilot/skills` stays Copilot CLI's own. To share such a skill, move it to
 `~/.agents/skills`. There is no such place for Claude Code: all that is in `~/.claude/skills` is shared.
@@ -72,8 +76,9 @@ clone. To share instructions or skills between agents in one project, commit the
 
 ## Choosing the agents
 
-`memloft init` and `memloft join` ask about Copilot CLI if the machine has it. A yes adds it to Claude Code. To sync only
-Copilot CLI, name it yourself:
+`memloft init` and `memloft join` ask about Copilot CLI if the machine has it. A yes adds it to Claude Code, or, on a
+machine without a `~/.claude` folder, syncs Copilot CLI alone. To sync only Copilot CLI on a machine that has both, name
+it yourself:
 
 ```sh
 memloft init <repo-url> --agents copilot-cli

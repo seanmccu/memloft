@@ -154,7 +154,7 @@ one file could then never delete it.
 Nearly every coding agent reads the user's skills from `~/.agents/skills`, and Claude Code only from `~/.claude/skills`.
 With `sync.across_agents = ["skills"]`, memloft keeps the two the same.
 
-- **Both sync with `agents/home/skills`** in the memory repo, as two checkouts of one project share their notes there. So
+- **Both sync with `shared/home/skills`** in the memory repo, as two checkouts of one project share their notes there. So
   a change or deletion in one reaches the other in the same sync, by the [same rules as a note](#how-a-sync-compares). A
   place for each agent in the repo was the alternative, but then one conflict would show up twice.
 - **Links instead of copies** were an alternative too. On Windows, making one takes a special permission, and memloft
@@ -166,9 +166,16 @@ With `sync.across_agents = ["skills"]`, memloft keeps the two the same.
 - **It is off by default,** since it writes into a folder the user filled for one agent. An update shouldn't start that.
   `init` and `join` ask, as about [each agent](#what-is-synced).
 - **The setting is each machine's own,** like the others. If only some machines share, their skills drift apart. So a
-  machine that shares leaves `agents/across-agents.json` in the memory repo, and `memloft status` warns on one that
-  doesn't. The file stays if sharing is turned off everywhere; delete it from the repo then.
+  machine that shares has a file of its own in `shared/across-agents/` in the memory repo, named for `machine.name`,
+  and `memloft status` warns on a machine that doesn't share while another does. A file of its own, since two machines
+  writing one list at once would conflict. A machine that stops sharing deletes its file. One that is renamed leaves the
+  old one behind, and with it the warning on the others: delete it from the repo then.
 - **It doesn't depend on which other agents memloft syncs.** Others, such as Codex and Cursor, read `~/.agents/skills` too.
+- **`skills` covers `~/.agents/skills` and Claude Code's own skills, nothing else.** An agent's own folder only takes
+  part if the agent doesn't read `~/.agents/skills`, as Claude Code doesn't. An agent that memloft supports later and
+  that doesn't read it either gets a value of its own in `sync.across_agents`, which the user turns on. It never joins
+  `skills` by an update: that would merge its skills into the shared ones for every user who shares already. Each
+  machine's file in `shared/across-agents/` lists the values it shares, so that other machines can tell which.
 - **`~/.copilot/skills` isn't shared.** If a skill of the same name is in `~/.agents/skills` too, Copilot CLI 1.0.112
   loaded the one in `~/.copilot/skills`.
 - **Only skills are shared.** Files such as `CLAUDE.md` and `copilot-instructions.md` mix what holds for every agent with
@@ -323,7 +330,9 @@ isn't enough: Claude Code is on by default, also for somebody who only has Copil
 Code comes first because it can hold its model to a JSON Schema and keeps no session. Somebody who uses only one agent has
 nothing to set, and `consolidate.agent` is for those who want the other one. memloft never
 turns to another agent than the one named there, or to one that is off and isn't named: that would send the notes to a
-company the user didn't choose.
+company the user didn't choose. For the same reason, an agent that memloft supports later is only asked once
+`consolidate.agent` names it: turning it on to sync its files isn't a choice to send it the notes too. With only such
+agents on, `consolidate` stops and asks the user to name one.
 
 **The agent runs without tools.** memloft puts the project's notes and the user's `CLAUDE.md` in the question, with
 only the names of the other projects, and takes back a list of changes: a path, the file's new contents or its deletion,
@@ -393,9 +402,9 @@ description replace it, and a line for a note that isn't there goes.
 Each user syncs through a git repo of their own. It is never shared with other users, and memloft refuses to sync to
 a public repo.
 
-**Whoever can write to the repo can change what Claude does on every machine,** since notes, `CLAUDE.md`, rules and
-skills are instructions Claude follows, and a sync brings them without asking. memloft can't tell who wrote a change, so
-only the user, and nobody else, should have access.
+**Whoever can write to the repo can change what the user's agents do on every machine,** since notes, `CLAUDE.md`,
+rules, skills and Copilot CLI's instructions are instructions they follow, and a sync brings them without asking.
+memloft can't tell who wrote a change, so only the user, and nobody else, should have access.
 
 ### Layout
 
@@ -426,9 +435,10 @@ copilot-cli/
     skills/
       <name>/
         SKILL.md
-agents/
+shared/
   .gitattributes
-  across-agents.json
+  across-agents/
+    <machine>.json
   home/
     skills/
       <name>/
@@ -436,7 +446,7 @@ agents/
 ```
 
 `init` makes only `claude-code/`. The other two are there once something in them has synced, and
-`across-agents.json` once a machine [shares its skills](#sharing-skills-between-agents).
+`across-agents/` while a machine [shares its skills](#sharing-skills-between-agents).
 
 - **`memloft.json` marks the repo as memloft's** and holds the layout's version, `{"layout": 1}`. A memloft that
   doesn't know the version stops instead of guessing.
@@ -460,6 +470,9 @@ added to. It leaves what it doesn't know as it is: a sync doesn't change it, `me
 
 - **A new agent gets a folder of its own** next to `claude-code/`, with its own `.gitattributes`, added in the same
   commit as the folder. Without it, git could change the line endings of the files in there.
+- **An agent's name is its product's name,** in lowercase with hyphens: `claude-code` and `copilot-cli`, not their
+  commands, `claude` and `copilot`. The name can't change: it is in users' `sync.agents`, and is that agent's folder in
+  the memory repo. What agents share goes in `shared/`, a name no agent can have.
 - **New kinds of files in a project** go in a new folder next to its `memory/`. At no depth in there may a folder be
   called `memory`, or a file `CLAUDE.local.md`: `consolidate` in 0.1.0 would take them for a project's own. So a name
   the user chooses, such as a subagent's, can't be used for a folder as it is.
