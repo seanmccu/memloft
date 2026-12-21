@@ -1,7 +1,9 @@
 """The scenarios of the live test, one in each module here. A new one only needs a module: they are found by name.
 
 Each starts from a world where memloft init and join are done, unless it sets that up itself, and runs alone, so that
---only can pick it. Its module's docstring says what it checks, and run --list shows it."""
+--only can pick it. Its module's docstring says what it checks, and run --list shows it. With run --github, the memory
+repo is on GitHub, and a scenario that takes it away or starts it over does so through the world, which does it in
+either place."""
 
 import importlib
 import pkgutil
@@ -24,6 +26,7 @@ class Scenario:
     # agent can need a later one
     needs: str = "0.1.0"
     set_up: bool = True  # whether it starts after memloft init and join, or does those itself
+    github: bool = False  # whether it runs only with the memory repo on GitHub: run --github
 
 
 class Skip(Exception):

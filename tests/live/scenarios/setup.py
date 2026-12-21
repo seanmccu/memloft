@@ -7,7 +7,7 @@ only Claude Code and shares no skills, so with it only the rest is checked."""
 import re
 from collections.abc import Sequence
 
-from machines import BOTH_AGENTS, HARBOR, URL, Agent, Results, World, read
+from machines import BOTH_AGENTS, HARBOR, Agent, Results, World, read
 from terminal import Terminal, wait_for
 
 from scenarios import Scenario
@@ -33,7 +33,7 @@ def answer_yes(terminal: Terminal, name: str) -> None:
 def run(world: World, agents: Sequence[Agent], results: Results) -> None:
     (agent,) = agents
     for home, command in ((world.pc1, "init"), (world.pc2, "join")):
-        terminal = Terminal([*world.command(home), command, URL], world.env, world.clones[home])
+        terminal = Terminal([*world.command(home), command, world.url], world.env, world.clones[home])
         try:
             answer_yes(terminal, f"memloft {command}")
         finally:

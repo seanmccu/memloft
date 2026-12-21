@@ -34,8 +34,10 @@ scenarios in `tests/live/scenarios`, which `uv run python tests/live list` descr
 `--memloft` a release from PyPI, a branch, tag or commit, or a wheel, and skips what that one can't do.
 `uv run python tests/live/install_agents.py <new folder>` installs the agent versions CI uses, pinned in
 `tests/live/agents`, without touching the ones you have. CI runs it with the stand-in on every pull request into
-`main`, and weekly on `main` with the newest agents. Before a release it is run with a real model too. The steps are in
-[live-test](.agents/skills/live-test/SKILL.md).
+`main`, and weekly on `main` with the newest agents. Before a release it is run with a real model too, and with
+`--github`: against a new private repo on GitHub that the run makes with your `gh` sign-in, instead of a folder, with
+memloft's check that the repo is private on. The run never deletes that repo: it names it at the end, and you delete it.
+The steps are in [live-test](.agents/skills/live-test/SKILL.md).
 
 CI (`.github/workflows/ci.yml`) runs the same checks on Linux, Windows and macOS, plus a secret scan, on every pull
 request into any branch and on every push to `main`, and the live test on pull requests into `main` and weekly. One

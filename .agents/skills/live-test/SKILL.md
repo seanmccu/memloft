@@ -8,7 +8,8 @@ description: Test memloft in the real Copilot CLI and Claude Code on Windows, Li
 `pytest` runs memloft without an agent. This runs the checked-out code in real agents, Copilot CLI and Claude Code, or
 [another memloft](#another-memloft).
 [tests/live](../../../tests/live) does it. One computer is enough for one system: two folders play two machines, each
-with a clone of a test project at a path of its own, and a third folder is their memory repo.
+with a clone of a test project at a path of its own, and a third folder is their memory repo, or
+[a private repo on GitHub](#against-github).
 
 The test is a set of scenarios, each in a file of its own in [tests/live/scenarios](../../../tests/live/scenarios). Each
 one starts from a new world where `memloft init` and `join` are done, and runs in each agent alone, or in both at once.
@@ -27,7 +28,8 @@ between the agents, such as the name of the instructions file, is in their drive
 `claude_code.py`, so a scenario is written once. Claude Code's folder is outside the home folder, since it reads
 `CLAUDE.md` and skills in every folder above the one it starts in.
 
-It doesn't cover Claude Code's notes, `memloft consolidate`, or the check that the memory repo is private.
+With the memory repo in a folder, it doesn't cover memloft's check that the repo is private, or the pull request
+`memloft consolidate` opens: [`--github`](#against-github) does.
 
 ## What it needs
 
@@ -107,8 +109,33 @@ it builds:
 
 A scenario that fails keeps its folder as an artifact of the run, `failed-scenarios-<system>`.
 
-CI has no real model, so it can't say how the model did. Before a release, run it here with the maintainer's model, on
-Windows, Linux and macOS.
+CI has no real model, so it can't say how the model did, and it runs against a folder. Before a release, run it here
+with the maintainer's model and [`--github`](#against-github), on Windows, Linux and macOS.
+
+## Against GitHub
+
+Before each release, run every scenario with `--github` and the local model, on Windows, Linux (WSL) and macOS:
+
+```
+uv run --locked python tests/live run --github
+```
+
+Instead of a folder, the memory repo is a new private repo on GitHub, with memloft's check that it is private on, as a
+user has it. The `github` scenario runs too: `memloft init` refuses a public repo (GitHub's `octocat/Hello-World`,
+which you can't push to, so a bug can't write there), and `consolidate` opens a real pull request. Without `--github`,
+`github` is skipped.
+
+- **One repo for the run.** It is named `memloft-live-test-<date>-<time>-<4 letters>`, under the account `gh` is signed
+  in to, and the run prints the name before it makes it. Each scenario starts by emptying it: its main branch becomes one
+  commit with no files, and every other branch is deleted, which closes its pull requests.
+- **The run never deletes it.** At its end, failed or not, it prints the repo, its settings page, where "Delete this
+  repository" is, and `gh repo delete <owner>/<name>`. The maintainer deletes it. Name every repo a run made in the
+  pull request or the report, with its settings page.
+- **What `gh` needs:** to be installed and signed in on that computer (`gh auth status`), with the scopes `gh auth login`
+  gives (`repo` is the one used). No more: the maintainer's sign-in has no `delete_repo` on purpose, so that no run can
+  delete a repo. The test finds `gh`'s sign-in before it swaps the home folder, passes its config folder on as
+  `GH_CONFIG_DIR`, and both machines' git sign in through `gh auth git-credential`. No token is printed, and
+  `GH_TOKEN` and `GITHUB_TOKEN` aren't passed on.
 
 ## By hand
 

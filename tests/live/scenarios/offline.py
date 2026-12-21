@@ -1,8 +1,9 @@
 """With the memory repo out of reach, sessions go on, the hook fails in a few seconds and says so, and the first sync
 once it is back pushes what waited.
 
-This is a laptop offline: the repo's folder is renamed, so git can't reach it, and named back afterwards. An agent that
-shows the user what a hook says shows the failure. One that doesn't, Copilot CLI, asks its model to tell the user."""
+This is a laptop offline: the repo's URL leads to a port on the computer that nothing answers on, so git can't connect,
+and leads back to the repo afterwards. That is the same for a folder and for a repo on GitHub. An agent that shows the
+user what a hook says shows the failure. One that doesn't, Copilot CLI, asks its model to tell the user."""
 
 import threading
 import time
@@ -68,15 +69,10 @@ def _whole_lines(text: str) -> list[str]:
 def run(world: World, agents: Sequence[Agent], results: Results) -> None:
     (agent,) = agents
     mine, theirs = world.pc1 / agent.instructions, world.pc2 / agent.instructions
-    away = world.repo.with_name(f"{world.repo.name}-away")
-    world.repo.rename(away)
-    try:
-        with Hooks(world) as hooks:
-            session = agent.session(
-                world.pc1, "What is 8 plus 1?", lambda: put(mine, read(mine) + "Call me Captain."), "What is 2 plus 2?"
-            )
-    finally:
-        away.rename(world.repo)
+    with world.repo_out_of_reach(), Hooks(world) as hooks:
+        session = agent.session(
+            world.pc1, "What is 8 plus 1?", lambda: put(mine, read(mine) + "Call me Captain."), "What is 2 plus 2?"
+        )
     results.check("a session goes on while the memory repo is out of reach", len(session.said) >= 2)
     took = hooks.took()
     print(f"     the hooks took {', '.join(f'{seconds:.1f}' for seconds in took)} seconds")
