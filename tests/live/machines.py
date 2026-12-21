@@ -389,11 +389,11 @@ class World:
         """Have a machine run this memloft from now on: its agents' hooks, through the PATH of env_of(), memloft() and
         command(). In the shell, memloft is the first machine's and pc2 the other's."""
         self.memlofts[home] = memloft
-        _command(self.bin / "machines" / home.name, "memloft", [memloft.python, str(self.shim)])
+        launcher(self.bin / "machines" / home.name, "memloft", [memloft.python, str(self.shim)])
         if home == self.pc1:
-            _command(self.bin, "memloft", [memloft.python, str(self.shim)])
+            launcher(self.bin, "memloft", [memloft.python, str(self.shim)])
         else:
-            _command(self.bin, home.name, self.command(home))
+            launcher(self.bin, home.name, self.command(home))
 
     def env_of(self, home: Path) -> dict[str, str]:
         """The environment of a program that runs on this machine, such as its agents."""
@@ -480,7 +480,7 @@ class World:
         shutil.rmtree(self.folder, onexc=_writable)
 
 
-def _command(folder: Path, name: str, words: list[str]) -> None:
+def launcher(folder: Path, name: str, words: list[str]) -> None:
     """Write a command that runs these words, with its arguments after them, for sh and for Windows."""
     folder.mkdir(parents=True, exist_ok=True)
     line = " ".join(f'"{word}"' for word in words)

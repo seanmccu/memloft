@@ -41,6 +41,7 @@ from machines import (
     afterwards,
     install,
     isolated,
+    launcher,
     needed,
     where,
 )
@@ -50,6 +51,8 @@ AGENTS = ("copilot-cli", "claude-code")
 TITLES = {"copilot-cli": "Copilot CLI", "claude-code": "Claude Code"}
 # The oldest memloft that syncs each agent
 NEEDS = {"copilot-cli": copilot_cli.Copilot.needs, "claude-code": claude_code.Claude.needs}
+# The name memloft runs each agent by, from the PATH, as on a user's machine
+NAMES = {"copilot-cli": "copilot", "claude-code": "claude"}
 
 
 def shell(world: World) -> int:
@@ -110,12 +113,22 @@ class Run:
         self.commands, self.log, self.model, self.memloft, self.keep = commands, log, model, memloft, keep
         self.github: GitHub | None = None  # the repo on GitHub that each world uses, with --github
         self.agent_env = claude_code.agent_env(log, model) | copilot_cli.agent_env(log.url, model)
-        # So that the agents are the ones to test in the shell too
-        self.path = [str(Path(command).resolve().parent) for command in commands.values()]
 
     def world(self) -> World:
         world = World(self.agent_env, self.log, self.memloft, self.github)
-        world.env["PATH"] = os.pathsep.join([str(world.bin), *self.path, os.environ["PATH"]])
+        # The agents to test, under the names memloft runs them by, ahead of any others on the PATH: also in the shell
+        path = [str(world.bin)]
+        for agent, command in self.commands.items():
+            name, program = NAMES[agent], Path(command).resolve()
+            if sys.platform == "win32" and program.stem.lower() == name:
+                path.append(str(program.parent))
+            elif sys.platform == "win32":
+                # A link needs a right that Windows gives only to some users
+                launcher(world.bin, name, [str(program)])
+            else:
+                # Such as claude.exe, the name of Claude Code's program from npm on every system
+                (world.bin / name).symlink_to(program)
+        world.env["PATH"] = os.pathsep.join([*path, os.environ["PATH"]])
         return world
 
     def drivers(self, world: World, agents: tuple[str, ...]) -> list[Agent]:
