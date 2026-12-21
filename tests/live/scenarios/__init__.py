@@ -26,6 +26,11 @@ class Scenario:
     set_up: bool = True  # whether it starts after memloft init and join, or does those itself
 
 
+class Skip(Exception):
+    """What a scenario raises when it finds, once it has started, that it can't run: its message says why. For what its
+    needs can't say, such as what the last release on PyPI supports."""
+
+
 @dataclass(frozen=True)
 class Found:
     name: str

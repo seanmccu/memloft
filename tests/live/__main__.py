@@ -29,7 +29,7 @@ import claude_code
 import copilot_cli
 import stand_in
 from machines import THIS_CHECKOUT, URL, Agent, Memloft, ModelLog, Results, World, afterwards, install, needed, where
-from scenarios import TOGETHER, Found, every
+from scenarios import TOGETHER, Found, Skip, every
 
 AGENTS = ("copilot-cli", "claude-code")
 TITLES = {"copilot-cli": "Copilot CLI", "claude-code": "Claude Code"}
@@ -105,7 +105,7 @@ class Run:
         return [made[agent] for agent in agents]
 
     def scenario(self, found: Found, agents: tuple[str, ...]) -> bool:
-        """Run a scenario in a world of its own. Returns whether it passed."""
+        """Run a scenario in a world of its own. Returns whether it passed. Raises Skip if it skipped itself."""
         print(f"\n== {found.name}, in {' and '.join(TITLES[agent] for agent in agents)}", flush=True)
         world = self.world()
         results = Results()
@@ -115,6 +115,9 @@ class Run:
                 world.set_up()
             found.scenario.run(world, self.drivers(world, agents), results)
             afterwards(world, results, self.model, first_request)
+        except Skip:
+            world.delete()
+            raise
         except SystemExit as stopped:
             print(f"FAIL the scenario stopped: {stopped}", flush=True)
             results.failed += 1
@@ -218,11 +221,15 @@ def test(args: argparse.Namespace, scenarios: list[Found], agents: list[str], me
     failed, skipped = [], []
     for found, chosen, why in planned:
         name = f"{found.name} in {' and '.join(TITLES[agent] for agent in chosen)}"
-        if why:
-            print(f"\nSKIP {name}: {why}", flush=True)
-            skipped.append(f"{name}: {why}")
-        elif not run.scenario(found, chosen):
-            failed.append(name)
+        if not why:
+            try:
+                if not run.scenario(found, chosen):
+                    failed.append(name)
+                continue
+            except Skip as itself:
+                why = str(itself)
+        print(f"\nSKIP {name}: {why}", flush=True)
+        skipped.append(f"{name}: {why}")
     if own_files() != before:
         print("FAIL your own files changed during the test: look at ~/.copilot, ~/.claude and ~/.memloft")
         failed.append("your own files")
