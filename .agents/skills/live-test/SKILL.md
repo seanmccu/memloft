@@ -31,10 +31,21 @@ It doesn't cover Claude Code's notes, `memloft consolidate`, or the check that t
 
 ## What it needs
 
-- **The agents.** If Copilot CLI is missing, ask the maintainer before downloading it. Then take the file for the system from the
-  [releases](https://github.com/github/copilot-cli/releases), compare its SHA-256 with the one the release lists, unpack
-  it in a folder of its own, and name the program with `--copilot`. Delete that folder after the test. Claude Code is
-  `claude`, or the program `--claude` names.
+- **The agents.** `claude` and `copilot`, or the programs `--claude` and `--copilot` name. If one is missing, or to test
+  the versions CI uses, install both in a new folder with
+  [install_agents.py](../../../tests/live/install_agents.py). It needs Node.js 22 or later, leaves the agents on the
+  PATH alone, and prints the two programs, `claude=` and `copilot=`, to give to `--claude` and `--copilot`. Delete
+  that folder after the test.
+
+  ```
+  uv run --locked python tests/live/install_agents.py <new folder>            the versions CI pins
+  uv run --locked python tests/live/install_agents.py <new folder> --newest   the newest ones
+  ```
+
+  Copilot CLI unpacks itself into a cache and runs the newest version there, whichever program started it. On Windows
+  that cache is in `%LOCALAPPDATA%\copilot\pkg`, which the test doesn't swap, so a session can run the user's newer
+  Copilot CLI, and a newer one the test runs becomes the user's. On Windows, run the test with `LOCALAPPDATA` set to a
+  new folder, and `UV_CACHE_DIR` to uv's own cache, `%LOCALAPPDATA%\uv\cache`, so uv doesn't fill a new one.
 - **A model with an OpenAI-style API,** by default at `http://localhost:8000/v1`, and for Claude Code with Claude's
   Messages API at the same address too (`/v1/messages`), as vLLM and llama.cpp's server have. The agents run offline
   and need no subscription or sign-in. Each request goes through a logger in the script, which fails the test if
@@ -82,6 +93,22 @@ Copilot CLI, which came after it.
 A scenario can also put one machine on another memloft, to update it in place: `install(what, folder)` in `machines.py`
 makes one, and `world.use(home, memloft)` has that machine's hooks, `world.memloft(home, ...)` and
 `world.command(home)` run it from then on.
+
+## In CI
+
+CI's job `live` runs every scenario in both agents on Linux, Windows and macOS, with the stand-in, against the wheel
+it builds:
+
+- **On each pull request into `main`,** with the agents pinned in [tests/live/agents](../../../tests/live/agents):
+  `package.json` names the versions, and `package-lock.json` has each package's checksum, which npm checks. Renovate
+  updates them as it does the other pins, to versions at least 14 days old. A pull request into a `feature/**` branch
+  and a push skip the job.
+- **Weekly, on `main`,** with the newest agents, to show when an agent's update breaks memloft.
+
+A scenario that fails keeps its folder as an artifact of the run, `failed-scenarios-<system>`.
+
+CI has no real model, so it can't say how the model did. Before a release, run it here with the maintainer's model, on
+Windows, Linux and macOS.
 
 ## By hand
 
