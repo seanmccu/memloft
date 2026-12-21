@@ -31,13 +31,17 @@ The tests fail if they cover less than 95% of the lines and branches. To run onl
 `uv run python tests/live run` tests memloft in the real Copilot CLI and Claude Code, with a model of your own: a set of
 scenarios in `tests/live/scenarios`, which `uv run python tests/live list` describes. `--agent` picks one agent,
 `--only` one scenario, and `--model-url stand-in` runs it without a model. It tests this checkout's memloft, or with
-`--memloft` a release from PyPI, a branch, tag or commit, or a wheel, and skips what that one can't do. CI doesn't run
-it. The steps are in [live-test](.agents/skills/live-test/SKILL.md).
+`--memloft` a release from PyPI, a branch, tag or commit, or a wheel, and skips what that one can't do.
+`uv run python tests/live/install_agents.py <new folder>` installs the agent versions CI uses, pinned in
+`tests/live/agents`, without touching the ones you have. CI runs it with the stand-in on every pull request into
+`main`, and weekly on `main` with the newest agents. Before a release it is run with a real model too. The steps are in
+[live-test](.agents/skills/live-test/SKILL.md).
 
 CI (`.github/workflows/ci.yml`) runs the same checks on Linux, Windows and macOS, plus a secret scan, on every pull
-request into any branch and on every push to `main`. One job, `memloft: all checks`, passes only when all the others
-do; it's the check `main` requires. Renovate (`renovate.json`) opens weekly update PRs, grouped, for versions at
-least 14 days old.
+request into any branch and on every push to `main`, and the live test on pull requests into `main` and weekly. One
+job, `memloft: all checks`, passes only when all the others passed or were skipped; it's the check `main` requires.
+Renovate (`renovate.json`) opens weekly update PRs, grouped, for versions at least 14 days old, the live test's agents
+included.
 
 ## Docs
 
@@ -60,7 +64,7 @@ environment, which only runs from `main` and `v*` tags.
 | Path | What |
 |---|---|
 | `src/memloft/` | the package; `cli.py` is the `memloft` command, `defaults.toml` the settings and their defaults |
-| `tests/` | its tests (pytest); `check_skills.py` checks the skills below, and `live/` tests memloft in the real Copilot CLI and Claude Code |
+| `tests/` | its tests (pytest); `check_skills.py` checks the skills below, and `live/` tests memloft in the real Copilot CLI and Claude Code, at the versions `live/agents/` pins |
 | `.agents/skills/`, `.claude/skills/` | skills for coding agents working here: `live-test` |
 | `README.md` | what memloft is and how to set it up; PyPI shows it too |
 | `docs/syncing.md`, `docs/multiple-agents.md`, `docs/consolidating.md`, `docs/troubleshooting.md` | how to use it |
