@@ -1,16 +1,20 @@
-"""Tests this checkout's memloft in a real coding agent, Copilot CLI or Claude Code, on this machine. pytest doesn't run
-it: it needs the agent and a model that answers.
+"""Tests this checkout's memloft in real coding agents, Copilot CLI and Claude Code, on this machine. pytest doesn't run
+it: it needs the agents and a model that answers.
 
-Two throwaway home folders play two machines, and a folder on the disk is their memory repo. The user's own files aren't
-used. The agent runs offline, and each request to the model goes through a logger here.
+Each scenario gets two throwaway home folders that play two machines, each with a clone of a test project, and a folder
+on the disk as their memory repo. The user's own files aren't used. The agents run offline, and each request to the
+model goes through a logger here.
 
-  uv run --locked python tests/live run                       in Copilot CLI
-  uv run --locked python tests/live run --agent claude-code   in Claude Code
-  uv run --locked python tests/live shell                     opens a shell to do the steps by hand
+  uv run --locked python tests/live run                         every scenario, in both agents
+  uv run --locked python tests/live run --agent claude-code     in one of them
+  uv run --locked python tests/live run --only pull             one scenario
+  uv run --locked python tests/live list                        what each scenario checks
+  uv run --locked python tests/live shell                       a shell to do the steps by hand
 
 The steps and how to do this on another computer: .agents/skills/live-test/SKILL.md"""
 
 import argparse
+import io
 import json
 import os
 import shutil
@@ -21,9 +25,11 @@ from pathlib import Path
 
 import claude_code
 import copilot_cli
-from machines import URL, ModelLog, World
+from machines import URL, Agent, ModelLog, Results, World, afterwards
+from scenarios import TOGETHER, Found, every
 
 AGENTS = ("copilot-cli", "claude-code")
+TITLES = {"copilot-cli": "Copilot CLI", "claude-code": "Claude Code"}
 
 
 def shell(world: World) -> int:
@@ -37,7 +43,7 @@ def shell(world: World) -> int:
         flush=True,
     )
     more = {"PS1": "TEST> ", "BASH_SILENCE_DEPRECATION_WARNING": "1", "HISTFILE": os.devnull}
-    subprocess.run(command, env=world.env | more, cwd=world.project)
+    subprocess.run(command, env=world.env | more, cwd=world.clones[world.pc1])
     return 0
 
 
@@ -47,10 +53,67 @@ def own_files() -> dict[str, bytes]:
     return {name: (Path.home() / name).read_bytes() for name in names if (Path.home() / name).is_file()}
 
 
+def runs(found: Found, agents: list[str]) -> list[tuple[str, ...]]:
+    """The agents a scenario runs in, one run each: alone, or both at once if it needs both and both were chosen."""
+    if found.scenario.agents == TOGETHER:
+        return [tuple(AGENTS)] if set(agents) == set(AGENTS) else []
+    return [(agent,) for agent in agents if agent in found.scenario.agents]
+
+
+class Run:
+    """Everything a run of the scenarios shares: the agents' commands, the model and its logger."""
+
+    def __init__(self, commands: dict[str, str], log: ModelLog, model: str, keep: bool) -> None:
+        self.commands, self.log, self.model, self.keep = commands, log, model, keep
+        self.agent_env = claude_code.agent_env(log, model) | copilot_cli.agent_env(log.url, model)
+        # So that the agents are the ones to test in the shell too
+        self.path = [str(Path(command).resolve().parent) for command in commands.values()]
+
+    def world(self) -> World:
+        world = World(self.agent_env, self.log)
+        world.env["PATH"] = os.pathsep.join([str(world.bin), *self.path, os.environ["PATH"]])
+        return world
+
+    def drivers(self, world: World, agents: tuple[str, ...]) -> list[Agent]:
+        made: dict[str, Agent] = {}
+        if "copilot-cli" in self.commands:
+            made["copilot-cli"] = copilot_cli.Copilot(world, self.commands["copilot-cli"])
+        if "claude-code" in self.commands:
+            made["claude-code"] = claude_code.Claude(world, self.commands["claude-code"])
+        return [made[agent] for agent in agents]
+
+    def scenario(self, found: Found, agents: tuple[str, ...]) -> bool:
+        """Run a scenario in a world of its own. Returns whether it passed."""
+        print(f"\n== {found.name}, in {' and '.join(TITLES[agent] for agent in agents)}", flush=True)
+        world = self.world()
+        results = Results()
+        first_request = len(self.log.asked)
+        try:
+            if found.scenario.set_up:
+                world.set_up()
+            found.scenario.run(world, self.drivers(world, agents), results)
+            afterwards(world, results, self.model, first_request)
+        except SystemExit as stopped:
+            print(f"FAIL the scenario stopped: {stopped}", flush=True)
+            results.failed += 1
+        if results.failed or self.keep:
+            print(f"     its folder: {world.folder}", flush=True)
+        else:
+            world.delete()
+        return not results.failed
+
+
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Tests this checkout's memloft in a real coding agent.")
-    parser.add_argument("what", choices=("run", "shell"), help="run every step, or open a shell to do them by hand")
-    parser.add_argument("--agent", choices=AGENTS, default=AGENTS[0], help="the agent (default: copilot-cli)")
+    parser = argparse.ArgumentParser(description="Tests this checkout's memloft in real coding agents.")
+    parser.add_argument(
+        "what",
+        choices=("run", "list", "shell"),
+        help="run the scenarios, list what each one checks, or open a shell to do the steps by hand",
+    )
+    parser.add_argument(
+        "--agent", choices=(*AGENTS, "all"), default="all", help="the agent to run the scenarios in (default: all)"
+    )
+    parser.add_argument("--only", action="append", metavar="SCENARIO", help="run only this scenario. Can be repeated")
     parser.add_argument(
         "--model-url",
         default="http://localhost:8000/v1",
@@ -59,13 +122,30 @@ def main() -> int:
     parser.add_argument("--model", help="its name. Without it, the first one that the API lists")
     parser.add_argument("--copilot", default="copilot", help="the copilot command, if it isn't on the PATH")
     parser.add_argument("--claude", default="claude", help="the claude command, if it isn't on the PATH")
-    parser.add_argument("--keep", action="store_true", help="keep the test's folder, also if all passed")
+    parser.add_argument("--keep", action="store_true", help="keep each scenario's folder, also if it passed")
     args = parser.parse_args()
-    claude = args.agent == "claude-code"
-    name, option = (args.claude, "--claude") if claude else (args.copilot, "--copilot")
-    command = shutil.which(name)
-    if command is None:
-        raise SystemExit(f"there is no {name}: install {args.agent}, or say where it is with {option}")
+    if isinstance(sys.stdout, io.TextIOWrapper):  # an agent's screen, in a console that can't show all of it
+        sys.stdout.reconfigure(errors="backslashreplace")
+    scenarios = every()
+    if args.what == "list":
+        for found in scenarios:
+            which = "both at once" if found.scenario.agents == TOGETHER else ", ".join(found.scenario.agents)
+            print(f"{found.name} ({which}; memloft {found.scenario.needs})\n  {found.about}")
+        return 0
+    if args.only:
+        unknown = set(args.only) - {found.name for found in scenarios}
+        if unknown:
+            raise SystemExit(f"there is no scenario {', '.join(sorted(unknown))}: list shows them")
+        scenarios = [found for found in scenarios if found.name in args.only]
+
+    agents = list(AGENTS) if args.agent == "all" else [args.agent]
+    commands = {}
+    for agent in agents:
+        name, option = (args.claude, "--claude") if agent == "claude-code" else (args.copilot, "--copilot")
+        command = shutil.which(name)
+        if command is None:
+            raise SystemExit(f"there is no {name}: install {TITLES[agent]}, or say where it is with {option}")
+        commands[agent] = command
     log = ModelLog(args.model_url.rstrip("/"))
     try:
         with urllib.request.urlopen(f"{log.url}/models", timeout=30) as answer:
@@ -73,34 +153,30 @@ def main() -> int:
     except (OSError, ValueError, LookupError) as e:
         raise SystemExit(f"no model answers at {args.model_url}: {e}") from e
 
+    run = Run(commands, log, model, args.keep)
+    for agent, command in commands.items():
+        done = subprocess.run([command, "--version"], capture_output=True, encoding="utf-8")
+        print(f"{TITLES[agent]}: {(done.stdout.strip().splitlines() or ['?'])[0]}")
+    print(f"The model: {model} at {args.model_url}", flush=True)
     before = own_files()
-    if claude:
-        world = World(claude_code.agent_env(log, model), where=claude_code.where())
-        claude_code.prepare(world)
-    else:
-        world = World(copilot_cli.agent_env(log.url, model))
-        copilot_cli.prepare(world)
-    # So that the agent is the one to test in the shell too
-    world.env["PATH"] = os.pathsep.join([str(world.bin), str(Path(command).resolve().parent), os.environ["PATH"]])
-    version = subprocess.run([command, "--version"], env=world.env, capture_output=True, encoding="utf-8").stdout
-    print(
-        f"{version.strip().splitlines()[0]}\nThe model: {model} at {args.model_url}\nThe folder: {world.folder}\n",
-        flush=True,
-    )
     if args.what == "shell":
-        failed = shell(world)
-    elif claude:
-        failed = claude_code.run(world, claude_code.Claude(world, command), log, model)
-    else:
-        failed = copilot_cli.run(world, copilot_cli.Copilot(world, command), log, model)
+        world = run.world()
+        print(f"The folder: {world.folder}")
+        shell(world)
+        print(f"Delete {world.folder} once you are done with it.")
+        return 0
+
+    failed = [
+        f"{found.name} in {' and '.join(chosen)}"
+        for found in scenarios
+        for chosen in runs(found, agents)
+        if not run.scenario(found, chosen)
+    ]
     if own_files() != before:
         print("FAIL your own files changed during the test: look at ~/.copilot, ~/.claude and ~/.memloft")
-        failed = 1
-    if failed or args.keep or args.what == "shell":
-        print(f"Delete {world.folder} once you are done with it.")
-    else:
-        world.delete()
-    return failed
+        failed.append("your own files")
+    print(f"\nFailed: {'; '.join(failed)}" if failed else "\nmemloft passed")
+    return 1 if failed else 0
 
 
 if __name__ == "__main__":

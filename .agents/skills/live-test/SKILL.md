@@ -1,42 +1,57 @@
 ---
 name: live-test
-description: Test memloft in the real Copilot CLI or Claude Code on Windows, Linux and macOS, with throwaway home folders and a local model. Use before a release, after a change to hooks, setup, syncing or what memloft knows about an agent, or when asked for a live or end-to-end test, or to walk somebody through one. Not for the unit tests, which are pytest.
+description: Test memloft in the real Copilot CLI and Claude Code on Windows, Linux and macOS, with throwaway home folders and a local model. Use before a release, after a change to hooks, setup, syncing or what memloft knows about an agent, or when asked for a live or end-to-end test, or to walk somebody through one. Not for the unit tests, which are pytest.
 ---
 
 # Test memloft live
 
-`pytest` runs memloft without an agent. This runs the checked-out code in a real agent. [tests/live](../../../tests/live)
-does it. One computer is enough for one system: two folders play two machines, and a third is their memory repo.
+`pytest` runs memloft without an agent. This runs the checked-out code in real agents, Copilot CLI and Claude Code.
+[tests/live](../../../tests/live) does it. One computer is enough for one system: two folders play two machines, each
+with a clone of a test project at a path of its own, and a third folder is their memory repo.
 
-- **In Copilot CLI** (the default): setup, a pull when a session starts, a push after a turn, a conflict, and a skill
-  shared with Claude Code's folder.
-- **In Claude Code** (`--agent claude-code`): setup with skills shared through `~/.agents/skills`, a pull when a session
-  starts, a push after a turn, and a conflict between the two skills folders. Its folder is outside the home folder,
-  since Claude Code reads `CLAUDE.md` and skills in every folder above the one it starts in.
+The test is a set of scenarios, each in a file of its own in [tests/live/scenarios](../../../tests/live/scenarios). Each
+one starts from a new world where `memloft init` and `join` are done, and runs in each agent alone, or in both at once.
+`list` shows what each one checks:
+
+```
+uv run --locked python tests/live list
+```
+
+At its end, every scenario also checks that the agents' hooks ran this checkout's memloft, that no hook failed, that
+every request asked the chosen model, and that nothing but memloft's files reached the memory repo: no settings,
+transcripts or session logs.
+
+A new scenario is a new file there, with a docstring that says what it checks and a `SCENARIO` at its end. What differs
+between the agents, such as the name of the instructions file, is in their drivers, `copilot_cli.py` and
+`claude_code.py`, so a scenario is written once. Claude Code's folder is outside the home folder, since it reads
+`CLAUDE.md` and skills in every folder above the one it starts in.
 
 It doesn't cover Claude Code's notes, `memloft consolidate`, or the check that the memory repo is private.
 
 ## What it needs
 
-- **The agent.** If Copilot CLI is missing, ask the maintainer before downloading it. Then take the file for the system from the
+- **The agents.** If Copilot CLI is missing, ask the maintainer before downloading it. Then take the file for the system from the
   [releases](https://github.com/github/copilot-cli/releases), compare its SHA-256 with the one the release lists, unpack
   it in a folder of its own, and name the program with `--copilot`. Delete that folder after the test. Claude Code is
   `claude`, or the program `--claude` names.
 - **A model with an OpenAI-style API,** by default at `http://localhost:8000/v1`, and for Claude Code with Claude's
-  Messages API at the same address too (`/v1/messages`), as vLLM and llama.cpp's server have. The agent runs offline
-  and needs no subscription or sign-in. Each request goes through a logger in the script, which fails the test if
+  Messages API at the same address too (`/v1/messages`), as vLLM and llama.cpp's server have. The agents run offline
+  and need no subscription or sign-in. Each request goes through a logger in the script, which fails the test if
   another model was asked.
 
 ## Run it
 
 ```
 uv run --locked python tests/live run
-uv run --locked python tests/live run --agent claude-code
 ```
 
-Each takes a few minutes. `--model-url` and `--model` name another model, and `--keep` keeps the folder to look at.
+That runs every scenario in both agents, a world each, and takes a while. `--agent claude-code` or
+`--agent copilot-cli` runs them in one agent, and `--only <scenario>` runs one scenario, as often as it is given.
+`--model-url` and `--model` name another model, and `--keep` keeps each scenario's folder to look at. Two runs at once
+on one computer are fine: each world has a folder of its own.
 
-- **`PASS` and `FAIL`** are about memloft. Any `FAIL` is a bug, in memloft or in the test. The folder stays.
+- **`PASS` and `FAIL`** are about memloft. Any `FAIL` is a bug, in memloft or in the test. That scenario's folder
+  stays, and the end of the run names every scenario that failed.
 - **`yes` and `no`** are about the model. A `no` isn't a failure: whether the model uses a skill is up to it, and Copilot
   CLI can't show what a hook says, so memloft can only ask the model to
   [tell the user](../../../docs/design.md#copilot-clis-hooks). Report how often it did.
@@ -49,17 +64,18 @@ To see what a user sees in Copilot CLI, or to walk the maintainer through it:
 uv run --locked python tests/live shell
 ```
 
-Type these only at the `TEST>` prompt: anywhere else they would use the real setup. They work in Bash and in PowerShell 7.
+It starts in the first machine's clone of the project, `pc1/project`. Type these only at the `TEST>` prompt: anywhere
+else they would use the real setup. They work in Bash and in PowerShell 7.
 
 | Do | Expect |
 |---|---|
-| `memloft init https://example.com/you/memories.git`, then `y` twice | it asks about Copilot CLI and about sharing skills, and uploads `copilot-instructions.md` and a skill |
+| `memloft init https://example.com/you/memories.git`, then `y` twice | it asks about Copilot CLI and about sharing skills, and uploads the instructions and a skill |
 | `pc2 join https://example.com/you/memories.git`, then `y` twice | the other machine gets the file, and the skill in `.claude/skills` and `.agents/skills` |
 | `copilot`, choose 2 to trust the folder, ask it to load its skill harbor-word, `/exit` | MARZIPAN |
-| `echo "End every answer with PINEAPPLE." > ../pc2/.copilot/copilot-instructions.md`, then `pc2 sync` | the change is uploaded |
+| `echo "End every answer with PINEAPPLE." > ../../pc2/.copilot/copilot-instructions.md`, then `pc2 sync` | the change is uploaded |
 | `copilot`, ask something, `/exit`. Do it again | PINEAPPLE from the second session on |
-| in a session, `!echo "Call me Captain." >> ../pc1/.copilot/copilot-instructions.md`, then ask something. After `/exit`, `pc2 sync` | the line is in `../pc2/.copilot/copilot-instructions.md` |
-| `echo "Use metric units." > ../pc2/.copilot/copilot-instructions.md`, `pc2 sync`, then `echo "Use imperial units." > ../pc1/.copilot/copilot-instructions.md` | nothing yet |
+| in a session, `!echo "Call me Captain." >> ../.copilot/copilot-instructions.md`, then ask something. After `/exit`, `pc2 sync` | the line is in `../../pc2/.copilot/copilot-instructions.md` |
+| `echo "Use metric units." > ../../pc2/.copilot/copilot-instructions.md`, `pc2 sync`, then `echo "Use imperial units." > ../.copilot/copilot-instructions.md` | nothing yet |
 | `copilot`, ask something, `/exit`, twice | Copilot mentions the conflict, if the model passes it on |
 | `memloft sync`, then `copilot` again | the sync shows the conflict, and Copilot doesn't mention it any more |
 
@@ -92,5 +108,5 @@ uv run --locked python tests/live run --model-url http://127.0.0.1:18090/v1
 
 ## Report it
 
-Put in the pull request: the systems, the version of Copilot CLI, the model, what passed, how often the model passed on
-the conflict, and what wasn't run.
+Put in the pull request: the systems, the versions of the agents, the model, the scenarios that ran and what passed,
+how often the model did what the `yes` lines ask, and what wasn't run.

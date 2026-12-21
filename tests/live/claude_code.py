@@ -1,31 +1,19 @@
-"""The live test in Claude Code: setup with skills shared through ~/.agents/skills, a pull when a session starts, a push
-after a turn, and a conflict between the two skills folders.
+"""Claude Code as either machine, for the live test.
 
-Claude Code runs as claude -p, which needs no terminal, and asks the model at Claude's API through the logger, so no
-Claude account is used."""
+It runs as claude -p, which needs no terminal, and asks the model at Claude's API through the logger, so no Claude
+account is used."""
 
 import json
-import os
+import queue
 import subprocess
-import sys
-import tempfile
-from dataclasses import dataclass
+import threading
+import time
 from pathlib import Path
 
-from machines import URL, ModelLog, Results, World
+from machines import ModelLog, Session, Turn, World, hooks_said
 
 # The files of the user's own that the test would change first if it used the wrong home folder
 OWN_FILES = (".claude/settings.json", ".memloft/config.toml")
-# The skill another agent wrote, which Claude Code gets once skills are shared
-HARBOR = "harbor-word"
-
-
-def where() -> Path:
-    """Where to make the test's folder: outside the user's home folder, since Claude Code reads CLAUDE.md and skills in
-    every folder above the one it starts in."""
-    if sys.platform == "win32":
-        return Path(os.environ.get("SystemDrive", "C:") + os.sep)
-    return Path(tempfile.gettempdir())
 
 
 def agent_env(log: ModelLog, model: str) -> dict[str, str]:
@@ -42,121 +30,81 @@ def agent_env(log: ModelLog, model: str) -> dict[str, str]:
     }
 
 
-def prepare(world: World) -> None:
-    """The files the test starts from: a skill another agent wrote, in the shared folder."""
-    for home in (world.pc1, world.pc2):
-        (home / ".claude").mkdir()
-    subprocess.run(["git", "init", "-q", str(world.project)], check=True)
-    skill(world.pc1, ".agents", HARBOR, "MARZIPAN")
-
-
-def skill(home: Path, folder: str, name: str, word: str) -> None:
-    path = home / folder / "skills" / name / "SKILL.md"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    about = name.split("-")[0]
-    text = f"---\nname: {name}\ndescription: Gives the code word of the {about}.\n---\n\nThe code word is {word}.\n"
-    path.write_text(text, encoding="utf-8", newline="\n")
-
-
-def in_both(home: Path, name: str) -> bool:
-    """Whether Claude Code's skills folder and the shared one both have the skill."""
-    return all((home / folder / "skills" / name / "SKILL.md").is_file() for folder in (".claude", ".agents"))
-
-
-@dataclass(frozen=True)
-class Session:
-    listed: list[str]  # the skills and commands Claude Code had as it started
-    said: str  # what the model answered, to all the messages
-
-
 class Claude:
-    """Claude Code, as either machine."""
+    name = "claude-code"
+    title = "Claude Code"
+    instructions = ".claude/CLAUDE.md"
+    in_repo = "claude-code/home/CLAUDE.md"
+    hooks = ".claude/settings.json"
+    skills = ".claude/skills"
+    other_skills = ".agents/skills"
+    needs = "0.1.0"  # the oldest memloft that syncs it
+    shows_messages = True
 
     def __init__(self, world: World, command: str) -> None:
         self.world = world
         self.command = ["cmd.exe", "/c", command] if command.lower().endswith((".cmd", ".bat")) else [command]
 
-    def session(self, home: Path, *messages: str, settings: dict[str, object] | None = None) -> Session:
-        """One session with these messages, one after the other. settings come on top of the user's."""
+    def session(self, home: Path, *turns: Turn) -> Session:
+        """Each message is sent once the answer to the one before has come."""
         command = [*self.command, "-p", "--verbose", "--input-format", "stream-json", "--output-format", "stream-json"]
         command += ["--model", self.world.env["ANTHROPIC_MODEL"]]
-        if settings:
-            command += ["--settings", json.dumps(settings)]
-        typed = "".join(
-            json.dumps({"type": "user", "message": {"role": "user", "content": message}}) + "\n" for message in messages
+        since = len(self.world.answers())
+        process = subprocess.Popen(
+            command,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            env=self.world.env_of(home),
+            cwd=self.world.clones[home],
+            encoding="utf-8",
         )
-        env = self.world.env | {"HOME": str(home), "USERPROFILE": str(home), "MEMLOFT_MACHINE_NAME": home.name}
-        done = subprocess.run(
-            command, input=typed, env=env, cwd=self.world.project, capture_output=True, encoding="utf-8", timeout=900
-        )
-        events = [json.loads(line) for line in done.stdout.splitlines() if line.startswith("{")]
-        if not any(event.get("type") == "result" for event in events):
-            raise SystemExit(f"Claude Code didn't finish:\n{done.stdout[-1500:]}{done.stderr[-1500:]}")
-        start: dict[str, list[str]] = next((event for event in events if event.get("subtype") == "init"), {})
-        said = " ".join(str(event.get("result") or "") for event in events if event.get("type") == "result")
-        return Session([*start.get("skills", []), *start.get("slash_commands", [])], said)
+        assert process.stdin and process.stdout and process.stderr
+        lines: queue.Queue[str | None] = queue.Queue()
+        errors: list[str] = []
 
+        def read() -> None:
+            assert process.stdout
+            for line in process.stdout:
+                lines.put(line)
+            lines.put(None)
 
-# Run by a hook of the session's own as the user's message arrives: a skill written during a turn, without leaving it
-# to the model
-WRITE_SKILL = """import pathlib, sys
-skill = pathlib.Path(sys.argv[1])
-skill.parent.mkdir(parents=True, exist_ok=True)
-about = "---\\nname: tide-word\\ndescription: Gives the code word of the tide.\\n---\\n\\n"
-skill.write_text(about + "The code word is QUINCE.\\n")
-"""
+        threading.Thread(target=read, daemon=True).start()
+        threading.Thread(target=lambda: errors.extend(process.stderr or []), daemon=True).start()
+        events: list[dict[str, object]] = []
 
+        def answered() -> None:
+            end = time.monotonic() + 900
+            while True:
+                try:
+                    line = lines.get(timeout=max(end - time.monotonic(), 0.1))
+                except queue.Empty:
+                    process.kill()
+                    raise SystemExit("Claude Code didn't answer in 15 minutes") from None
+                if line is None:
+                    raise SystemExit(f"Claude Code ended before it answered:\n{''.join(errors)[-1500:]}")
+                if line.startswith("{"):
+                    events.append(json.loads(line))
+                    if events[-1].get("type") == "result":
+                        return
 
-def run(world: World, claude: Claude, log: ModelLog, model: str) -> int:
-    results = Results()
-    pc1, pc2 = world.pc1, world.pc2
-
-    world.memloft(pc1, "init", URL, "--across-agents", "skills")
-    results.check("memloft init puts the skill another agent wrote in ~/.claude/skills too", in_both(pc1, HARBOR))
-    hooks = (pc1 / ".claude/settings.json").read_text(encoding="utf-8")
-    results.check("memloft init adds its hooks to Claude Code's settings", "memloft hooks run" in hooks)
-    world.memloft(pc2, "join", URL, "--across-agents", "skills")
-    results.check("memloft join puts it in both folders on the other machine", in_both(pc2, HARBOR))
-
-    session = claude.session(pc2, f"Use your skill {HARBOR} and tell me what it says.")
-    results.check("Claude Code has the shared skill", HARBOR in session.listed)
-    results.model("Claude Code uses it", "MARZIPAN" in session.said.upper())
-
-    skill(pc1, ".agents", "ferry-word", "PUMPERNICKEL")
-    world.memloft(pc1, "sync")
-    first = len(log.bodies)
-    session = claude.session(pc2, "What is 3 plus 4?", "Use your skill ferry-word and tell me what it says.")
-    results.check("a session pulls a skill the other machine added, into both folders", in_both(pc2, "ferry-word"))
-    # A skill that arrives as a session starts reaches the model from the second message on: docs/design.md
-    told = any(b"ferry-word" in body for body in log.bodies[first + 1 :])
-    results.check("Claude Code tells the model of it by the second message", told)
-    results.model("Claude Code uses it", "PUMPERNICKEL" in session.said.upper())
-
-    tide = pc2 / ".claude/skills/tide-word/SKILL.md"
-    writer = world.bin / "write_skill.py"
-    writer.write_text(WRITE_SKILL, encoding="utf-8")
-    write = " ".join(f'"{Path(word).as_posix()}"' for word in (sys.executable, writer, tide))
-    writes = {"UserPromptSubmit": [{"hooks": [{"type": "command", "command": write}]}]}
-    claude.session(pc2, "What is 2 plus 2?", settings={"hooks": writes})
-    results.check("a skill written during a turn is there", tide.is_file())
-    world.memloft(pc1, "sync")
-    results.check("the hook after the turn pushes it, to both folders on the other machine", in_both(pc1, "tide-word"))
-
-    skill(pc1, ".claude", HARBOR, "ONE")
-    skill(pc1, ".agents", HARBOR, "TWO")
-    said = world.memloft(pc1, "sync")
-    once = said.count("conflict:") == 1 and f"~/.agents/skills/{HARBOR}" in said
-    results.check("a skill changed differently in both folders is one conflict", once)
-
-    hook_runs = sum(call.startswith("hooks run") for call in world.calls())
-    results.check("Claude Code's hooks ran this checkout's memloft", hook_runs >= 6)
-    for home in (pc1, pc2):
-        state = home / ".memloft/hooks.json"
-        failure = json.loads(state.read_text(encoding="utf-8")).get("failure") if state.exists() else None
-        results.check(f"no hook failed on {home.name}", not failure)
-    results.check(
-        f"every request asked {model}, and no other model, through the logger",
-        bool(log.asked) and set(log.asked) == {model},
-    )
-    print(f"\n{results.failed} failed" if results.failed else "\nmemloft passed")
-    return 1 if results.failed else 0
+        try:
+            for turn in turns:
+                if not isinstance(turn, str):
+                    turn()
+                    continue
+                message = {"type": "user", "message": {"role": "user", "content": turn}}
+                process.stdin.write(json.dumps(message) + "\n")
+                process.stdin.flush()
+                answered()
+            process.stdin.close()
+            process.wait(120)
+        finally:
+            if process.poll() is None:
+                process.kill()
+        self.world.sessions += 1
+        start = next((event for event in events if event.get("subtype") == "init"), {})
+        listed = [*start.get("skills", []), *start.get("slash_commands", [])]  # type: ignore[misc]
+        said = [str(event.get("result") or "") for event in events if event.get("type") == "result"]
+        told, shown = hooks_said(self.world, home, since)
+        return Session(told, shown, said, [str(name) for name in listed])
