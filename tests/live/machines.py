@@ -1,8 +1,9 @@
-"""What every live test needs: two throwaway machines with a clone of a project each, their memory repo, memloft as a
-command, a logger of the requests to the model, what an agent session gives back, and the report."""
+"""What every live test needs: two throwaway machines with a clone of a project each, their memory repo, the memloft
+each one runs as a command, a logger of the requests to the model, what an agent session gives back, and the report."""
 
 import http.client
 import http.server
+import io
 import json
 import os
 import re
@@ -10,6 +11,7 @@ import shutil
 import stat
 import subprocess
 import sys
+import tarfile
 import tempfile
 import threading
 import urllib.parse
@@ -18,15 +20,19 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol
 
+# This checkout
+ROOT = Path(__file__).resolve().parents[2]
 URL = "https://example.com/you/memories.git"
-# The project both machines have a clone of. git sends both URLs to folders, so nothing goes over the network
+# The project both machines have a clone of, as its clones' remote. git sends the memory repo's URL to a folder, and
+# the clones are made from the project's folder, so nothing goes over the network
 PROJECT_URL = "https://example.com/you/project.git"
 # The skill another agent wrote, in the first machine's shared folder before setup
 HARBOR = "harbor-word"
 
-# memloft as it is in this checkout. It leaves out only the check that the memory repo is private: the repo is a folder.
-# It notes each time it runs, so that a test can tell that an agent's hooks ran it, and not a memloft the user
-# installed, and what each hook answered, which is what the agent passes on to the model and the user
+# memloft, as the Python that runs this has it: this checkout's, or one that install() made. It leaves out only the
+# check that the memory repo is private: the repo is a folder. It notes each time it runs, so that a test can tell that
+# an agent's hooks ran it, and not a memloft the user installed, and what each hook answered, which is what the agent
+# passes on to the model and the user. 0.1.0 has cli.why_not_private too
 SHIM = """import contextlib, io, json, os, pathlib, sys
 from memloft import cli
 folder = pathlib.Path(__file__).parent.parent
@@ -48,6 +54,86 @@ with open(folder / "answers.log", "a", encoding="utf-8") as log:
     log.write(json.dumps({"machine": pathlib.Path.home().name, "answer": out.getvalue()}) + "\\n")
 sys.exit(code)
 """
+
+
+@dataclass(frozen=True)
+class Memloft:
+    """A memloft the machines can run: a Python that imports it, and the release it is, if it is one."""
+
+    python: str
+    about: str  # what it is, for the report
+    # None for this checkout, a branch, a commit or a wheel. They count as later than every release: the version in
+    # pyproject.toml isn't raised until a release, so it can't tell
+    release: tuple[int, ...] | None = None
+
+    def lacks(self, needs: str) -> str | None:
+        """Why this memloft can't run what needs this one, such as "0.1.0" or "after 0.1.0", or None if it can."""
+        oldest, after = needed(needs)
+        if self.release is None or (self.release > oldest if after else self.release >= oldest):
+            return None
+        return f"needs memloft {needs}, and this is {'.'.join(map(str, self.release))}"
+
+    def meets(self, needs: str) -> bool:
+        return self.lacks(needs) is None
+
+
+THIS_CHECKOUT = Memloft(sys.executable, "this checkout")
+# What syncs Copilot CLI and shares skills between the agents
+BOTH_AGENTS = "after 0.1.0"
+RELEASE = re.compile(r"\d+(\.\d+)+")
+
+
+def needed(needs: str) -> tuple[tuple[int, ...], bool]:
+    """What a scenario or an agent needs, such as "0.1.0" or "after 0.1.0": the release, and whether it has to be a
+    later one. The later of two needs is the larger."""
+    release = needs.removeprefix("after ")
+    if not RELEASE.fullmatch(release):
+        raise ValueError(f"memloft {needs} isn't a release, such as 0.1.0, or after one")
+    return tuple(int(part) for part in release.split(".")), needs != release
+
+
+def install(what: str, folder: Path) -> Memloft:
+    """Install a memloft in a venv of its own in folder: a release from PyPI, such as 0.1.0, a branch, tag or commit of
+    this repo, or a wheel, such as one uv build makes."""
+    uv = os.environ.get("UV") or shutil.which("uv")
+    if uv is None:
+        raise SystemExit("there is no uv, which installs the memloft to test")
+    if RELEASE.fullmatch(what):
+        source, about, release = f"memloft=={what}", f"{what} from PyPI", needed(what)[0]
+    elif what.endswith(".whl") and Path(what).is_file():
+        source, about, release = str(Path(what).resolve()), f"the wheel {Path(what).resolve()}", None
+    else:
+        git = ["git", "-C", str(ROOT)]
+        found = subprocess.run([*git, "rev-parse", "--verify", "--quiet", f"{what}^{{commit}}"], capture_output=True)
+        if found.returncode:
+            repo = subprocess.run([*git, "rev-parse", "--git-dir"], capture_output=True, encoding="utf-8")
+            if repo.returncode:  # such as a worktree that Windows made, in WSL
+                raise SystemExit(f"--memloft {what}: git can't read this checkout here: {repo.stderr.strip()}")
+            raise SystemExit(f"--memloft {what} is no release, wheel, branch, tag or commit of this repo")
+        commit = found.stdout.decode().strip()
+        tag = subprocess.run([*git, "rev-parse", "--verify", "--quiet", f"refs/tags/{what}"], capture_output=True)
+        tagged = what.startswith("v") and RELEASE.fullmatch(what[1:]) and not tag.returncode
+        source, about = str(Path(tempfile.mkdtemp(prefix="source-", dir=folder))), f"{what} at {commit[:12]}"
+        release = needed(what[1:])[0] if tagged else None
+        archive = subprocess.run([*git, "archive", "--format=tar", commit], capture_output=True, check=True)
+        with tarfile.open(fileobj=io.BytesIO(archive.stdout)) as files:
+            files.extractall(source, filter="data")
+    venv = Path(tempfile.mkdtemp(prefix="venv-", dir=folder))
+    python = venv / ("Scripts/python.exe" if sys.platform == "win32" else "bin/python")
+    # Without the project's settings: its exclude-newer would leave out a release younger than 14 days
+    for command in (
+        [uv, "--no-config", "venv", "--quiet", "--allow-existing", "--python", sys.executable, str(venv)],
+        [uv, "--no-config", "pip", "install", "--quiet", "--python", str(python), source],
+    ):
+        done = subprocess.run(command, cwd=folder, capture_output=True, encoding="utf-8")
+        if done.returncode:
+            raise SystemExit(f"couldn't install memloft {what}:\n{done.stdout}{done.stderr}")
+    # From a folder of its own, so that this checkout's can't be the one it imports
+    check = [str(python), "-I", "-c", "import memloft; print(memloft.__file__)"]
+    imported = subprocess.run(check, cwd=folder, capture_output=True, encoding="utf-8")
+    if not imported.stdout.strip() or not Path(imported.stdout.strip()).resolve().is_relative_to(venv.resolve()):
+        raise SystemExit(f"memloft {what} isn't the one its venv imports:\n{imported.stdout}{imported.stderr}")
+    return Memloft(str(python), about, release)
 
 
 def where() -> Path:
@@ -150,35 +236,32 @@ class Agent(Protocol):
 
 
 class World:
-    """A folder with two machines' home folders, a clone of the test project in each, their memory repo, and memloft as
-    a command. Both machines have both agents."""
+    """A folder with two machines' home folders, a clone of the test project in each, their memory repo, and the memloft
+    each one runs as a command. Both machines have both agents."""
 
-    def __init__(self, agent_env: Mapping[str, str], log: ModelLog) -> None:
-        """agent_env tells the agents which model to use, at the logger."""
+    def __init__(self, agent_env: Mapping[str, str], log: ModelLog, memloft: Memloft = THIS_CHECKOUT) -> None:
+        """agent_env tells the agents which model to use, at the logger. Both machines run this memloft, until use()
+        changes one."""
         self.log = log
         self.folder = Path(tempfile.mkdtemp(prefix="memloft-live-test-", dir=where()))
         self.pc1, self.pc2 = self.folder / "pc1", self.folder / "pc2"
         self.repo, self.bin = self.folder / "remote.git", self.folder / "bin"
         self.sessions = 0  # how many agent sessions ran
+        self.cancelled = 0  # and how many of their turns the agent cancelled, which no hook runs after
         project = self.folder / "project.git"
         for folder in (self.pc1, self.pc2, self.bin):
             folder.mkdir(parents=True)
         for repo in (self.repo, project):
             subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(repo)], check=True)
         (self.folder / "gitconfig").write_text(
-            f'[url "{self.repo.as_posix()}"]\n\tinsteadOf = {URL}\n'
-            f'[url "{project.as_posix()}"]\n\tinsteadOf = {PROJECT_URL}\n'
-            "[user]\n\tname = Test\n\temail = test@example.com\n",
+            f'[url "{self.repo.as_posix()}"]\n\tinsteadOf = {URL}\n[user]\n\tname = Test\n\temail = test@example.com\n',
             encoding="utf-8",
         )
         self.shim = self.bin / "shim.py"
         self.shim.write_text(SHIM, encoding="utf-8")
-        for name, more in (("memloft", []), ("pc2", ["--as", str(self.pc2)])):
-            words = " ".join(f'"{word}"' for word in (sys.executable, str(self.shim), *more))
-            (self.bin / name).write_text(f'#!/bin/sh\nexec {words} "$@"\n', encoding="utf-8", newline="\n")
-            (self.bin / name).chmod(0o755)
-            if sys.platform == "win32":
-                (self.bin / f"{name}.cmd").write_text(f"@{words} %*\n", encoding="utf-8")
+        self.memlofts: dict[Path, Memloft] = {}
+        for home in (self.pc1, self.pc2):
+            self.use(home, memloft)
         # Nothing of the user's own setup, and no sign-in
         left_out = re.compile(
             r"(MEMLOFT|COPILOT|CLAUDE|ANTHROPIC|XDG)(_.*)?|CLAUDECODE|(GH|GITHUB)_TOKEN|VIRTUAL_ENV", re.I
@@ -199,16 +282,20 @@ class World:
         """The files the test starts from: the project with a commit, cloned at a path of its own on each machine; the
         first machine's instructions for both agents; and a skill another agent wrote, in the shared folder."""
         first = self.folder / "first-commit"
-        subprocess.run(["git", "clone", "-q", PROJECT_URL, str(first)], env=self.env, check=True, capture_output=True)
+        subprocess.run(["git", "clone", "-q", str(project), str(first)], env=self.env, check=True, capture_output=True)
         put(first / "README.md", "A project to test memloft in.")
         for command in (["add", "."], ["commit", "-q", "-m", "Start"], ["push", "-q", "origin", "HEAD:main"]):
             subprocess.run(["git", "-C", str(first), *command], env=self.env, check=True, capture_output=True)
         shutil.rmtree(first, onexc=_writable)
-        # Claude Code names a project's folder after its path, and memloft matches projects by their remote
+        # Claude Code names a project's folder after its path, and memloft matches projects by their remote. That is
+        # the HTTPS URL, which git remote shows as it is: an insteadOf would show memloft the folder. Nothing fetches it
         self.clones = {self.pc1: self.pc1 / "project", self.pc2: self.pc2 / "work" / "project"}
         for clone in self.clones.values():
-            command = ["git", "clone", "-q", PROJECT_URL, str(clone)]
-            subprocess.run(command, env=self.env, check=True, capture_output=True)
+            for command in (
+                ["git", "clone", "-q", str(project), str(clone)],
+                ["git", "-C", str(clone), "remote", "set-url", "origin", PROJECT_URL],
+            ):
+                subprocess.run(command, env=self.env, check=True, capture_output=True)
         for home in (self.pc1, self.pc2):
             for folder in (".claude", ".copilot"):
                 (home / folder).mkdir()
@@ -220,19 +307,36 @@ class World:
     def _machine(home: Path) -> dict[str, str]:
         return {"HOME": str(home), "USERPROFILE": str(home), "MEMLOFT_MACHINE_NAME": home.name}
 
+    def use(self, home: Path, memloft: Memloft) -> None:
+        """Have a machine run this memloft from now on: its agents' hooks, through the PATH of env_of(), memloft() and
+        command(). In the shell, memloft is the first machine's and pc2 the other's."""
+        self.memlofts[home] = memloft
+        _command(self.bin / "machines" / home.name, "memloft", [memloft.python, str(self.shim)])
+        if home == self.pc1:
+            _command(self.bin, "memloft", [memloft.python, str(self.shim)])
+        else:
+            _command(self.bin, home.name, self.command(home))
+
     def env_of(self, home: Path) -> dict[str, str]:
-        """The environment of a program that runs on this machine."""
-        return self.env | self._machine(home)
+        """The environment of a program that runs on this machine, such as its agents."""
+        path = os.pathsep.join([str(self.bin / "machines" / home.name), self.env["PATH"]])
+        return self.env | self._machine(home) | {"PATH": path}
+
+    def command(self, home: Path) -> list[str]:
+        """memloft as one of the machines, the one it runs, as a command line that its arguments go after."""
+        return [self.memlofts[home].python, str(self.shim), "--as", str(home)]
 
     def set_up(self) -> None:
         """What every scenario but setup starts from: memloft init on the first machine and join on the other, syncing
-        both agents and sharing skills between them."""
+        both agents and sharing skills between them. A memloft that can't, such as 0.1.0, syncs what it can: Claude
+        Code."""
         for home, command in ((self.pc1, "init"), (self.pc2, "join")):
-            self.memloft(home, command, URL, "--agents", "claude-code,copilot-cli", "--across-agents", "skills")
+            both = ["--agents", "claude-code,copilot-cli", "--across-agents", "skills"]
+            self.memloft(home, command, URL, *(both if self.memlofts[home].meets(BOTH_AGENTS) else []))
 
     def memloft(self, home: Path, *arguments: str) -> str:
         """Run memloft as one of the machines, in its clone. 3 is its exit code while a conflict waits."""
-        command = [sys.executable, str(self.shim), "--as", str(home), *arguments]
+        command = [*self.command(home), *arguments]
         done = subprocess.run(command, env=self.env, cwd=self.clones[home], capture_output=True, encoding="utf-8")
         if done.returncode not in (0, 3):
             raise SystemExit(f"memloft {' '.join(arguments)} failed on {home.name}:\n{done.stdout}{done.stderr}")
@@ -265,6 +369,16 @@ class World:
 
     def delete(self) -> None:
         shutil.rmtree(self.folder, onexc=_writable)
+
+
+def _command(folder: Path, name: str, words: list[str]) -> None:
+    """Write a command that runs these words, with its arguments after them, for sh and for Windows."""
+    folder.mkdir(parents=True, exist_ok=True)
+    line = " ".join(f'"{word}"' for word in words)
+    (folder / name).write_text(f'#!/bin/sh\nexec {line} "$@"\n', encoding="utf-8", newline="\n")
+    (folder / name).chmod(0o755)
+    if sys.platform == "win32":
+        (folder / f"{name}.cmd").write_text(f"@{line} %*\n", encoding="utf-8")
 
 
 def _writable(function: Callable[..., Any], path: str, error: BaseException) -> None:
@@ -308,7 +422,8 @@ def afterwards(world: World, results: Results, model: str, first_request: int) -
     every request asked the chosen model, and that nothing but memloft's files reached the memory repo."""
     if world.sessions:
         hook_runs = sum(call.startswith("hooks run") for call in world.calls())
-        results.check("the agent's hooks ran this checkout's memloft", hook_runs >= 2 * world.sessions)
+        expected = 2 * world.sessions - world.cancelled  # as a session starts, and after a turn the agent didn't cancel
+        results.check("the agent's hooks ran the test's memloft", hook_runs >= expected)
         asked = world.log.asked[first_request:]
         results.check(f"every request asked {model}, and no other model", bool(asked) and set(asked) == {model})
     for home in (world.pc1, world.pc2):
