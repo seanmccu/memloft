@@ -562,7 +562,8 @@ pull.
 
 **Telling Claude what arrived.** Some versions of Claude Code load `MEMORY.md` [before the `SessionStart` hook is
 done](#1-hook-order), so the hook's answer names what its own pull brought in. It names the files and doesn't repeat
-what is in them: at most 50 of each kind, and only those in the session's project and in the folders that agent reads. A push can bring notes in too, but nothing can be said then: an answer to `Stop` would make Claude go
+what is in them: at most 50 of each kind, and only those in the session's project and in the folders that agent reads. A file outside a project is named by its full
+path, not with `~`: Copilot CLI's model once took `~` for `C:\Users\Public`. A push can bring notes in too, but nothing can be said then: an answer to `Stop` would make Claude go
 on working. An open session finds those, and what another session pulled, in `MEMORY.md` [at its next
 compaction](#2-compaction). Skills aren't named, since [a session sees those](#7-skills-that-arrive-in-a-session) by
 itself.
