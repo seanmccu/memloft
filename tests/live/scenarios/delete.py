@@ -2,16 +2,17 @@
 machines.
 
 A skill is deleted between two messages of a session. Then the memory repo is started over as docs/troubleshooting.md
-says: an empty repo in its place, and memloft init again on the first machine. Just before that, the first machine
-deleted a second skill without a sync, so the new repo lacks a file the other machine had synced. Comparing with its
-last sync, the other machine would take it for deleted. It keeps it instead, and says the repo was started over."""
+says: an empty repo in its place, and memloft init again on the first machine. With --github, the repo is emptied
+instead: its main branch is a new commit with no files and no history, as the run can't delete it. Just before that,
+the first machine deleted a second skill without a sync, so the new repo lacks a file the other machine had synced.
+Comparing with its last sync, the other machine would take it for deleted. It keeps it instead, and says the repo was
+started over."""
 
 import shutil
-import subprocess
 from collections.abc import Sequence
 from pathlib import Path
 
-from machines import HARBOR, URL, Agent, Results, World, skill
+from machines import HARBOR, Agent, Results, World, skill
 
 from scenarios import Scenario
 
@@ -71,10 +72,9 @@ def run(world: World, agents: Sequence[Agent], results: Results) -> None:
     if len(folders) > 1:
         shutil.rmtree(pc1 / agent.other_skills / BACK)
     before = {home: files(home) for home in (pc1, pc2)}
-    world.repo.rename(world.folder / "remote-before.git")  # as good as deleted: memloft never sees it again
-    subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(world.repo)], check=True)
+    world.start_repo_over()
     (pc1 / ".memloft/repo").rename(world.folder / "pc1-repo-before")  # deleted, as the docs say
-    world.memloft(pc1, "init", URL)
+    world.memloft(pc1, "init", world.url)
     results.check("memloft init sets up the new memory repo", bool(world.in_repo(agent.in_repo)))
 
     session = agent.session(pc2, "What is 8 plus 9?")

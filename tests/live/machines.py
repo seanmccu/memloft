@@ -1,6 +1,7 @@
 """What every live test needs: two throwaway machines with a clone of a project each, their memory repo, the memloft
 each one runs as a command, a logger of the requests to the model, what an agent session gives back, and the report."""
 
+import contextlib
 import http.client
 import http.server
 import io
@@ -8,6 +9,7 @@ import json
 import os
 import re
 import shutil
+import socket
 import stat
 import subprocess
 import sys
@@ -15,10 +17,12 @@ import tarfile
 import tempfile
 import threading
 import urllib.parse
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol
+
+from github_repo import GitHub
 
 # This checkout
 ROOT = Path(__file__).resolve().parents[2]
@@ -29,10 +33,11 @@ PROJECT_URL = "https://example.com/you/project.git"
 # The skill another agent wrote, in the first machine's shared folder before setup
 HARBOR = "harbor-word"
 
-# memloft, as the Python that runs this has it: this checkout's, or one that install() made. It leaves out only the
-# check that the memory repo is private: the repo is a folder. It notes each time it runs, so that a test can tell that
-# an agent's hooks ran it, and not a memloft the user installed, and what each hook answered, which is what the agent
-# passes on to the model and the user. 0.1.0 has cli.why_not_private too
+# memloft, as the Python that runs this has it: this checkout's, or one that install() made. With the memory repo in a
+# folder, it leaves out only the check that the repo is private, which can't ask a folder; with --github it is all
+# there. It notes each time it runs, so that a test can tell that an agent's hooks ran it, and not a memloft the user
+# installed, and what each hook answered, which is what the agent passes on to the model and the user. 0.1.0 has
+# cli.why_not_private too
 SHIM = """import contextlib, io, json, os, pathlib, sys
 from memloft import cli
 folder = pathlib.Path(__file__).parent.parent
@@ -42,8 +47,7 @@ if sys.argv[1:2] == ["--as"]:
     home = sys.argv[2]
     os.environ.update(HOME=home, USERPROFILE=home, MEMLOFT_MACHINE_NAME=os.path.basename(home))
     del sys.argv[1:3]
-repo = folder / "remote.git"
-cli.why_not_private = lambda url: None if pathlib.Path(url) == repo else f"{url} isn't the test's memory repo"
+FOLDER_CHECK
 if sys.argv[1:3] != ["hooks", "run"]:
     sys.exit(cli.main())
 out = io.StringIO()
@@ -53,6 +57,9 @@ sys.stdout.write(out.getvalue())
 with open(folder / "answers.log", "a", encoding="utf-8") as log:
     log.write(json.dumps({"machine": pathlib.Path.home().name, "answer": out.getvalue()}) + "\\n")
 sys.exit(code)
+"""
+FOLDER_CHECK = """repo = folder / "remote.git"
+cli.why_not_private = lambda url: None if pathlib.Path(url) == repo else f"{url} isn't the test's memory repo"
 """
 
 
@@ -246,34 +253,47 @@ class Agent(Protocol):
 
 class World:
     """A folder with two machines' home folders, a clone of the test project in each, their memory repo, and the memloft
-    each one runs as a command. Both machines have both agents."""
+    each one runs as a command. Both machines have both agents.
 
-    def __init__(self, agent_env: Mapping[str, str], log: ModelLog, memloft: Memloft = THIS_CHECKOUT) -> None:
+    The memory repo is a folder in it, or with --github a private repo on GitHub, emptied for this world. Then repo is a
+    copy of it here, which in_repo(), repo_files() and git() fetch before they read it."""
+
+    def __init__(
+        self,
+        agent_env: Mapping[str, str],
+        log: ModelLog,
+        memloft: Memloft = THIS_CHECKOUT,
+        github: GitHub | None = None,
+    ) -> None:
         """agent_env tells the agents which model to use, at the logger. Both machines run this memloft, until use()
-        changes one."""
-        self.log = log
+        changes one. github is the repo to use instead of a folder."""
+        self.log, self.github = log, github
         self.folder = Path(tempfile.mkdtemp(prefix="memloft-live-test-", dir=where()))
         self.pc1, self.pc2 = self.folder / "pc1", self.folder / "pc2"
         self.repo, self.bin = self.folder / "remote.git", self.folder / "bin"
+        # The memory repo's URL, as the machines are set up with it
+        self.url = github.url if github else URL
         self.sessions = 0  # how many agent sessions ran
         self.cancelled = 0  # and how many of their turns the agent cancelled, which no hook runs after
+        self.started_over = 0  # how many times the memory repo was started over
         project = self.folder / "project.git"
         for folder in (self.pc1, self.pc2, self.bin):
             folder.mkdir(parents=True)
         for repo in (self.repo, project):
             subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(repo)], check=True)
-        (self.folder / "gitconfig").write_text(
-            f'[url "{self.repo.as_posix()}"]\n\tinsteadOf = {URL}\n[user]\n\tname = Test\n\temail = test@example.com\n',
-            encoding="utf-8",
-        )
+        self._gitconfig(self.folder / "gitconfig")
+        # The test's own reads of the memory repo use one without the redirection of repo_out_of_reach()
+        self._gitconfig(self.folder / "gitconfig-test")
         self.shim = self.bin / "shim.py"
-        self.shim.write_text(SHIM, encoding="utf-8")
+        self.shim.write_text(SHIM.replace("FOLDER_CHECK\n", "" if github else FOLDER_CHECK), encoding="utf-8")
         self.memlofts: dict[Path, Memloft] = {}
         for home in (self.pc1, self.pc2):
             self.use(home, memloft)
-        # Nothing of the user's own setup, and no sign-in
+        # Nothing of the user's own setup, and no sign-in but gh's, with --github
         left_out = re.compile(
-            r"(MEMLOFT|COPILOT|CLAUDE|ANTHROPIC|XDG)(_.*)?|CLAUDECODE|(GH|GITHUB)_TOKEN|VIRTUAL_ENV", re.I
+            r"(MEMLOFT|COPILOT|CLAUDE|ANTHROPIC|XDG)(_.*)?|CLAUDECODE|(GH|GITHUB)(_ENTERPRISE)?_TOKEN|GH_CONFIG_DIR"
+            r"|VIRTUAL_ENV",
+            re.I,
         )
         self.env = (
             {name: value for name, value in os.environ.items() if not left_out.fullmatch(name)}
@@ -282,10 +302,59 @@ class World:
                 "GIT_CONFIG_GLOBAL": str(self.folder / "gitconfig"),
                 "GIT_CONFIG_NOSYSTEM": "1",
             }
+            | (github.env() if github else {})
             | dict(agent_env)
             | self._machine(self.pc1)
         )
+        if github:
+            github.empty(self._test_git_env())
+            subprocess.run(["git", "-C", str(self.repo), "remote", "add", "origin", github.url], check=True)
         self._start(project)
+
+    def _gitconfig(self, file: Path, *, instead: str | None = None) -> None:
+        """Write the git settings of the world: the memory repo's URL leads to its folder, or with --github, git signs
+        in to GitHub through gh, and to nothing else. instead is where the URL leads instead, if anywhere."""
+        lines = ["[user]", "\tname = Test", "\temail = test@example.com"]
+        target = instead or (None if self.github else self.repo.as_posix())
+        if target:
+            lines += [f'[url "{target}"]', f"\tinsteadOf = {self.url}"]
+        if self.github:
+            # The empty helper first, so that git asks no other one, such as one the system has
+            lines += [
+                '[credential "https://github.com"]',
+                "\thelper =",
+                f"\thelper = {self.github.credential_helper()}",
+            ]
+        file.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    def _test_git_env(self) -> dict[str, str]:
+        return self.env | {"GIT_CONFIG_GLOBAL": str(self.folder / "gitconfig-test")}
+
+    @contextlib.contextmanager
+    def repo_out_of_reach(self) -> Iterator[None]:
+        """Take the memory repo out of reach while in it, as for a laptop offline: its URL leads to a port on this
+        computer that nothing answers on, so git can't connect. The repo itself stays as it was."""
+        with socket.socket() as closed:
+            closed.bind(
+                ("127.0.0.1", 0)
+            )  # bound and never listening: a connection is refused, and nothing else gets it
+            port = closed.getsockname()[1]
+            self._gitconfig(self.folder / "gitconfig", instead=f"https://127.0.0.1:{port}/memories.git")
+            try:
+                yield
+            finally:
+                self._gitconfig(self.folder / "gitconfig")
+
+    def start_repo_over(self) -> None:
+        """Start the memory repo over, as docs/troubleshooting.md says: an empty repo in its place. A folder gets a new
+        one, and the old one is put aside, where memloft never sees it again. A repo on GitHub is emptied, as for a new
+        world: the run can't delete it and make a new one."""
+        if self.github:
+            self.github.empty(self._test_git_env())
+            return
+        self.started_over += 1
+        self.repo.rename(self.folder / f"remote-before-{self.started_over}.git")
+        subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(self.repo)], check=True)
 
     def _start(self, project: Path) -> None:
         """The files the test starts from: the project with a commit, cloned at a path of its own on each machine; the
@@ -341,15 +410,22 @@ class World:
         Code."""
         for home, command in ((self.pc1, "init"), (self.pc2, "join")):
             both = ["--agents", "claude-code,copilot-cli", "--across-agents", "skills"]
-            self.memloft(home, command, URL, *(both if self.memlofts[home].meets(BOTH_AGENTS) else []))
+            self.memloft(home, command, self.url, *(both if self.memlofts[home].meets(BOTH_AGENTS) else []))
 
     def memloft(self, home: Path, *arguments: str) -> str:
         """Run memloft as one of the machines, in its clone. 3 is its exit code while a conflict waits."""
+        code, said = self.try_memloft(home, *arguments)
+        if code not in (0, 3):
+            raise SystemExit(f"memloft {' '.join(arguments)} failed on {home.name}:\n{said}")
+        return said
+
+    def try_memloft(self, home: Path, *arguments: str, env: Mapping[str, str] = {}) -> tuple[int, str]:
+        """Run memloft as one of the machines, in its clone, with more in its environment. Returns its exit code and
+        what it said, whatever they are."""
         command = [*self.command(home), *arguments]
-        done = subprocess.run(command, env=self.env, cwd=self.clones[home], capture_output=True, encoding="utf-8")
-        if done.returncode not in (0, 3):
-            raise SystemExit(f"memloft {' '.join(arguments)} failed on {home.name}:\n{done.stdout}{done.stderr}")
-        return done.stdout + done.stderr
+        environment = self.env | dict(env)
+        done = subprocess.run(command, env=environment, cwd=self.clones[home], capture_output=True, encoding="utf-8")
+        return done.returncode, done.stdout + done.stderr
 
     def calls(self) -> list[str]:
         """The arguments memloft ran with, as this test's memloft noted them."""
@@ -361,19 +437,43 @@ class World:
         noted = [json.loads(line) for line in lines]
         return [(note["machine"], json.loads(note["answer"]) if note["answer"].strip() else {}) for note in noted]
 
+    def git(self, *arguments: str) -> str:
+        """What git says about the memory repo, as it is now: its branches are fetched first, with --github."""
+        self._fetch()
+        return self._git(*arguments)
+
+    def _git(self, *arguments: str) -> str:
+        command = ["git", "-C", str(self.repo), *arguments]
+        return subprocess.run(command, env=self._test_git_env(), capture_output=True, encoding="utf-8").stdout
+
+    def _fetch(self) -> None:
+        """Bring the copy of a memory repo on GitHub up to date: every branch, and only those, as they are there."""
+        if not self.github:
+            return
+        command = [
+            "git",
+            "-C",
+            str(self.repo),
+            "fetch",
+            "-q",
+            "--prune",
+            "--force",
+            "origin",
+            "+refs/heads/*:refs/heads/*",
+        ]
+        done = subprocess.run(command, env=self._test_git_env(), capture_output=True, encoding="utf-8")
+        if done.returncode:
+            raise SystemExit(f"couldn't fetch the memory repo {self.url}:\n{done.stderr.strip()}")
+
     def in_repo(self, path: str) -> str:
         """A file as the memory repo's main branch has it, or nothing."""
-        command = ["git", "-C", str(self.repo), "show", f"main:{path}"]
-        return subprocess.run(command, capture_output=True, encoding="utf-8").stdout
+        return self.git("show", f"main:{path}")
 
     def repo_files(self) -> set[str]:
         """Every file on every branch of the memory repo."""
-        git = ["git", "-C", str(self.repo)]
-        refs = subprocess.run([*git, "for-each-ref", "--format=%(refname)"], capture_output=True, encoding="utf-8")
         found: set[str] = set()
-        for ref in refs.stdout.split():
-            names = subprocess.run([*git, "ls-tree", "-r", "--name-only", ref], capture_output=True, encoding="utf-8")
-            found.update(names.stdout.splitlines())
+        for ref in self.git("for-each-ref", "--format=%(refname)").split():
+            found.update(self._git("ls-tree", "-r", "--name-only", ref).splitlines())
         return found
 
     def delete(self) -> None:

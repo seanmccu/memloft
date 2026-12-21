@@ -2,13 +2,14 @@
 branch or a wheel. pytest doesn't run it: it needs the agents and a model that answers.
 
 Each scenario gets two throwaway home folders that play two machines, each with a clone of a test project, and a folder
-on the disk as their memory repo. The user's own files aren't used. The agents run offline, and each request to the
-model goes through a logger here.
+on the disk as their memory repo, or with --github a private repo on GitHub that the run makes. The user's own files
+aren't used. The agents run offline, and each request to the model goes through a logger here.
 
   uv run --locked python tests/live run                         every scenario, in both agents
   uv run --locked python tests/live run --agent claude-code     in one of them
   uv run --locked python tests/live run --only pull             one scenario
   uv run --locked python tests/live run --memloft 0.1.0         with that release, and so for a branch or a wheel
+  uv run --locked python tests/live run --github                against a new private repo on GitHub, which you delete
   uv run --locked python tests/live list                        what each scenario checks
   uv run --locked python tests/live shell                       a shell to do the steps by hand
 
@@ -27,10 +28,11 @@ from pathlib import Path
 
 import claude_code
 import copilot_cli
+import github_repo
 import stand_in
+from github_repo import GitHub
 from machines import (
     THIS_CHECKOUT,
-    URL,
     Agent,
     Memloft,
     ModelLog,
@@ -57,7 +59,7 @@ def shell(world: World) -> int:
     else:
         command = ["bash", "--noprofile", "--norc", "-i"]
     print(
-        f"memloft is the first machine, and pc2 is memloft on the other. The memory repo is {URL}\nexit leaves.",
+        f"memloft is the first machine, and pc2 is memloft on the other. The memory repo is {world.url}\nexit leaves.",
         flush=True,
     )
     more = {"PS1": "TEST> ", "BASH_SILENCE_DEPRECATION_WARNING": "1", "HISTFILE": os.devnull}
@@ -82,8 +84,10 @@ def runs(found: Found, agents: list[str]) -> list[tuple[str, ...]]:
     return [(agent,) for agent in agents if agent in found.scenario.agents]
 
 
-def lacks(memloft: Memloft, found: Found, agents: tuple[str, ...]) -> str | None:
-    """Why a run of a scenario can't run on this memloft, or None if it can."""
+def lacks(memloft: Memloft, found: Found, agents: tuple[str, ...], github: bool) -> str | None:
+    """Why a run of a scenario can't run on this memloft, with a repo on GitHub or not, or None if it can."""
+    if found.scenario.github and not github:
+        return "runs only with --github"
     if why := memloft.lacks(found.scenario.needs):
         return why
     return next((f"{TITLES[agent]} {why}" for agent in agents if (why := memloft.lacks(NEEDS[agent]))), None)
@@ -104,12 +108,13 @@ class Run:
 
     def __init__(self, commands: dict[str, str], log: ModelLog, model: str, memloft: Memloft, keep: bool) -> None:
         self.commands, self.log, self.model, self.memloft, self.keep = commands, log, model, memloft, keep
+        self.github: GitHub | None = None  # the repo on GitHub that each world uses, with --github
         self.agent_env = claude_code.agent_env(log, model) | copilot_cli.agent_env(log.url, model)
         # So that the agents are the ones to test in the shell too
         self.path = [str(Path(command).resolve().parent) for command in commands.values()]
 
     def world(self) -> World:
-        world = World(self.agent_env, self.log, self.memloft)
+        world = World(self.agent_env, self.log, self.memloft, self.github)
         world.env["PATH"] = os.pathsep.join([str(world.bin), *self.path, os.environ["PATH"]])
         return world
 
@@ -172,6 +177,12 @@ def main() -> int:
         "tag or commit of this repo, or a wheel. A scenario that needs a later one is skipped",
     )
     parser.add_argument("--keep", action="store_true", help="keep each scenario's folder, also if it passed")
+    parser.add_argument(
+        "--github",
+        action="store_true",
+        help="use a new private repo on GitHub as the memory repo, with memloft's check that it is private, instead of "
+        "a folder. The run makes it with gh's sign-in and names it, and you delete it",
+    )
     args = parser.parse_args()
     if isinstance(sys.stdout, io.TextIOWrapper):  # an agent's screen, in a console that can't show all of it
         sys.stdout.reconfigure(errors="backslashreplace")
@@ -179,7 +190,8 @@ def main() -> int:
     if args.what == "list":
         for found in scenarios:
             which = "both at once" if found.scenario.agents == TOGETHER else ", ".join(found.scenario.agents)
-            print(f"{found.name} ({which}; memloft {needs(found)})\n  {found.about}")
+            only = "; only with --github" if found.scenario.github else ""
+            print(f"{found.name} ({which}; memloft {needs(found)}{only})\n  {found.about}")
         return 0
     if args.only:
         unknown = set(args.only) - {found.name for found in scenarios}
@@ -199,7 +211,11 @@ def main() -> int:
 
 
 def test(args: argparse.Namespace, scenarios: list[Found], agents: list[str], memloft: Memloft) -> int:
-    planned = [(found, chosen, lacks(memloft, found, chosen)) for found in scenarios for chosen in runs(found, agents)]
+    planned = [
+        (found, chosen, lacks(memloft, found, chosen, args.github))
+        for found in scenarios
+        for chosen in runs(found, agents)
+    ]
     # Only the agents that something runs in: with 0.1.0, Copilot CLI need not be there
     used = (
         agents
@@ -231,6 +247,23 @@ def test(args: argparse.Namespace, scenarios: list[Found], agents: list[str], me
     print(f"The model: {model} at {args.model_url}")
     print(f"memloft: {memloft.about}", flush=True)
     before = own_files()
+    if args.github and (args.what == "shell" or any(not why for _, _, why in planned)):
+        run.github = github_repo.make()
+    try:
+        return scenarios_in(run, planned, args, before, standing_in)
+    finally:
+        if run.github:
+            github_repo.say_how_to_delete(run.github)
+
+
+def scenarios_in(
+    run: Run,
+    planned: list[tuple[Found, tuple[str, ...], str | None]],
+    args: argparse.Namespace,
+    before: dict[str, bytes],
+    standing_in: stand_in.StandIn | None,
+) -> int:
+    """Run what is planned, or the shell, and say how it went."""
     if args.what == "shell":
         world = run.world()
         print(f"The folder: {world.folder}")
