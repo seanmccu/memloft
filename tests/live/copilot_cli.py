@@ -5,6 +5,7 @@ import json
 import re
 import time
 from pathlib import Path
+from typing import Any
 
 from machines import Session, Turn, World, hooks_said
 from terminal import Terminal, wait_for
@@ -98,26 +99,59 @@ class Copilot:
         terminal.type("\r")
 
         refused = False
+        seen: dict[str, float] = {}  # each request for permission, and when the test first saw it
+        answered: set[str] = set()
 
         def is_over() -> bool:
             """Whether the hook after the turn is done. Its log says so: the screen changes too often to tell."""
-            nonlocal at, refused
-            shown = terminal.text[at:]
-            if refused and "Operation cancelled" in shown:
+            nonlocal refused
+            if refused and "Operation cancelled" in terminal.text[at:]:
                 self._cancelled += 1  # a refusal ends the turn, and no hook runs after it
                 self.world.cancelled += 1
                 return True
-            if re.search(r"Do you want to (allow this|run this command)\?.*esc to cancel", shown, re.DOTALL):
-                # memloft told the model that the instructions changed, and a message asks it to use a skill, so it may
-                # read those, with its tool or a shell command. Nothing else
-                reads = re.search(r"\b(Read|Get-Content|cat|type)\b", shown)
-                may = reads and re.search(r"copilot-instructions[\w.-]*\.md|SKILL\.md", shown)
-                at = len(terminal.text)
-                refused = not may
-                terminal.type("1" if may else "\x1b")
-                print(f"     Copilot asked for permission: {'to read, which is fine' if may else 'refused'}")
-            logs = self._logs(home) - before
-            lines = [line for log in logs for line in log.read_text(encoding="utf-8").splitlines()]
-            return sum('"hook.end"' in line and '"agentStop"' in line for line in lines) >= number - self._cancelled
+            events = self._events(home, before)
+            done = {event["data"]["requestId"] for event in events if event["type"] == "permission.completed"}
+            waiting = [
+                event["data"]
+                for event in events
+                if event["type"] == "permission.requested" and event["data"]["requestId"] not in done | answered
+            ]
+            # The log, not the screen, says which requests wait. A model can make several at once, and Copilot CLI
+            # shows them one after another, redrawing only the lines that change, so the next one's question doesn't
+            # appear on the screen again. Oldest first, once it has had a moment to be shown
+            if waiting:
+                request = waiting[0]
+                key = request["requestId"]
+                if time.monotonic() - seen.setdefault(key, time.monotonic()) >= 1:
+                    may = self._may(request["permissionRequest"])
+                    refused = refused or not may
+                    terminal.type("1" if may else "\x1b")
+                    answered.add(key)
+                    what = request["permissionRequest"].get("intention", "?")
+                    print(f"     Copilot asked for permission: {what}, {'which is fine' if may else 'refused'}")
+            stops = [event for event in events if event["type"] == "hook.end"]
+            return sum(1 for event in stops if event["data"].get("hookType") == "agentStop") >= number - self._cancelled
 
         wait_for(is_over, 180, "the end of the turn", terminal)
+
+    def _may(self, request: dict[str, object]) -> bool:
+        """memloft told the model that the instructions changed, and a message asks it to use a skill, so it may read
+        those, with its tool or a shell command, in the test's own folder. Nothing else: a model can take ~ for another
+        folder, which is the user's own."""
+        text = json.dumps(request)
+        reads = request.get("kind") == "read" or re.search(r"\b(Get-Content|cat|type)\b", text)
+        wanted = re.search(r"copilot-instructions[\w.-]*\.md|SKILL\.md", text)
+        path = request.get("path")
+        inside = not isinstance(path, str) or Path(path).resolve().is_relative_to(self.world.folder.resolve())
+        return bool(reads and wanted and inside)
+
+    def _events(self, home: Path, before: set[Path]) -> list[dict[str, Any]]:
+        """The events of this session so far. Copilot CLI may be writing the last line."""
+        events = []
+        for log in self._logs(home) - before:
+            for line in log.read_text(encoding="utf-8").splitlines():
+                try:
+                    events.append(json.loads(line))
+                except json.JSONDecodeError:
+                    pass
+        return events
