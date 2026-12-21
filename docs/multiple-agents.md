@@ -21,7 +21,8 @@ The details are in [syncing.md](syncing.md).
 
 ## What they share
 
-- **The memory repo.** There is one for all agents, with a [folder for each](design.md#layout).
+- **The memory repo.** There is one for all agents, with a [folder for each](design.md#layout), and a `shared/` folder
+  for `~/.agents/skills` and for which machines share their skills.
 - **`~/.agents/skills`.** It belongs to no single agent, and other tools read it too. memloft syncs it when Copilot CLI
   is on, or when you share your skills.
 - **The sync.** One sync does every agent that is on, whichever agent's hook started it.
@@ -34,8 +35,9 @@ keep the two the same, so that you write a skill once.
 
 If you sync Claude Code and Copilot CLI, `memloft init` and `memloft join` ask whether to share your skills. `join` also
 asks if another of your machines shares them already. For another
-agent, such as Codex or Cursor, add `--across-agents skills` to the command. On a machine that is set up already, put this in
-`~/.memloft/config.toml`, then run `memloft sync`:
+agent, such as Codex or Cursor, add `--across-agents skills` to the command. On a machine that is set up already, change
+`across_agents` under `[sync]` in `~/.memloft/config.toml`, then run `memloft sync`. `init` and `join` wrote that line;
+on a machine set up with memloft 0.1.0, add it:
 
 ```toml
 [sync]
@@ -113,7 +115,8 @@ synced file changed. They differ in what you are told:
 | only one | that one |
 | both | Claude Code, or Copilot CLI if the `claude` command isn't installed |
 
-To choose one yourself, set `consolidate.agent`. memloft then never asks another.
+To choose one yourself, set `consolidate.agent`. memloft then never asks another. It doesn't have to be one that
+memloft syncs.
 
 **So one agent can read the other's files.** If Claude Code and Copilot CLI are both on, the one that consolidates can
 be shown your Claude Code notes and your Copilot CLI instructions, and they go to the company whose model it uses. It

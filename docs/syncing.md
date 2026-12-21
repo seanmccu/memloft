@@ -5,7 +5,7 @@ What memloft syncs, when, and what it does when two machines changed the same fi
 
 ## When it syncs
 
-With automatic sync on, memloft runs from Claude Code's own hooks. You don't have to start it when you log in, and
+With automatic sync on, memloft runs from the hooks of each agent it syncs: Claude Code, and Copilot CLI if it is on. You don't have to start it when you log in, and
 nothing keeps running in the background. Each time, it syncs and exits:
 
 - **When a session starts, resumes or was compacted,** it syncs, and tells Claude which notes are new.
@@ -19,12 +19,13 @@ So some changes take a while to arrive:
 - **Opening the Claude app** doesn't sync: starting or resuming a session does.
 - **A file you edit yourself** with no session open goes with the next session, or when you run `memloft sync`.
 
-If the memory repo can't be reached, nothing changes and the next sync finishes the work.
+If the memory repo can't be reached, or doesn't answer within 20 seconds, the sync stops. Nothing is lost: what this
+machine changed waits, and the next sync finishes the work.
 
 `memloft hooks remove` turns this off on one machine, `memloft hooks install` turns it on, and `memloft hooks status`
-says which it is. They change only memloft's own hooks in `~/.claude/settings.json`, and those for [Copilot CLI](#github-copilot-cli) if it
-is on. The hooks run `memloft`, so it has
-to be on your PATH.
+says which it is. They change only memloft's own hooks: in `~/.claude/settings.json`, and in `~/.copilot/hooks/memloft.json` for
+[Copilot CLI](#github-copilot-cli). `install` adds them for each agent that is on and used on this machine, and
+`remove` takes them out for every agent. The hooks run `memloft`, so it has to be on your PATH.
 
 ## Syncing by hand
 
@@ -92,10 +93,12 @@ when the session started, restart it.
 
 ## GitHub Copilot CLI
 
-memloft can sync Copilot CLI's files too. If a machine has it, `memloft init` and `memloft join` ask you about it. Look
+memloft can sync Copilot CLI's files too. If a machine has a `~/.copilot` folder, `memloft init` and `memloft join` ask
+you about it, or take the answer from `--agents`. In a script or with `--quiet` they don't ask. Look
 for secrets in the files before you say yes, as for [Claude Code's](../README.md#the-first-machine).
 
-To turn it on later, such as on a machine you set up before, put this in `~/.memloft/config.toml`:
+To turn it on later, such as on a machine you set up before, change `agents` under `[sync]` in
+`~/.memloft/config.toml`. `init` and `join` wrote that line; on a machine set up with memloft 0.1.0, add it:
 
 ```toml
 [sync]
@@ -143,7 +146,7 @@ it as a conflict until you change the file or delete it again.
 
 Or have Claude Code or Copilot CLI settle all of them at once, with [`memloft consolidate`](consolidating.md).
 
-Until it is settled, Claude works with what it finds:
+Until it is settled, each agent works with what it finds:
 
 | File | While the conflict waits |
 |---|---|
