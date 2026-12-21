@@ -1,6 +1,8 @@
 import io
 import re
+import socket
 import subprocess
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -49,6 +51,16 @@ class Terminal(io.StringIO):
                 line = text + line[len(text) :]
             lines.append(line.rstrip())
         return "\n".join(lines).rstrip("\n")
+
+
+@pytest.fixture
+def silent() -> Iterator[str]:
+    """The URL of a repo on a computer that takes the connection and then never answers, as a network can that drops
+    what it can't send."""
+    with socket.socket() as server:
+        server.bind(("127.0.0.1", 0))
+        server.listen()
+        yield f"http://127.0.0.1:{server.getsockname()[1]}/memories.git"
 
 
 @pytest.fixture

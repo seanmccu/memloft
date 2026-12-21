@@ -15,7 +15,9 @@ Then run `memloft sync`. If it fails, it says why.
 - **The hooks aren't installed:** `memloft hooks status` says so. Run `memloft hooks install`.
 - **Claude Code can't find memloft:** the hooks run the `memloft` command, so it has to be on your PATH. Run
   `uv tool update-shell`, then restart your terminal and the Claude app.
-- **The sync fails:** Claude Code shows the reason, once for each reason. `memloft sync` shows it again.
+- **The sync fails:** Claude Code shows the reason, once for each reason. `memloft sync` shows it again. If the memory
+  repo doesn't answer within 20 seconds, memloft stops trying, so a session never waits longer for it, and tries
+  again at the next sync.
 - **`CLAUDE_CONFIG_DIR` is set:** memloft only looks in `~/.claude`, and warns you. It doesn't sync what is in another
   folder.
 - **Copilot CLI's files don't sync:** add it to `sync.agents`, then run `memloft hooks install`. See
