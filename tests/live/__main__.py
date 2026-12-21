@@ -28,7 +28,20 @@ from pathlib import Path
 import claude_code
 import copilot_cli
 import stand_in
-from machines import THIS_CHECKOUT, URL, Agent, Memloft, ModelLog, Results, World, afterwards, install, needed, where
+from machines import (
+    THIS_CHECKOUT,
+    URL,
+    Agent,
+    Memloft,
+    ModelLog,
+    Results,
+    World,
+    afterwards,
+    install,
+    isolated,
+    needed,
+    where,
+)
 from scenarios import TOGETHER, Found, Skip, every
 
 AGENTS = ("copilot-cli", "claude-code")
@@ -53,9 +66,13 @@ def shell(world: World) -> int:
 
 
 def own_files() -> dict[str, bytes]:
-    """The user's own files that the test would change first if it used the wrong home folder."""
+    """The user's own files that the test would change first if it used the wrong home folder, and the versions of
+    Copilot CLI in the user's cache, which decide which one the user's copilot runs."""
     names = {*copilot_cli.OWN_FILES, *claude_code.OWN_FILES}
-    return {name: (Path.home() / name).read_bytes() for name in names if (Path.home() / name).is_file()}
+    found = {name: (Path.home() / name).read_bytes() for name in names if (Path.home() / name).is_file()}
+    caches = [Path(os.environ.get("LOCALAPPDATA", Path.home())) / "copilot/pkg", Path.home() / ".cache/copilot/pkg"]
+    versions = sorted(str(version) for cache in caches for version in cache.glob("*/*"))
+    return found | {"Copilot CLI's cache": "\n".join(versions).encode()}
 
 
 def runs(found: Found, agents: list[str]) -> list[tuple[str, ...]]:
@@ -205,9 +222,12 @@ def test(args: argparse.Namespace, scenarios: list[Found], agents: list[str], me
         raise SystemExit(f"no model answers at {args.model_url}: {e}") from e
 
     run = Run(commands, log, model, memloft, args.keep)
-    for agent, command in commands.items():
-        done = subprocess.run([command, "--version"], capture_output=True, encoding="utf-8")
-        print(f"{TITLES[agent]}: {(done.stdout.strip().splitlines() or ['?'])[0]}")
+    with tempfile.TemporaryDirectory(prefix="memloft-live-version-", ignore_cleanup_errors=True) as home:
+        # In a home folder of its own, as the agent would otherwise change the user's: see machines.isolated
+        env = os.environ | isolated(Path(home))
+        for agent, command in commands.items():
+            done = subprocess.run([command, "--version"], capture_output=True, encoding="utf-8", env=env)
+            print(f"{TITLES[agent]}: {(done.stdout.strip().splitlines() or ['?'])[0]}")
     print(f"The model: {model} at {args.model_url}")
     print(f"memloft: {memloft.about}", flush=True)
     before = own_files()
@@ -231,7 +251,10 @@ def test(args: argparse.Namespace, scenarios: list[Found], agents: list[str], me
         print(f"\nSKIP {name}: {why}", flush=True)
         skipped.append(f"{name}: {why}")
     if own_files() != before:
-        print("FAIL your own files changed during the test: look at ~/.copilot, ~/.claude and ~/.memloft")
+        print(
+            "FAIL your own files changed during the test: look at ~/.copilot, ~/.claude, ~/.memloft and Copilot CLI's "
+            "cache"
+        )
         failed.append("your own files")
     if standing_in and standing_in.unknown:
         print(

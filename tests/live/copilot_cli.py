@@ -22,6 +22,8 @@ def agent_env(model_url: str, model: str) -> dict[str, str]:
     """Copilot CLI offline, with this model."""
     return {
         "COPILOT_OFFLINE": "true",
+        # Run the program the test names, not a newer version it finds in its cache
+        "COPILOT_AUTO_UPDATE": "false",
         "COPILOT_PROVIDER_TYPE": "openai",
         "COPILOT_PROVIDER_BASE_URL": model_url,
         "COPILOT_PROVIDER_API_KEY": "none",

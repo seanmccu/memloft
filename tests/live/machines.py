@@ -144,6 +144,15 @@ def where() -> Path:
     return Path(tempfile.gettempdir())
 
 
+def isolated(home: Path) -> dict[str, str]:
+    """The environment that keeps a program in this home folder, away from the user's own. On Windows that takes
+    LOCALAPPDATA too: Copilot CLI unpacks itself into a cache there, and from then on the user's copilot runs the newest
+    version in it."""
+    return {"HOME": str(home), "USERPROFILE": str(home)} | (
+        {"LOCALAPPDATA": str(home / "AppData" / "Local")} if sys.platform == "win32" else {}
+    )
+
+
 def skill(home: Path, folder: str, name: str, word: str) -> None:
     """Write a skill that gives a code word, in a skills folder such as .agents/skills."""
     path = home / folder / name / "SKILL.md"
@@ -305,7 +314,7 @@ class World:
 
     @staticmethod
     def _machine(home: Path) -> dict[str, str]:
-        return {"HOME": str(home), "USERPROFILE": str(home), "MEMLOFT_MACHINE_NAME": home.name}
+        return {"MEMLOFT_MACHINE_NAME": home.name} | isolated(home)
 
     def use(self, home: Path, memloft: Memloft) -> None:
         """Have a machine run this memloft from now on: its agents' hooks, through the PATH of env_of(), memloft() and
