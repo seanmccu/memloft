@@ -2,7 +2,9 @@
 
 import os
 import re
+import signal
 import subprocess
+import sys
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -30,6 +32,16 @@ FETCH_URL = re.compile(r"([^\t]+)\t(.+) \(fetch\)(?: \[.*\])?")
 
 class GitError(Exception):
     """git can't be run."""
+
+
+class NoAnswer(GitError):
+    """git got no answer in time from another computer, such as the memory repo's."""
+
+
+# How long a git command that reaches the memory repo may take. A fetch or push of memories, which are small text
+# files, takes a few seconds. Without a limit, a repo address that doesn't answer, as on a network that drops what it
+# can't send, would stall each session start until the agent stops its hook, after a minute.
+NETWORK_SECONDS = 20
 
 
 class Finder:
@@ -133,24 +145,57 @@ def hide(checkout: Path, name: str, pattern: str | None = None) -> None:
 
 
 def run(
-    folder: Path, arguments: Sequence[str], stdin: bytes = b"", environ: Mapping[str, str] = {}
+    folder: Path,
+    arguments: Sequence[str],
+    stdin: bytes = b"",
+    environ: Mapping[str, str] = {},
+    timeout: float | None = None,
 ) -> "subprocess.CompletedProcess[bytes]":
     """Run a git command in a folder, whatever it answers. Every git command memloft runs goes through here. It never
-    stops to ask for a password: the user's git has to be signed in already."""
+    stops to ask for a password: the user's git has to be signed in already.
+
+    A command that takes longer than timeout seconds is stopped, with what it started, and raises NoAnswer."""
     env = {name: value for name, value in os.environ.items() if name not in HOOK_VARIABLES}
     env |= {"GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never", "SSH_ASKPASS_REQUIRE": "never", **environ}
+    command = ["git", "-C", str(folder), *arguments]
     try:
-        return subprocess.run(
-            ["git", "-C", str(folder), *arguments],
-            input=stdin,
-            capture_output=True,
+        process = subprocess.Popen(
+            command,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
             env=env,
-            # Away from the terminal, where ssh would ask for a passphrase
+            # Away from the terminal, where ssh would ask for a passphrase. In a group of its own, too, so that what
+            # it starts can be stopped with it
             start_new_session=True,
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
     except FileNotFoundError as e:
         raise GitError("git isn't installed, or isn't on the PATH") from e
+    with process:
+        try:
+            stdout, stderr = process.communicate(stdin, timeout=timeout)
+        except subprocess.TimeoutExpired:
+            _stop(process)
+            raise NoAnswer(f"git {arguments[0]} got no answer within {timeout:g} seconds") from None
+    return subprocess.CompletedProcess(command, process.returncode, stdout, stderr)
+
+
+def _stop(process: "subprocess.Popen[bytes]") -> None:
+    """Stop a git command and the programs it started, such as git-remote-https or ssh, which would otherwise keep
+    running, and keep its output open."""
+    if sys.platform == "win32":
+        subprocess.run(
+            ["taskkill", "/F", "/T", "/PID", str(process.pid)],
+            capture_output=True,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+    else:
+        os.killpg(process.pid, signal.SIGKILL)
+    try:
+        process.communicate(timeout=5)
+    except subprocess.TimeoutExpired:
+        process.kill()
 
 
 def _git(folder: Path, *arguments: str) -> str | None:

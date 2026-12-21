@@ -10,7 +10,7 @@ from pathlib import Path
 
 from memloft.agents import CLAUDE, FOLDERS
 from memloft.files import any_length
-from memloft.git import GitError, run
+from memloft.git import NETWORK_SECONDS, GitError, run
 
 LAYOUT = 1
 # Says the repo is memloft's, and which layout it has
@@ -119,7 +119,7 @@ class WorkingCopy:
             problem = why_not_private(url)
             if problem:
                 raise GitError(problem)
-        git(self.path, "push", "--quiet", "--set-upstream", "origin", "HEAD")
+        _run(self.path, ["push", "--quiet", "--set-upstream", "origin", "HEAD"], timeout=NETWORK_SECONDS)
 
     def branch(self) -> str:
         """The branch that is checked out. After a clone, the memory repo's main one."""
@@ -141,7 +141,7 @@ class WorkingCopy:
     def fetch(self) -> None:
         """Get what the memory repo holds now. The files in the working copy stay as they are."""
         # --prune: without it, a memory repo that was emptied would still seem to hold what it held before
-        git(self.path, "fetch", "--quiet", "--prune", "origin")
+        _run(self.path, ["fetch", "--quiet", "--prune", "origin"], timeout=NETWORK_SECONDS)
 
     def pull(self) -> str:
         """Make the working copy exactly what the memory repo holds now. Returns the memory repo's last commit.
@@ -245,9 +245,15 @@ def git(folder: Path, *arguments: str, **environ: str) -> str:
     return _run(folder, arguments, environ=environ).decode("utf-8", "replace").replace("\r\n", "\n").rstrip("\n")
 
 
-def _run(folder: Path, arguments: Sequence[str], stdin: bytes = b"", environ: Mapping[str, str] = {}) -> bytes:
+def _run(
+    folder: Path,
+    arguments: Sequence[str],
+    stdin: bytes = b"",
+    environ: Mapping[str, str] = {},
+    timeout: float | None = None,
+) -> bytes:
     """What a git command prints, as it is. If it fails, raises GitError with what git said."""
-    done = run(folder, arguments, stdin, environ)
+    done = run(folder, arguments, stdin, environ, timeout)
     if done.returncode:
         said = done.stderr.decode("utf-8", "replace").strip()
         raise GitError(f"git {arguments[0]} failed: {said or f'exit code {done.returncode}'}")

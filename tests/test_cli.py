@@ -601,16 +601,16 @@ def test_sessions_in_worktrees_add_few_git_calls_to_a_sync(
     monkeypatch.setenv("MEMLOFT_CHECKOUTS_FOLDERS", str(home / "app"))
     main(["init", URL])
     calls: list[object] = []
-    run = subprocess.run
+    run, start = subprocess.run, subprocess.Popen
 
     def counted(command: list[str], **options: Any) -> Any:
         calls.append(command)
-        return run(command, **options)
+        return start(command, **options)
 
     def git_calls_of_a_sync() -> int:
         calls.clear()
         with monkeypatch.context() as patch:
-            patch.setattr(subprocess, "run", counted)
+            patch.setattr(subprocess, "Popen", counted)
             assert main(["sync"]) == 0
         return len(calls)
 

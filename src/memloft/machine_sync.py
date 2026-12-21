@@ -17,7 +17,7 @@ from memloft import files, index, lock, manifest, personal
 from memloft.agents import AGENTS, CLAUDE, CLAUDE_CODE, COPILOT, SHARED, Folder, folders_of
 from memloft.allowlist import INDEX
 from memloft.files import is_a_link
-from memloft.git import GitError
+from memloft.git import GitError, NoAnswer
 from memloft.home import Home
 from memloft.manifest import Manifest, home_pair
 from memloft.notes import LINK, is_own_file, memory_place, portable, project_folder, repo_folder, sort_out
@@ -226,6 +226,8 @@ def sync(
                     step(PUSHING)
                     copy.push(why_not_private)
                 break
+            except NoAnswer:
+                raise  # Asking again would only wait as long again
             except GitError:
                 copy.fetch()
                 if attempt == ATTEMPTS or copy.upstream() == base:

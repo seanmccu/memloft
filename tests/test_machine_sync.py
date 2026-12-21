@@ -17,7 +17,7 @@ from test_skills import contents, link, put
 
 from memloft import consolidate, files, machine_sync, setup, working_copy
 from memloft.agents import CLAUDE, Folder
-from memloft.git import GitError
+from memloft.git import GitError, NoAnswer
 from memloft.github import PullRequestError
 from memloft.home import Home
 from memloft.machine_sync import Change, File, Kind, NotReady, Outlook, Report, Scope, State
@@ -367,6 +367,39 @@ def test_a_restore_that_was_cut_short_loses_no_note(
     first.sync()
     second.sync()
     assert first.notes() == second.notes() == {"a.md": "a.md", "b.md": "b.md"}
+
+
+def test_a_fetch_that_gets_no_answer_is_stopped(first: Machine, silent: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(working_copy, "NETWORK_SECONDS", 1)
+    copy = WorkingCopy(first.home.repo)
+    git(copy.path, "remote", "set-url", "origin", silent)
+    with pytest.raises(NoAnswer, match="^git fetch got no answer within 1 seconds$"):
+        copy.fetch()
+
+
+def test_a_push_that_gets_no_answer_stops_the_sync_without_asking_again(
+    first: Machine, second: Machine, silent: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(working_copy, "NETWORK_SECONDS", 1)
+    first.put("new.md", "new")
+    git(first.home.repo, "config", "remote.origin.pushurl", silent)
+    fetches = 0
+    fetch = WorkingCopy.fetch
+
+    def counted(self: WorkingCopy) -> None:
+        nonlocal fetches
+        fetches += 1
+        fetch(self)
+
+    monkeypatch.setattr(WorkingCopy, "fetch", counted)
+    with pytest.raises(NoAnswer, match="^git push got no answer within 1 seconds$"):
+        first.sync()
+    assert fetches == 1  # the pull's: not another after the push, which would only wait as long again
+    # Once the repo answers again, the next sync pushes what waited
+    git(first.home.repo, "config", "--unset", "remote.origin.pushurl")
+    first.sync()
+    second.sync()
+    assert second.notes() == {"new.md": "new"}
 
 
 def test_without_the_memory_repo_nothing_changes(remote: Path, first: Machine) -> None:
