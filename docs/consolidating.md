@@ -21,8 +21,9 @@ It never runs by itself. Run it when:
 - you have used your agent on several machines for a few weeks, since duplicates cause no warning;
 - a note keeps turning up in the wrong project.
 
-It uses your account with the agent it asks, with one question for each project that has something to settle. If nothing
-has, it asks nothing.
+It uses your account with the agent it asks, with one question for each project, and for each group of your own files
+such as your skills, that has something to settle. Copilot CLI may be asked a question up to three times. If nothing
+has something to settle, it asks nothing.
 
 ## Before you run it
 
@@ -41,8 +42,9 @@ It can take several minutes. You can go on working: it uses a copy of its own.
 ## Which agent it asks
 
 One whose files memloft syncs on this machine, and whose command is installed. If that is both of them, it is Claude
-Code. So if you only use Copilot CLI, there is nothing to set. The first line memloft
-prints names the agent. To choose one yourself, put this in `~/.memloft/config.toml`:
+Code. So if you only use Copilot CLI, there is nothing to set. If neither command is installed, it says so
+and changes nothing. When it has something to ask, the first line it prints names the agent. To choose one yourself,
+put this in `~/.memloft/config.toml`. It doesn't have to be an agent whose files memloft syncs:
 
 ```toml
 [consolidate]

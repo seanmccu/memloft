@@ -51,8 +51,8 @@ STOPPED = 130
 
 DESCRIPTION = (
     "Back up the memories Claude Code keeps, sync them across your machines through a private git repo of your own, "
-    "and consolidate what each machine learned. Claude Code's hooks run it while you work, and memloft sync syncs now. "
-    "It can sync GitHub Copilot CLI's instructions and skills too."
+    "and consolidate what each machine learned. Your coding agents' hooks run it while you work, and memloft sync "
+    "syncs now. It can sync GitHub Copilot CLI's instructions and skills too."
 )
 
 
