@@ -52,7 +52,11 @@ but they would all be turned off for the same reason.
 can sync another agent doesn't upload files the user never agreed to. `init` and `join` [ask](cli.md#which-agents) about
 each other agent on the machine, so a user doesn't have to know the setting. Turning an agent on wherever it is used was
 the alternative, but then its files would be uploaded before the user had looked for secrets in them. Without a terminal
-nobody can answer, so a script only gets Claude Code, unless it names others with `--agents`.
+nobody can answer, so a script only gets Claude Code, unless it names others with `--agents`, and shares nothing unless
+it says so with `--across-agents`. `init` and `join` write the answer to `sync.agents` and `sync.across_agents` in
+`config.toml`, also when it is only the default, so that a later version with other defaults doesn't change what a
+machine syncs. A setting the file or an environment variable has already is left as it is. With `sync.instructions`
+`false` they ask nothing, since all memloft syncs of another agent, and `~/.agents/skills`, are instructions and skills.
 
 memloft leaves the files of an agent that is off alone on both sides, and keeps what the manifest has of them. So turning
 it off doesn't look like deleting everything, and once it is on again, the next sync goes on from the last one. Its hooks
@@ -164,7 +168,8 @@ With `sync.across_agents = ["skills"]`, memloft keeps the two the same.
 - **Turning it on compares the two as on a first sync,** which deletes nothing. Two skills that have the same name and
   differ are a conflict.
 - **It is off by default,** since it writes into a folder the user filled for one agent. An update shouldn't start that.
-  `init` and `join` ask, as about [each agent](#what-is-synced).
+  `init` and `join` ask, as about [each agent](#what-is-synced), when Claude Code and another agent are both used on
+  the machine. `join` also asks when another machine shares already. The answer goes in `sync.across_agents`.
 - **The setting is each machine's own,** like the others. If only some machines share, their skills drift apart. So a
   machine that shares has a file of its own in `shared/across-agents/` in the memory repo, named for `machine.name`,
   and `memloft status` warns on a machine that doesn't share while another does. A file of its own, since two machines
@@ -189,8 +194,8 @@ Claude Code's skills use both on purpose.
 
 ## An allowlist
 
-`~/.claude` and `~/.copilot` also hold credentials, so memloft works from an allowlist for each folder: only the paths
-listed above ever leave it. Anything not on the list stays on the machine, including files the agent adds in later
+`~/.claude` and `~/.copilot` also hold credentials, and other tools put files in `~/.agents`, so memloft works from an
+allowlist for each of the three folders: only the paths listed above ever leave them. Anything not on the list stays on the machine, including files the agent adds in later
 versions.
 
 ## One memory per project, not per folder
@@ -244,7 +249,7 @@ notes back, where Claude doesn't read them. Only warning was the alternative, bu
 Nothing changes on either side, and the manifest keeps what it has. So once the notes are local again, the next sync goes
 on from the last one, with what changed in the account. The project's `CLAUDE.local.md` is in the checkout and syncs on.
 
-**The warning comes with every sync, and when a session starts,** but not after every turn: it stays true until the user
+**The warning comes with every sync, and when a Claude Code session starts,** but not after every turn: it stays true until the user
 does something about it. It names the projects and says how to turn cloud memory off.
 
 How memloft can tell is [below](#9-notes-in-the-users-account).
@@ -254,7 +259,7 @@ How memloft can tell is [below](#9-notes-in-the-users-account).
 1. **A mechanical merge on every sync.** No model is involved. A note changed on only one machine takes that change.
    A note both machines changed is flagged for the user, never overwritten. [How a sync
    compares](#how-a-sync-compares) has the rules.
-2. **A semantic pass now and then,** run by Claude Code itself: it merges duplicate notes, fixes stale facts and
+2. **A semantic pass now and then,** run by a coding agent the user already has, Claude Code or Copilot CLI: it merges duplicate notes, fixes stale facts and
    settles contradictions. Its changes land as a pull request in the user's repo, and the user reviews them before
    they reach any machine. [The semantic pass](#the-semantic-pass) has the details.
 
@@ -278,6 +283,10 @@ Some rules are there only so that nothing is lost:
   whose push failed. That loses nothing: what was in it came from this machine's files, and is taken from there again.
 - **If another machine pushed first,** the push is refused, and the sync starts again from the new state, up to five
   times.
+- **A fetch or push that gets no answer in 20 seconds is stopped,** with the programs git started for it, such as ssh.
+  Without a limit, a memory repo that doesn't answer would hold up every session start until the agent gives up on the
+  hook. The sync then fails without trying again, since that would only wait as long again, and the next sync finishes
+  it. A clone, in `init`, `join` and `consolidate`, has no limit: somebody is there to stop it.
 - **One sync at a time on a machine.** The others wait for a lock the system releases when the process ends, so a crash
   can't leave it locked.
 - **A memory repo that was started over** doesn't delete what it lacks. The manifest has the repo's last commit; if that
@@ -291,12 +300,14 @@ Some rules are there only so that nothing is lost:
   until all of them are there. If the sync is cut short in between, the folder isn't empty any more, and without the
   marker the files still missing would look deleted. While it's there, a sync doesn't use the manifest for this folder:
   it brings back whatever is missing, and where the two sides differ it keeps both versions. So a note deleted in that
-  short time comes back too. The same goes for `~/.claude`, its `rules` and `skills` folders and checkouts, where
-  `CLAUDE.md`, each rule, each `SKILL.md` and `CLAUDE.local.md` can have second versions.
+  short time comes back too. The same goes for `~/.claude`, `~/.copilot`, their `rules`, `instructions` and `skills` folders,
+  `~/.agents/skills` and checkouts, where each of the files in them can have second versions.
 - **A missing `~/.claude/CLAUDE.md` comes back** if `~/.claude` is gone, or if every note ever synced is gone from it
   too: then the folder was deleted, and Claude Code may have made it again. Otherwise the user deleted the file, and it
   is deleted everywhere; the memory repo's history still has it.
 - **Missing rules and skills come back** in the same two cases, and if `~/.claude/rules` or `~/.claude/skills` is gone.
+  The same holds for Copilot CLI's `instructions` and `skills` folders and `~/.agents/skills`. If `~/.copilot` or
+  `~/.agents` was made again, `.memloft-synced` tells (see [Copilot CLI](#copilot-cli)).
   Deleting every file one by one leaves that folder, and memloft never deletes it, so the two can be told apart. When
   memloft deletes the last file of a folder in one of them, it deletes that folder too, if it is empty.
 - **A missing `CLAUDE.local.md` always comes back.** `git clean` and a new clone take it away too, and memloft can't
@@ -313,7 +324,10 @@ Some rules are there only so that nothing is lost:
 
 - **conflicts:** second versions in the memory repo, of notes, `CLAUDE.local.md`, `~/.claude/CLAUDE.md` and the user's
   rules, which get one question together, and the user's skills, which get another. With Copilot CLI on, its
-  instructions, its skills and those in `~/.agents/skills` get a question each too;
+  instructions and its skills get a question each too. The skills in `~/.agents/skills` get one when Copilot CLI is on
+  or skills are shared. With skills shared, that question covers Claude Code's skills too, and the copy in
+  `claude-code/home/skills` isn't read. The files of an agent that is off in `sync.agents` are never read, nor, with
+  `sync.instructions = false`, any of the user's own files;
 - **notes one side deleted and the other changed,** and those other files in the same case. Only the manifest of the
   machine that found them knows. If the agent leaves the note as it is, it stays, and memloft takes the flag off in that
   manifest: it isn't a conflict any more, and the next consolidation doesn't ask about it. If the note changed since
@@ -334,7 +348,7 @@ company the user didn't choose. For the same reason, an agent that memloft suppo
 `consolidate.agent` names it: turning it on to sync its files isn't a choice to send it the notes too. With only such
 agents on, `consolidate` stops and asks the user to name one.
 
-**The agent runs without tools.** memloft puts the project's notes and the user's `CLAUDE.md` in the question, with
+**The agent runs without tools.** memloft puts the project's notes and, unless `sync.instructions` is `false`, the user's `CLAUDE.md` in the question, with
 only the names of the other projects, and takes back a list of changes: a path, the file's new contents or its deletion,
 and a reason. A question about skills, or about Copilot CLI's files, holds only the ones to settle. So a note that holds instructions, whoever wrote
 them, can't make it read a file or run a command on the machine. Claude Code runs in an empty folder, without the user's
@@ -343,10 +357,11 @@ memloft's own hooks. Letting the agent edit the files itself was the alternative
 and permissions to keep it inside the folder.
 
 **Copilot CLI needs more care,** found [by experiment](#consolidating-with-copilot-cli). It has no option for no tools, so
-memloft names one that doesn't exist. It has none to leave out the user's hooks either, so the folder it runs in holds a
+memloft names one that doesn't exist, denies its shell and write tools, and turns off its built-in MCP servers. It has none to leave out the user's hooks either, so the folder it runs in holds a
 settings file that turns them off. And it can't hold the model to a schema: memloft puts the schema in the question,
 takes the one object that fits out of the text, and otherwise asks again, three times at most. Whatever it answers, memloft
-checks it the same way. It keeps the session in `~/.copilot`, and no option stops that. Moving its folder with
+checks it the same way. It keeps the session in `~/.copilot`, and no option stops that. memloft names it `memloft consolidate`, so the user
+can find it, and keeps it from being copied to the user's GitHub account (`--sync-session=off`). Moving its folder with
 `COPILOT_HOME` would, but could also leave behind the user's sign-in and choice of model. memloft doesn't delete the
 session either, since part of it is in a database that isn't memloft's to change.
 
@@ -446,7 +461,7 @@ shared/
 ```
 
 `init` makes only `claude-code/`. The other two are there once something in them has synced, and
-`across-agents/` while a machine [shares its skills](#sharing-skills-between-agents).
+`across-agents/` while a machine [shares its skills](#sharing-skills-between-agents) and there are skills to share.
 
 - **`memloft.json` marks the repo as memloft's** and holds the layout's version, `{"layout": 1}`. A memloft that
   doesn't know the version stops instead of guessing.
@@ -498,7 +513,7 @@ in too, so memloft would accept it. Who else has access is for the user to check
 
 - For an SSH URL, memloft asks the same host and path over HTTPS. A host that only serves SSH, or a host alias from
   `~/.ssh/config`, can't be checked, so it is refused.
-- It asks before `init` or `join` changes anything, and again in the one function that pushes, about the URLs git will
+- It asks before `init`, `join` or `consolidate` changes anything, and again in the one function that pushes, about the URLs git will
   really push to. The user's git settings can make those differ from the one in memloft's settings.
 
 ## memloft's own files
@@ -511,16 +526,20 @@ memloft keeps its own files on each machine in `~/.memloft`. None of them are sy
 | `repo/` | memloft's working copy of the memory repo |
 | `consolidation/` | a clone of the memory repo, there only while `memloft consolidate` runs |
 | `repo.new/` | the working copy while `init` or `join` sets it up; it becomes `repo/` as the last step, so a machine with `repo/` is set up |
-| `manifest.json` | what every synced file looked like at the last sync, as a hash, when that was, with which memory repo, and the repo's last commit then |
-| `hooks.json` | what the hooks remember between events: which conflicts and which failure the user was told about, and how the synced files looked when nothing waited to be pushed |
+| `manifest.json` | what every synced file looked like at the last sync, as a hash, when that was, with which memory repo, and the repo's last commit then, and which notes it flagged because one side deleted them and the other changed them |
+| `hooks.json` | what the hooks remember between events: which conflicts and which failure the user was told about, whether they still have to be told that the memory repo was started over, and how the synced files looked when nothing waited to be pushed |
 | `lock`, `hooks.lock` | empty files, held while memloft syncs and while it changes `hooks.json` |
 
 Settings are read in three layers, and a later one wins: the defaults that ship in the package, `config.toml`, then
 environment variables (`MEMLOFT_<TABLE>_<KEY>`).
 
+memloft only looks in `~/.claude` and `~/.copilot`. If `CLAUDE_CONFIG_DIR` or `COPILOT_HOME` points an agent elsewhere,
+memloft warns that it doesn't support that yet.
+
 ## It syncs from the agents' hooks
 
 memloft runs from Claude Code's hooks, and from [Copilot CLI's](#copilot-clis-hooks) if that is on. There is no daemon or background service to install or keep running.
+memloft gives each hook 60 seconds, in both agents. A sync that is cut off loses nothing: the next one finishes it.
 
 **Push after every turn.** A turn is one message from the user and everything Claude does until it finishes replying.
 When it ends (the `Stop` hook), memloft checks for changes to the files it syncs. If there are any, it makes one
@@ -543,7 +562,7 @@ pull.
 
 **Telling Claude what arrived.** Some versions of Claude Code load `MEMORY.md` [before the `SessionStart` hook is
 done](#1-hook-order), so the hook's answer names what its own pull brought in. It names the files and doesn't repeat
-what is in them. A push can bring notes in too, but nothing can be said then: an answer to `Stop` would make Claude go
+what is in them: at most 50 of each kind, and only those in the session's project and in the folders that agent reads. A push can bring notes in too, but nothing can be said then: an answer to `Stop` would make Claude go
 on working. An open session finds those, and what another session pulled, in `MEMORY.md` [at its next
 compaction](#2-compaction). Skills aren't named, since [a session sees those](#7-skills-that-arrive-in-a-session) by
 itself.
@@ -833,7 +852,7 @@ Not checked: whether an open session takes up a file that changes later.
 
 [Copilot CLI's docs](https://docs.github.com/en/copilot/reference/hooks-configuration) name no event for a session that
 was compacted, only one for before (`preCompact`), whose answer isn't used. They give a hook 30 seconds unless it has a
-`timeoutSec`, and say that Copilot CLI goes on without one that fails or takes too long, and that it reads hooks when it
+`timeoutSec` (memloft sets 60), and say that Copilot CLI goes on without one that fails or takes too long, and that it reads hooks when it
 starts.
 
 ### 3. Which files are loaded

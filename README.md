@@ -10,7 +10,7 @@ memloft syncs them through a private git repo of your own:
 
 - **Claude knows the same everywhere.** Every clone of a project, on every machine, shares one set of notes. memloft
   matches clones by their git remote, so it doesn't matter where they are.
-- **It runs by itself.** Claude Code's own hooks start it when a session starts and after each turn. Nothing keeps
+- **It runs by itself.** Your agent's own hooks start it when a session starts and after each turn. Nothing keeps
   running in the background.
 - **A conflict loses nothing.** When two machines changed the same note, both versions are kept until you settle it.
 - **Your agent tidies up, and you decide.** `memloft consolidate` has Claude Code or Copilot CLI settle conflicts and merge duplicates, as a
@@ -33,10 +33,14 @@ other than Claude Code and Copilot CLI.
 
 ## Getting started
 
+You make one private git repo for your notes. Then, on each machine, you install memloft and run one command:
+`memloft init` on the first machine, and `memloft join` on every other one. From then on, memloft runs by itself.
+
 **You need,** on every machine:
 
-- **Claude Code,** with its files in `~/.claude`, where they are unless you moved them. (`~` is your home folder, also
-  on Windows: `C:\Users\<you>`.) If you had it keep its memory [in your Claude
+- **Claude Code, GitHub Copilot CLI, or both,** with their files where they keep them unless you moved them:
+  `~/.claude` and `~/.copilot`. (`~` is your home folder, also on Windows: `C:\Users\<you>`.) If you had Claude Code
+  keep its memory [in your Claude
   account](https://github.com/seanmccu/memloft/blob/main/docs/troubleshooting.md#claude-code-keeps-your-notes-in-your-claude-account),
   turn that off with `/memory`.
 - **git 2.23 or newer.**
@@ -54,7 +58,7 @@ project, and memloft leaves it alone.
    uv tool install memloft
    ```
 
-   If the `memloft` command isn't found afterwards, run `uv tool update-shell` and open a new terminal.
+   Check it with `memloft --version`. If the command isn't found, run `uv tool update-shell` and open a new terminal.
 
 2. **Create an empty private repo for your notes,** on GitHub or any other host that serves git over HTTPS. On GitHub,
    use the [New repository](https://github.com/new) page and choose Private. Copy its HTTPS or SSH URL, the one you
@@ -81,7 +85,8 @@ project, and memloft leaves it alone.
    - **Your instructions for every project:** read through `~/.claude/CLAUDE.md`, and your rules and skills in
      `~/.claude/rules` and `~/.claude/skills`. If you want to sync GitHub Copilot CLI too, read its files as well: the
      table under [What is synced](#what-is-synced) has them. To keep all of these on this machine instead, create the
-     file `~/.memloft/config.toml` now, with these two lines:
+     file `~/.memloft/config.toml` now, with these two lines. memloft then syncs only the notes, and doesn't ask about
+     Copilot CLI, since all it syncs of Copilot CLI are instructions and skills:
 
      ```toml
      [sync]
@@ -96,10 +101,21 @@ project, and memloft leaves it alone.
    memloft init <repo-url>
    ```
 
-   If you use GitHub Copilot CLI on this machine, it first asks whether to sync that too,
-   and whether to share your skills between the two. Without Claude Code here, a yes
-   syncs Copilot CLI alone. Then it uploads the files, turns
-   automatic sync on, and runs a first sync.
+   **If you use Copilot CLI on this machine** (memloft looks for `~/.copilot`), it asks first. Only `y` or `yes` is a
+   yes:
+
+   - **`Sync Copilot CLI too?`** A yes syncs its instructions and skills as well. Without Claude Code on this machine,
+     the question is `Sync Copilot CLI?`, and a yes syncs Copilot CLI alone.
+   - **`Share your skills between them?`** It asks this only when both agents are synced. A yes keeps your skills in
+     `~/.claude/skills` the same as those in `~/.agents/skills`, which Copilot CLI and nearly every other agent read.
+     Give the same answer on all of your machines. [More about sharing
+     skills](https://github.com/seanmccu/memloft/blob/main/docs/multiple-agents.md#sharing-skills).
+
+   With only Claude Code, it asks nothing. To answer in the command instead, add `--agents claude-code,copilot-cli`
+   and `--across-agents skills` (or `none`).
+
+   It then uploads this machine's files, saves your answers in `~/.memloft/config.toml`, turns automatic sync on, and
+   runs a first sync. It prints how many notes it uploaded, and where it put the hooks that sync automatically.
 
 ### Every other machine
 
@@ -111,13 +127,14 @@ project, and memloft leaves it alone.
    memloft join <repo-url>
    ```
 
-   It asks the same questions as `init`, and whether to share your skills if your other machines do. It brings your
+   It asks the same questions as `init`. If your other machines share their skills, it also asks `Share your skills on
+   this machine too?`, even with only Claude Code here: without it, this machine wouldn't get them. It brings your
    notes to this machine, sends this machine's notes to the repo, and turns automatic sync on. If a file
    is different on the two machines, both versions are kept, and `join` prints its name as a conflict.
    [How to settle one](https://github.com/seanmccu/memloft/blob/main/docs/syncing.md#conflicts).
 3. **Say where your projects are, if this machine is new.** memloft only knows the projects you have used Claude Code in
    on this machine. To get the notes of the others before your first session there, add the folders your clones are in
-   to `~/.memloft/config.toml`, below what `join` wrote, and run `memloft sync`:
+   to the end of `~/.memloft/config.toml`, below what `join` wrote, and run `memloft sync`:
 
    ```toml
    [checkouts]
@@ -126,10 +143,13 @@ project, and memloft leaves it alone.
 
 ### Check it's working
 
-1. `memloft hooks status` says that automatic sync is on.
+1. `memloft hooks status` says that automatic sync is on, for each agent you sync.
 2. On one machine, start a new Claude Code session in a project and ask Claude to remember something. Once it has
    answered, `memloft status` shows a new time (in UTC) at "Last sync", and "none" under what is waiting.
 3. On the other, start a new session in the same project and ask Claude about it.
+
+With Copilot CLI alone, add a line to `~/.copilot/copilot-instructions.md` on one machine and run `memloft sync`. On
+the other, run `memloft sync` too, and the line is there.
 
 If something doesn't work, see [troubleshooting.md](https://github.com/seanmccu/memloft/blob/main/docs/troubleshooting.md).
 
@@ -140,8 +160,8 @@ If something doesn't work, see [troubleshooting.md](https://github.com/seanmccu/
   `--no-hooks`.
 - **Update** with `uv tool upgrade memloft`, on every machine.
 - **Stop using memloft on a machine:** run `memloft sync`, then `memloft hooks remove`, then delete the folder
-  `~/.memloft` and run `uv tool uninstall memloft`. Claude Code's own files stay on the machine, and your private repo
-  stays on its host.
+  `~/.memloft` and run `uv tool uninstall memloft`. The agents' own files stay on the machine, and your private repo
+  stays on its host. The file `.memloft-synced` in `~/.copilot` and `~/.agents`, if it is there, can go too.
 
 ## What is synced
 
@@ -204,8 +224,22 @@ Every command and option, exit codes and `--json`: [cli.md](https://github.com/s
 
 ## Settings
 
-`init` and `join` write the one setting memloft needs, the repo's URL. Yours go in the same file,
-`~/.memloft/config.toml`, which each machine has for itself:
+Each machine has its own settings, in `~/.memloft/config.toml`. They are never synced. `init` and `join` write the
+repo's URL there, and your answers about agents, so that a later version of memloft with other defaults doesn't change
+what the machine syncs. With only Claude Code, the file looks like this afterwards:
+
+```toml
+[repo]
+url = "git@github.com:you/memories.git"
+
+[sync]
+across_agents = []
+agents = ["claude-code"]
+```
+
+**To change a setting, edit its line.** Add a line only if the setting isn't in the file yet, under its table, such as
+`[sync]`. A table can be in the file only once, and a setting only once in its table: memloft stops with an error
+otherwise. `memloft config` shows every setting and where its value came from.
 
 ```toml
 [checkouts]
@@ -215,17 +249,19 @@ folders = ["~/git", "~/work"]    # where to look for projects you haven't used C
 instructions = false             # leave CLAUDE.md, rules and skills alone, if a dotfiles tool manages them
 ```
 
-To turn Copilot CLI on once a machine is set up, put `agents = ["claude-code", "copilot-cli"]` under `[sync]` and run
-`memloft hooks install`. To [share
-your skills](https://github.com/seanmccu/memloft/blob/main/docs/multiple-agents.md#sharing-skills) between agents, put
-`across_agents = ["skills"]` there too, on every machine. How agents work together: [multiple-agents.md](https://github.com/seanmccu/memloft/blob/main/docs/multiple-agents.md).
+- **To turn Copilot CLI on later,** change `agents` to `["claude-code", "copilot-cli"]`, then run `memloft sync` and
+  `memloft hooks install`.
+- **To [share your skills](https://github.com/seanmccu/memloft/blob/main/docs/multiple-agents.md#sharing-skills)
+  between agents later,** change `across_agents` to `["skills"]` and run `memloft sync`. Do it on every machine.
+- **On a machine set up with memloft 0.1.0,** neither line is there yet: add them under `[sync]`.
 
+How agents work together: [multiple-agents.md](https://github.com/seanmccu/memloft/blob/main/docs/multiple-agents.md).
 Every setting: [cli.md](https://github.com/seanmccu/memloft/blob/main/docs/cli.md#settings).
 
 ## Security
 
-- **Don't keep secrets in your notes.** memloft uploads notes, `CLAUDE.md`, rules, skills and `CLAUDE.local.md` without
-  checking them for secrets and without encrypting them. Your git host can read them. If a secret got in, change it, and
+- **Don't keep secrets in your notes.** memloft uploads everything under [What is synced](#what-is-synced) without
+  checking it for secrets and without encrypting it. Your git host can read it. If a secret got in, change it, and
   [start the repo over](https://github.com/seanmccu/memloft/blob/main/docs/troubleshooting.md#starting-the-memory-repo-over).
 - **Give nobody else access to the repo.** Who can read it can read your notes. Who can write to it can change the
   notes, instructions and skills your agents follow on all your machines.

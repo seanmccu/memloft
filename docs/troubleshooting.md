@@ -13,14 +13,16 @@ Then run `memloft sync`. If it fails, it says why.
 ## Nothing syncs by itself
 
 - **The hooks aren't installed:** `memloft hooks status` says so. Run `memloft hooks install`.
-- **Claude Code can't find memloft:** the hooks run the `memloft` command, so it has to be on your PATH. Run
-  `uv tool update-shell`, then restart your terminal and the Claude app.
-- **The sync fails:** Claude Code shows the reason, once for each reason. `memloft sync` shows it again. If the memory
+- **An agent can't find memloft:** the hooks run the `memloft` command, so it has to be on your PATH. Run
+  `uv tool update-shell`, then restart your terminal, the Claude app and Copilot CLI.
+- **The sync fails:** Claude Code shows the reason when a session starts, and once after a turn. Copilot CLI can't show
+  it, so memloft asks its model to tell you when a session starts. `memloft sync` shows it again. If the memory
   repo doesn't answer within 20 seconds, memloft stops trying, so a session never waits longer for it, and tries
   again at the next sync.
-- **`CLAUDE_CONFIG_DIR` is set:** memloft only looks in `~/.claude`, and warns you. It doesn't sync what is in another
-  folder.
-- **Copilot CLI's files don't sync:** add it to `sync.agents`, then run `memloft hooks install`. See
+- **`CLAUDE_CONFIG_DIR` or `COPILOT_HOME` is set:** memloft only looks in `~/.claude` and `~/.copilot`, and warns you.
+  It doesn't sync what is in another folder.
+- **Copilot CLI's files don't sync:** add it to `sync.agents`, then run `memloft sync` and `memloft hooks install`.
+  memloft also leaves it alone on a machine without a `~/.copilot` folder, and when `sync.instructions` is `false`. See
   [syncing.md](syncing.md#github-copilot-cli).
 - **Skills don't match between agents or machines:** [sharing](multiple-agents.md#sharing-skills) is off, or off on one of
   your machines. `memloft status` warns about the second. A skill with other files than its `SKILL.md` is never
@@ -104,6 +106,11 @@ folder around it to [`checkouts.folders`](cli.md#settings).
 **"update memloft"** in an error means that a newer memloft changed how the memory repo is laid out. Run
 `uv tool upgrade memloft`.
 
+**"git fetch got no answer within 20 seconds"**, or the same with `push`, means that memloft stopped waiting for the
+memory repo, so that a session doesn't wait for it. Nothing is lost, and the next sync tries again. If it keeps
+happening, run `git ls-remote <repo-url>` and see how long it takes: a VPN, a proxy or a firewall is a common cause.
+`init`, `join` and `consolidate` have no such limit while they clone: stop them with Ctrl-C.
+
 ## A machine is lost or was reinstalled
 
 Set it up again with `memloft join <repo-url>`, as in the [README](../README.md#every-other-machine). It gets everything
@@ -116,6 +123,9 @@ If it was stolen, take away its access to your git host too: its SSH key, its to
 Every version that was synced is in the memory repo's history. On GitHub, open the repo, then the project's folder,
 `claude-code/repos/<host>/<owner>/<name>/memory`, and choose History. Copy the text you want back into the note in
 `~/.claude/projects/<folder>/memory` on any machine, and run `memloft sync`. `memloft status` names the folder.
+
+Your `CLAUDE.md`, rules and skills are under `claude-code/home`, Copilot CLI's files under `copilot-cli/home`, and
+skills you share under `shared/home/skills`.
 
 Don't edit the files in `~/.memloft/repo`: that is memloft's own copy, and the next sync drops what you change there.
 

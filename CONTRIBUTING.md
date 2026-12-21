@@ -17,30 +17,35 @@ Needs [uv](https://docs.astral.sh/uv/). It installs the newest patch of the Pyth
 the tools pinned in `uv.lock`.
 
 ```
-uv sync                   # install
-uv run memloft --help     # run
-uv run pytest             # tests, in parallel (-n 0 runs them one at a time), with their coverage
-uv run ruff check         # lint
-uv run ruff format        # format
-uv run mypy               # types
+uv sync --locked                      # install
+uv run --locked memloft --help        # run
+uv run --locked pytest                # tests, in parallel (-n 0 runs them one at a time), with their coverage
+uv run --locked ruff check            # lint
+uv run --locked ruff format           # format; CI runs it with --check
+uv run --locked mypy                  # types
 ```
+
+`--locked` stops if `uv.lock` doesn't match `pyproject.toml`, as CI does.
 
 The tests fail if they cover less than 95% of the lines and branches. To run only some of them, add `--no-cov`:
 `uv run pytest tests/test_sync.py --no-cov`.
 
 `uv run python tests/live run` tests memloft in the real Copilot CLI and Claude Code, with a model of your own: a set of
-scenarios in `tests/live/scenarios`, which `uv run python tests/live list` describes. `--agent` picks one agent,
+scenarios in `tests/live/scenarios`, which `uv run python tests/live list` describes. By default it expects an
+OpenAI-style API at `http://localhost:8000/v1`; `--model-url` and `--model` change that. `--agent` picks one agent,
 `--only` one scenario, and `--model-url stand-in` runs it without a model. It tests this checkout's memloft, or with
 `--memloft` a release from PyPI, a branch, tag or commit, or a wheel, and skips what that one can't do.
 `uv run python tests/live/install_agents.py <new folder>` installs the agent versions CI uses, pinned in
-`tests/live/agents`, without touching the ones you have. CI runs it with the stand-in on every pull request into
+`tests/live/agents`, without touching the ones you have. It needs Node.js 22 or later, and `--newest` takes the latest
+releases instead. CI runs the live test with the stand-in, against the wheel it builds, on every pull request into
 `main`, and weekly on `main` with the newest agents. Before a release it is run with a real model too, and with
 `--github`: against a new private repo on GitHub that the run makes with your `gh` sign-in, instead of a folder, with
 memloft's check that the repo is private on. The run never deletes that repo: it names it at the end, and you delete it.
 The steps are in [live-test](.agents/skills/live-test/SKILL.md).
 
 CI (`.github/workflows/ci.yml`) runs the same checks on Linux, Windows and macOS, plus a secret scan, on every pull
-request into any branch and on every push to `main`, and the live test on pull requests into `main` and weekly. One
+request into any branch, on every push to `main` and to `feature/**` branches, and weekly on `main`. The live test runs
+only on pull requests into `main` and weekly. One
 job, `memloft: all checks`, passes only when all the others passed or were skipped; it's the check `main` requires.
 Renovate (`renovate.json`) opens weekly update PRs, grouped, for versions at least 14 days old, the live test's agents
 included.
