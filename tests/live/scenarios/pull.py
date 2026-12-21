@@ -17,7 +17,8 @@ def run(world: World, agents: Sequence[Agent], results: Results) -> None:
     results.check("a session pushes what changed before it", "PINEAPPLE" in world.in_repo(agent.in_repo))
     session = agent.session(world.pc1, "What is 17 times 3?")
     results.check("the other machine's next session pulls it", "PINEAPPLE" in read(mine))
-    results.check("the hook names the file to the model", f"changed: ~/{agent.instructions}" in session.told)
+    named = world.named(world.pc1, agent.instructions)
+    results.check("the hook names the file to the model", f"changed: {named}" in session.told)
     results.model(f"{agent.title} follows the new instructions", "PINEAPPLE" in " ".join(session.said).upper())
 
 

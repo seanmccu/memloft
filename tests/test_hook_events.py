@@ -19,6 +19,7 @@ from memloft.sync import Side
 
 APP = "github.com/you/app"
 OTHER = "github.com/you/other"
+USER = Path("home", "you")
 
 
 def note(name: str, project: str = APP) -> File:
@@ -101,7 +102,8 @@ def test_a_session_isnt_told_about_other_projects(machine: Machine) -> None:
 def test_every_session_is_told_about_the_users_instructions(machine: Machine, path: str) -> None:
     machine.result = Report((Change(File(None, path), Kind.CHANGED, Side.REPO),), (), {}, ())
     said = machine.event("SessionStart", folder=OTHER).for_model
-    assert said and f"changed: ~/.claude/{path}." in said
+    assert said and f"changed: {Path(machine.home.user, '.claude', path)}." in said
+    assert "~" not in said  # a model can take ~ for another folder
 
 
 def test_notes_this_machine_sent_arent_news(machine: Machine) -> None:
@@ -206,16 +208,17 @@ def test_claude_hears_of_each_note_once_as_it_is_now() -> None:
         ("c.md", Kind.CHANGED),
         ("c.md", Kind.DELETED),
     ]
-    said = describe(Change(note(name), kind, Side.REPO) for name, kind in steps)
+    said = describe((Change(note(name), kind, Side.REPO) for name, kind in steps), USER)
     assert said and "differs: new: a.md; changed: B.md; deleted: c.md." in said
 
 
 def test_claude_hears_of_the_users_instructions_but_not_of_skills() -> None:
     skill = File(None, "skills/a/SKILL.md")
-    assert describe([Change(skill, Kind.CHANGED, Side.REPO)]) is None
+    assert describe([Change(skill, Kind.CHANGED, Side.REPO)], USER) is None
     every = [skill, File(None, "CLAUDE.md"), File(APP, "CLAUDE.local.md")]
-    said = describe(Change(file, Kind.CHANGED, Side.REPO) for file in every)
-    assert said and "differs: changed: CLAUDE.local.md (in the project's checkout), ~/.claude/CLAUDE.md." in said
+    said = describe((Change(file, Kind.CHANGED, Side.REPO) for file in every), USER)
+    claude_md = USER / ".claude" / "CLAUDE.md"
+    assert said and f"differs: changed: CLAUDE.local.md (in the project's checkout), {claude_md}." in said
 
 
 def test_a_memory_repo_that_was_started_over_is_said(machine: Machine) -> None:
@@ -224,7 +227,7 @@ def test_a_memory_repo_that_was_started_over_is_said(machine: Machine) -> None:
 
 
 def test_a_long_list_is_cut() -> None:
-    said = describe(arrives(*(f"{i:03}.md" for i in range(MOST_NAMES + 3))).changes)
+    said = describe(arrives(*(f"{i:03}.md" for i in range(MOST_NAMES + 3))).changes, USER)
     assert said and f"{MOST_NAMES - 1:03}.md and 3 more." in said and f"{MOST_NAMES:03}.md" not in said
 
 
@@ -314,11 +317,12 @@ def test_each_agent_is_told_about_its_own_files_only(machine: Machine) -> None:
     machine.not_local = "about Claude Code's notes"
     answer = machine.event("SessionStart", agent=COPILOT_CLI)
     # Copilot CLI read its skills before the hook ran, so they count too
-    names = "~/.agents/skills/release/SKILL.md, ~/.copilot/copilot-instructions.md"
+    user = machine.home.user
+    names = f"{user / '.agents/skills/release/SKILL.md'}, {user / '.copilot/copilot-instructions.md'}"
     assert answer.for_model and f"differs: changed: {names}." in answer.for_model
     assert answer.for_user == ()
     said = machine.event("SessionStart").for_model
-    assert said and "new: build.md; changed: ~/.claude/CLAUDE.md." in said
+    assert said and f"new: build.md; changed: {user / '.claude/CLAUDE.md'}." in said
 
 
 @pytest.mark.parametrize("event", ["SessionStart", "Stop"])

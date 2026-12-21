@@ -155,7 +155,7 @@ def _pull(event: Event, home: Home, work: Work, agent: Agent) -> Answer:
     project = work.project(event.folder) if agent == CLAUDE_CODE else None
     homes = {folder.shown for folder in agent.folders}
     mine = (c for c in arrived if (c.file.home in homes if c.file.project is None else c.file.project == project))
-    return Answer(describe(mine, agent), said)
+    return Answer(describe(mine, home.user, agent), said)
 
 
 def _worth_saying(home: Home, done: Report, agent: Agent) -> tuple[str, ...]:
@@ -172,10 +172,12 @@ def _failed(home: Home, problem: Exception, agent: Agent) -> tuple[str, ...]:
     return (f"the sync failed, and the next one tries again: {problem}",)
 
 
-def describe(changes: Iterable[Change], agent: Agent = CLAUDE_CODE) -> str | None:
+def describe(changes: Iterable[Change], user: Path, agent: Agent = CLAUDE_CODE) -> str | None:
     """The line for the model, with each file once: a sync that had to merge twice can have changed one twice.
 
-    Skills aren't named to Claude Code, since its sessions take up changes to those themselves."""
+    A file outside a project is named by its full path in user, the user's home folder: a model can take ~ for another
+    folder, as Copilot CLI's did on Windows with C:\\Users\\Public. Skills aren't named to Claude Code, since its
+    sessions take up changes to those themselves."""
     kinds: dict[File, Kind] = {}
     for change in changes:
         path = change.file.path
@@ -187,7 +189,7 @@ def describe(changes: Iterable[Change], agent: Agent = CLAUDE_CODE) -> str | Non
         return None
     parts = []
     for kind, word in ((Kind.ADDED, "new"), (Kind.CHANGED, "changed"), (Kind.DELETED, "deleted")):
-        names = sorted(_name(file) for file, its_kind in kinds.items() if its_kind is kind)
+        names = sorted(_name(file, user) for file, its_kind in kinds.items() if its_kind is kind)
         if names:
             more = f" and {len(names) - MOST_NAMES} more" if len(names) > MOST_NAMES else ""
             parts.append(f"{word}: {', '.join(_most(names))}{more}")
@@ -203,9 +205,9 @@ def describe(changes: Iterable[Change], agent: Agent = CLAUDE_CODE) -> str | Non
     )
 
 
-def _name(file: File) -> str:
+def _name(file: File, user: Path) -> str:
     if file.project is None:
-        return str(file)
+        return str(user / file.home.removeprefix("~/") / file.path)
     note = file.path.removeprefix("memory/")
     return note if note != file.path else f"{file.path} (in the project's checkout)"
 
