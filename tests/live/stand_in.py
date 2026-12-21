@@ -1,11 +1,13 @@
 """A stand-in for the model: a small server that answers Claude's Messages API and an OpenAI-style API with a fixed
-answer, so the live test runs without a model, such as in CI.
+answer, so the live test runs without a model, such as in CI. memloft consolidate's question gets an answer in the shape
+it asks for, which settles each conflict by keeping both versions.
 
 Every PASS and FAIL is about what memloft does, so it holds with the stand-in. What only a model can do, the yes and no
 lines, means nothing with it."""
 
 import http.server
 import json
+import re
 import threading
 import time
 import urllib.parse
@@ -13,6 +15,41 @@ from typing import Any
 
 NAME = "stand-in"
 ANSWER = "OK."
+# memloft consolidate's question starts with this
+CONSOLIDATING = "You are consolidating the memories"
+# The tool Claude Code gives the model for the answer that --json-schema asks for
+STRUCTURED = "StructuredOutput"
+
+
+def _text(message: dict[str, Any]) -> str:
+    """A message's text, from a text or a list of parts."""
+    content = message.get("content")
+    if isinstance(content, str):
+        return content
+    return "\n".join(str(part.get("text", "")) for part in content or [] if isinstance(part, dict))
+
+
+def consolidation(messages: list[dict[str, Any]]) -> str | None:
+    """memloft consolidate's question, if one of the user's messages is it."""
+    asked = (_text(message) for message in messages if message.get("role") == "user")
+    return next((text for text in asked if CONSOLIDATING in text), None)
+
+
+def settle(question: str) -> dict[str, list[dict[str, str | None]]]:
+    """An answer to memloft consolidate's question, in the shape its JSON Schema asks for: each conflict's two versions
+    one after the other in the file, and the second version deleted."""
+    files: dict[str, str] = {}
+    for line in question.splitlines():
+        if line.startswith('{"path": '):  # each file it is shown, as JSON
+            shown = json.loads(line)
+            files[shown["path"]] = shown["content"]
+    listed = question.partition("\nConflicts:\n")[2].partition("\n\n")[0]
+    changes: list[dict[str, str | None]] = []
+    for second, first in re.findall(r"^- (.+) \(with (.+)\)$", listed, re.MULTILINE):
+        both = files.get(first, "").rstrip("\n") + "\n" + files.get(second, "")
+        changes.append({"path": first, "content": both, "reason": "The stand-in keeps both versions."})
+        changes.append({"path": second, "content": None, "reason": "It is in the first file now."})
+    return {"changes": changes}
 
 
 class StandIn:
@@ -76,40 +113,52 @@ class StandIn:
             def _claude(self, asked: dict[str, Any]) -> None:
                 model = asked.get("model", NAME)
                 usage = {"input_tokens": 1, "output_tokens": 1}
+                messages = asked.get("messages") or []
+                offered = {tool.get("name") for tool in asked.get("tools") or [] if isinstance(tool, dict)}
+                last = messages[-1].get("content") if messages else None
+                returned = isinstance(last, list) and any(
+                    isinstance(part, dict) and part.get("type") == "tool_result" for part in last
+                )
+                block: dict[str, Any] = {"type": "text", "text": ANSWER}
+                # Claude Code with --json-schema has the model call a tool with the answer, then answer its result
+                if STRUCTURED in offered and not returned:
+                    question = consolidation(messages)
+                    if question is None:
+                        unknown.append("a structured answer to something other than memloft consolidate")
+                    else:
+                        block = {"type": "tool_use", "id": f"toolu_{time.time_ns()}", "name": STRUCTURED}
+                        block["input"] = settle(question)
+                tool = block["type"] == "tool_use"
+                stop = "tool_use" if tool else "end_turn"
                 message = {
                     "id": f"msg_{time.time_ns()}",
                     "type": "message",
                     "role": "assistant",
                     "model": model,
-                    "content": [{"type": "text", "text": ANSWER}],
-                    "stop_reason": "end_turn",
+                    "content": [block],
+                    "stop_reason": stop,
                     "stop_sequence": None,
                     "usage": usage,
                 }
                 if not asked.get("stream"):
                     self._json(message)
                     return
+                if tool:
+                    start = block | {"input": {}}
+                    delta = {"type": "input_json_delta", "partial_json": json.dumps(block["input"])}
+                else:
+                    start, delta = block | {"text": ""}, {"type": "text_delta", "text": block["text"]}
                 self._events(
                     [
                         ("message_start", {"type": "message_start", "message": message | {"content": []}}),
-                        (
-                            "content_block_start",
-                            {"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": ""}},
-                        ),
-                        (
-                            "content_block_delta",
-                            {
-                                "type": "content_block_delta",
-                                "index": 0,
-                                "delta": {"type": "text_delta", "text": ANSWER},
-                            },
-                        ),
+                        ("content_block_start", {"type": "content_block_start", "index": 0, "content_block": start}),
+                        ("content_block_delta", {"type": "content_block_delta", "index": 0, "delta": delta}),
                         ("content_block_stop", {"type": "content_block_stop", "index": 0}),
                         (
                             "message_delta",
                             {
                                 "type": "message_delta",
-                                "delta": {"stop_reason": "end_turn"},
+                                "delta": {"stop_reason": stop},
                                 "usage": {"output_tokens": 1},
                             },
                         ),
@@ -121,12 +170,15 @@ class StandIn:
                 model = asked.get("model", NAME)
                 base = {"id": f"chatcmpl-{time.time_ns()}", "created": int(time.time()), "model": model}
                 usage = {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2}
+                # Copilot CLI asks for memloft consolidate's answer in the text
+                question = consolidation(asked.get("messages") or [])
+                answer = ANSWER if question is None else json.dumps(settle(question))
                 if not asked.get("stream"):
-                    choice = {"index": 0, "message": {"role": "assistant", "content": ANSWER}, "finish_reason": "stop"}
+                    choice = {"index": 0, "message": {"role": "assistant", "content": answer}, "finish_reason": "stop"}
                     self._json(base | {"object": "chat.completion", "choices": [choice], "usage": usage})
                     return
                 chunk = base | {"object": "chat.completion.chunk"}
-                delta = {"role": "assistant", "content": ANSWER}
+                delta = {"role": "assistant", "content": answer}
                 self._events(
                     [
                         (None, chunk | {"choices": [{"index": 0, "delta": delta, "finish_reason": None}]}),
