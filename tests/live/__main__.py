@@ -25,6 +25,7 @@ from pathlib import Path
 
 import claude_code
 import copilot_cli
+import stand_in
 from machines import URL, Agent, ModelLog, Results, World, afterwards
 from scenarios import TOGETHER, Found, every
 
@@ -117,7 +118,8 @@ def main() -> int:
     parser.add_argument(
         "--model-url",
         default="http://localhost:8000/v1",
-        help="the model, at an OpenAI-style API, and for Claude Code at Claude's API too",
+        help="the model, at an OpenAI-style API, and for Claude Code at Claude's API too. stand-in: a server in the "
+        "test that gives every request a fixed answer",
     )
     parser.add_argument("--model", help="its name. Without it, the first one that the API lists")
     parser.add_argument("--copilot", default="copilot", help="the copilot command, if it isn't on the PATH")
@@ -146,7 +148,8 @@ def main() -> int:
         if command is None:
             raise SystemExit(f"there is no {name}: install {TITLES[agent]}, or say where it is with {option}")
         commands[agent] = command
-    log = ModelLog(args.model_url.rstrip("/"))
+    standing_in = stand_in.StandIn() if args.model_url == "stand-in" else None
+    log = ModelLog(standing_in.url if standing_in else args.model_url.rstrip("/"))
     try:
         with urllib.request.urlopen(f"{log.url}/models", timeout=30) as answer:
             model = args.model or json.load(answer)["data"][0]["id"]
@@ -175,6 +178,11 @@ def main() -> int:
     if own_files() != before:
         print("FAIL your own files changed during the test: look at ~/.copilot, ~/.claude and ~/.memloft")
         failed.append("your own files")
+    if standing_in and standing_in.unknown:
+        print(
+            f"FAIL the stand-in model was asked what it has no answer to: {', '.join(sorted(set(standing_in.unknown)))}"
+        )
+        failed.append("the stand-in")
     print(f"\nFailed: {'; '.join(failed)}" if failed else "\nmemloft passed")
     return 1 if failed else 0
 
