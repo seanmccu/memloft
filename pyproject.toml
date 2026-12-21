@@ -1,7 +1,7 @@
 [project]
 name = "memloft"
 # The maintainer picks each version
-version = "0.1.0"
+version = "0.2.0"
 description = "Back up Claude Code's memories, sync them across your machines, and consolidate what each one learned, through a private git repo of your own"
 readme = "README.md"
 license = "MIT"
