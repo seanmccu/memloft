@@ -1,5 +1,16 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "description": "Dependency update PRs: the shared rules in field-notes (one weekly run, each version at least 14 days old, grouped by what moves together, GitHub Actions pinned by commit).",
-  "extends": ["github>seanmccu/field-notes"]
+  "description": "Dependency update PRs: the shared rules in field-notes (one weekly run, each version at least 14 days old, grouped by what moves together, GitHub Actions pinned by commit). ignorePaths is config:recommended's without **/tests/**, which it replaces, so that the agents the live test pins in tests/live/agents are updated too; nothing else under tests/ is a dependency file.",
+  "extends": ["github>seanmccu/field-notes"],
+  "ignorePaths": [
+    "**/node_modules/**",
+    "**/bower_components/**",
+    "**/vendor/**",
+    "**/examples/**",
+    "**/__tests__/**",
+    "**/test/**",
+    "**/__fixtures__/**",
+    "**/.mise/locks/**",
+    "**/.config/mise/locks/**"
+  ]
 }

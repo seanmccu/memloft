@@ -1,0 +1,9 @@
+{
+  "name": "memloft-live-test-agents",
+  "description": "The coding agents the live test runs in CI, at fixed versions: tests/live/install_agents.py installs them, package-lock.json pins them with their checksums, and Renovate updates both.",
+  "private": true,
+  "dependencies": {
+    "@anthropic-ai/claude-code": "2.1.337",
+    "@github/copilot": "1.0.121"
+  }
+}

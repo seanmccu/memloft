@@ -11,6 +11,8 @@
   - Syncs GitHub Copilot CLI's instructions and skills, if you turn it on ([#120](https://github.com/seanmccu/memloft/pull/120))
   - `memloft init` and `memloft join` ask which other agents to sync, or take them from `--agents` ([#123](https://github.com/seanmccu/memloft/pull/123), [#142](https://github.com/seanmccu/memloft/pull/142))
   - Copilot CLI's own hooks run memloft too, once `memloft hooks install` has added them ([#121](https://github.com/seanmccu/memloft/pull/121))
+- Bugfixes
+  - A memory repo that doesn't answer no longer holds up each session for a minute: memloft stops a fetch or push after 20 seconds ([#163](https://github.com/seanmccu/memloft/pull/163))
 
 ## 0.1.0 - 2026-12-19
 

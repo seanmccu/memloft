@@ -1,9 +1,10 @@
 import subprocess
+import time
 from pathlib import Path
 
 import pytest
 
-from memloft.git import Finder, GitError, hide, look, run, tracked
+from memloft.git import Finder, GitError, NoAnswer, hide, look, run, tracked
 from memloft.projects import Checkout, Location, Reason
 
 URL = "https://github.com/you/app.git"
@@ -30,6 +31,18 @@ def app(tmp_path: Path) -> Path:
     git(checkout, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "--allow-empty", "-m", "start")
     git(checkout, "remote", "add", "origin", URL)
     return checkout
+
+
+def test_a_command_that_gets_no_answer_is_stopped(tmp_path: Path, silent: str) -> None:
+    start = time.monotonic()
+    with pytest.raises(NoAnswer, match="^git ls-remote got no answer within 1 seconds$"):
+        run(tmp_path, ["ls-remote", silent], timeout=1)
+    # Stopped with git-remote-http, which it started: otherwise its output would stay open, and this would wait for it
+    assert time.monotonic() - start < 10
+
+
+def test_a_command_that_answers_in_time_is_not_stopped(app: Path) -> None:
+    assert run(app, ["rev-parse", "--is-inside-work-tree"], timeout=30).stdout.strip() == b"true"
 
 
 def test_a_checkout(app: Path) -> None:
@@ -125,7 +138,7 @@ def test_without_git_it_says_so(tmp_path: Path, monkeypatch: pytest.MonkeyPatch)
     def missing(*arguments: object, **options: object) -> None:
         raise FileNotFoundError
 
-    monkeypatch.setattr(subprocess, "run", missing)
+    monkeypatch.setattr(subprocess, "Popen", missing)
     with pytest.raises(GitError, match="git isn't installed"):
         look(str(tmp_path))
 

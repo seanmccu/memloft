@@ -1,5 +1,5 @@
-# CI for memloft: runs on every pull request, whatever branch it goes into, and on every push to main and to
-# feature/** branches. Actions are pinned by commit, tools by exact version.
+# CI for memloft: runs on every pull request, whatever branch it goes into, on every push to main and to feature/**
+# branches, and weekly on main. Actions are pinned by commit, tools by exact version.
 name: CI
 
 on:
@@ -8,6 +8,9 @@ on:
   # PRs that pass on their own can still break each other.
   push:
     branches: [main, "feature/**"]
+  # Weekly, on main: the live test with the newest agents, to show when an agent's update breaks memloft
+  schedule:
+    - cron: "0 9 * * 1"
   workflow_dispatch:
 
 permissions:
@@ -90,11 +93,71 @@ jobs:
           tar -xzf "$RUNNER_TEMP/$tarball" -C "$RUNNER_TEMP" gitleaks
           "$RUNNER_TEMP/gitleaks" git --redact --no-banner --verbose .
 
+  live:
+    # The live test (tests/live): every scenario in Copilot CLI and Claude Code, with the stand-in model, against the
+    # wheel. On pull requests into main, with the agents pinned in tests/live/agents; weekly on main, with the newest
+    # ones, to show when an agent's update breaks memloft. Skipped otherwise: pull requests into feature/** and pushes.
+    name: "Live test (${{ matrix.system }}${{ github.event_name == 'schedule' && ', newest agents' || '' }})"
+    if: github.event_name == 'schedule' || (github.event_name == 'pull_request' && github.base_ref == 'main')
+    strategy:
+      fail-fast: false
+      matrix:
+        system: [linux, windows, macos]
+    runs-on: ${{ fromJSON('{"linux":"ubuntu-24.04","windows":"windows-latest","macos":"macos-latest"}')[matrix.system] }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: 0.13.10
+          enable-cache: false
+      # Claude Code's npm package needs Node.js 22 or later, which a runner may not have
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      # Prints each agent's version in the log, and their programs for the next steps
+      - name: The agents
+        id: agents
+        env:
+          NEWEST: ${{ github.event_name == 'schedule' && '--newest' || '' }}
+        run: uv run --locked python tests/live/install_agents.py "$RUNNER_TEMP/agents" $NEWEST >> "$GITHUB_OUTPUT"
+      - name: The wheel
+        id: wheel
+        run: |
+          uv build --wheel -o "$RUNNER_TEMP/wheels"
+          echo "wheel=$RUNNER_TEMP/wheels/$(cd "$RUNNER_TEMP/wheels" && ls memloft-*.whl)" >> "$GITHUB_OUTPUT"
+      - name: Every scenario, in both agents, with the stand-in
+        timeout-minutes: 45
+        env:
+          CLAUDE: ${{ steps.agents.outputs.claude }}
+          COPILOT: ${{ steps.agents.outputs.copilot }}
+          WHEEL: ${{ steps.wheel.outputs.wheel }}
+        run: uv run --locked python tests/live run --model-url stand-in --memloft "$WHEEL" --claude "$CLAUDE" --copilot "$COPILOT"
+      # A scenario that fails keeps its folder: in C:\ on Windows, in the temp folder elsewhere
+      - name: Where the scenarios' folders are
+        id: folders
+        if: failure()
+        working-directory: tests/live
+        run: uv run --locked python -c "from machines import where; print(f'folders={where() / \"memloft-live-test-*\"}')" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure() && steps.folders.outputs.folders
+        with:
+          name: failed-scenarios-${{ matrix.system }}
+          path: ${{ steps.folders.outputs.folders }}
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 14
+
   # The one check main's ruleset requires: it passes only when every job above passed or was skipped, so adding a
   # job here needs no change to the ruleset.
   all:
     name: "memloft: all checks"
-    needs: [python, secrets]
+    needs: [python, secrets, live]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
