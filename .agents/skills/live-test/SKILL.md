@@ -38,6 +38,9 @@ It doesn't cover Claude Code's notes, `memloft consolidate`, or the check that t
   Messages API at the same address too (`/v1/messages`), as vLLM and llama.cpp's server have. The agents run offline
   and need no subscription or sign-in. Each request goes through a logger in the script, which fails the test if
   another model was asked.
+- **Or no model:** `--model-url stand-in` starts a stand-in in the test, which gives every request a fixed answer. Every
+  `PASS` and `FAIL` holds with it, since they are about memloft, and a run takes a few minutes. The `yes` and `no` lines
+  mean nothing with it. Use it to check a change quickly, and the real model before a release.
 
 ## Run it
 
@@ -52,7 +55,7 @@ on one computer are fine: each world has a folder of its own.
 
 - **`PASS` and `FAIL`** are about memloft. Any `FAIL` is a bug, in memloft or in the test. That scenario's folder
   stays, and the end of the run names every scenario that failed.
-- **`yes` and `no`** are about the model. A `no` isn't a failure: whether the model uses a skill is up to it, and Copilot
+- **`yes` and `no`** are about the model, and mean nothing with the stand-in. A `no` isn't a failure: whether the model uses a skill is up to it, and Copilot
   CLI can't show what a hook says, so memloft can only ask the model to
   [tell the user](../../../docs/design.md#copilot-clis-hooks). Report how often it did.
 

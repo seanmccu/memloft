@@ -29,8 +29,9 @@ The tests fail if they cover less than 95% of the lines and branches. To run onl
 `uv run pytest tests/test_sync.py --no-cov`.
 
 `uv run python tests/live run` tests memloft in the real Copilot CLI and Claude Code, with a model of your own: a set of
-scenarios in `tests/live/scenarios`, which `uv run python tests/live list` describes. `--agent` picks one agent, and
-`--only` one scenario. CI doesn't run it. The steps are in [live-test](.agents/skills/live-test/SKILL.md).
+scenarios in `tests/live/scenarios`, which `uv run python tests/live list` describes. `--agent` picks one agent,
+`--only` one scenario, and `--model-url stand-in` runs it without a model. CI doesn't run it. The steps are in
+[live-test](.agents/skills/live-test/SKILL.md).
 
 CI (`.github/workflows/ci.yml`) runs the same checks on Linux, Windows and macOS, plus a secret scan, on every pull
 request into any branch and on every push to `main`. One job, `memloft: all checks`, passes only when all the others
