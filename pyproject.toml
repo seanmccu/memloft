@@ -44,8 +44,9 @@ exclude-newer = "14 days"
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 # In parallel, one worker per CPU, with no cap: most of the time goes to starting git, which is slow on Windows. On a
-# PC with 24 CPUs, 24 workers take half as long as 8 (2 minutes, not 4).
-addopts = "-q -n auto --cov=memloft"
+# PC with 24 CPUs, 24 workers take half as long as 8 (2 minutes, not 4). worksteal: some tests take a minute and most
+# take none, so a worker with nothing left takes tests that wait for another one.
+addopts = "-q -n auto --dist worksteal --cov=memloft"
 
 [tool.coverage.run]
 branch = true
