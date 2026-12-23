@@ -311,7 +311,6 @@ def test_a_fetch_that_gets_no_answer_is_stopped(first: Machine, silent: str, mon
 def test_a_push_that_gets_no_answer_stops_the_sync_without_asking_again(
     first: Machine, second: Machine, silent: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(working_copy, "NETWORK_SECONDS", 1)
     first.put("new.md", "new")
     git(first.home.repo, "config", "remote.origin.pushurl", silent)
     fetches = 0
@@ -321,10 +320,13 @@ def test_a_push_that_gets_no_answer_stops_the_sync_without_asking_again(
         nonlocal fetches
         fetches += 1
         fetch(self)
+        # From here on, for the push: on a busy computer, a fetch that works can take longer than this
+        patch.setattr(working_copy, "NETWORK_SECONDS", 1)
 
-    monkeypatch.setattr(WorkingCopy, "fetch", counted)
-    with pytest.raises(NoAnswer, match="^git push got no answer within 1 seconds$"):
-        first.sync()
+    with monkeypatch.context() as patch:
+        patch.setattr(WorkingCopy, "fetch", counted)
+        with pytest.raises(NoAnswer, match="^git push got no answer within 1 seconds$"):
+            first.sync()
     assert fetches == 1  # the pull's: not another after the push, which would only wait as long again
     # Once the repo answers again, the next sync pushes what waited
     git(first.home.repo, "config", "--unset", "remote.origin.pushurl")
