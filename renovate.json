@@ -1,7 +1,7 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "description": "Dependency update PRs: the shared rules in field-notes (one weekly run, each version at least 14 days old, grouped by what moves together, GitHub Actions pinned by commit). ignorePaths is config:recommended's without **/tests/**, which it replaces, so that the agents the live test pins in tests/live/agents are updated too; nothing else under tests/ is a dependency file.",
-  "extends": ["github>seanmccu/field-notes"],
+  "description": "Dependency update PRs: one weekly run, each version at least 14 days old, grouped by what moves together, GitHub Actions pinned by commit. The rules are all in this file, since a public repo can't use a preset from a private one. ignorePaths is config:recommended's without **/tests/**, which it replaces, so that the agents the live test pins in tests/live/agents are updated too; nothing else under tests/ is a dependency file.",
+  "extends": ["config:recommended", "schedule:weekly", "helpers:pinGitHubActionDigests"],
   "ignorePaths": [
     "**/node_modules/**",
     "**/bower_components/**",
@@ -12,5 +12,40 @@
     "**/__fixtures__/**",
     "**/.mise/locks/**",
     "**/.config/mise/locks/**"
+  ],
+  "timezone": "America/Chicago",
+  "minimumReleaseAge": "14 days",
+  "internalChecksFilter": "strict",
+  "prHourlyLimit": 0,
+  "labels": ["dependencies"],
+  "osvVulnerabilityAlerts": true,
+  "vulnerabilityAlerts": {
+    "labels": ["dependencies", "security"]
+  },
+  "lockFileMaintenance": {
+    "enabled": true
+  },
+  "packageRules": [
+    {
+      "description": "Digest updates have no release date, so the 14-day minimum can't be checked for them. They come monthly, so a rebuilt image isn't a new pull request every week.",
+      "matchDatasources": ["docker"],
+      "matchUpdateTypes": ["digest"],
+      "minimumReleaseAgeBehaviour": "timestamp-optional",
+      "schedule": ["* 0-3 1 * *"],
+      "updateNotScheduled": false
+    },
+    {
+      "description": "CI's actions: one pull request, majors included (CI on the pull request is the test), so one action's minor and major never come as two.",
+      "matchManagers": ["github-actions"],
+      "groupName": "CI actions",
+      "separateMajorMinor": false
+    },
+    {
+      "description": "uv in the workflows and the build backend (uv_build, which Renovate matches as uv-build) move together, so CI never builds with one uv and another backend.",
+      "matchPackageNames": ["astral-sh/uv", "uv-build"],
+      "matchFileNames": [".github/workflows/**", "pyproject.toml"],
+      "groupName": "uv",
+      "separateMajorMinor": false
+    }
   ]
 }
