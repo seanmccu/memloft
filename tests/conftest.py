@@ -1,4 +1,5 @@
 import io
+import logging
 import re
 import shutil
 import socket
@@ -9,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from memloft import lock, machine_sync, setup
+from memloft import lock, log, machine_sync, setup
 from memloft.home import Home
 from memloft.machine_sync import Outlook, Report, Scope, State
 from memloft.notes import gather
@@ -60,6 +61,26 @@ class Terminal(io.StringIO):
                 line = text + line[len(text) :]
             lines.append(line.rstrip())
         return "\n".join(lines).rstrip("\n")
+
+
+@pytest.fixture(autouse=True)
+def nothing_hidden(monkeypatch: pytest.MonkeyPatch) -> None:
+    """What one test keeps out of the log is nothing to the next."""
+    monkeypatch.setattr(log, "_hidden", [])
+
+
+@pytest.fixture
+def logged() -> Iterator[Callable[[], str]]:
+    """What memloft has logged so far in this test, as its log has it."""
+    stream = io.StringIO()
+    handler = logging.StreamHandler(stream)
+    handler.setFormatter(log.Formatter())
+    logger = logging.getLogger("memloft")
+    logger.addHandler(handler)
+    logger.setLevel(logging.DEBUG)
+    yield stream.getvalue
+    logger.removeHandler(handler)
+    logger.setLevel(logging.NOTSET)
 
 
 @pytest.fixture

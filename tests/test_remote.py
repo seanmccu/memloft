@@ -69,6 +69,7 @@ def test_a_url_without_a_secret_is_not_taken_for_one(url: str) -> None:
 class Answer(BytesIO):
     def __init__(self, content_type: str) -> None:
         super().__init__()
+        self.status = 200
         self.headers = Message()
         self.headers["Content-Type"] = content_type
 

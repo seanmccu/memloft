@@ -4,7 +4,7 @@ import json
 from collections.abc import Mapping
 from typing import Any
 
-from memloft import asking
+from memloft import asking, log
 from memloft.agents import CLAUDE_CODE
 from memloft.proposals import AskError
 
@@ -38,5 +38,6 @@ def ask(command: str, prompt: str, schema: Mapping[str, Any]) -> Any:
     except (ValueError, KeyError, TypeError, AttributeError) as e:
         raise AskError(f"Claude Code failed: {asking.why(done)}") from e
     if failed or found is None:
+        log.hide(str(said or ""))  # it can quote a note
         raise AskError(f"Claude Code failed: {said or answer.get('subtype') or 'it gave no answer'}")
     return found
