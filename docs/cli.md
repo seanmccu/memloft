@@ -33,14 +33,15 @@ From then on, the commands that work on Claude Code's files work on that agent's
 |---|---|
 | `--config FILE` | reads this settings file instead of `~/.memloft/config.toml` |
 | `--quiet` | prints only problems: errors, warnings and conflicts |
+| `--verbose` | shows what memloft does as it happens: the lines of [its log](#the-log), on standard error |
 | `--version` | prints `memloft <version>` and exits |
 | `--help` | prints the help, for memloft or for one command, and exits |
 
 They work before or after the command: `memloft --quiet sync` and `memloft sync --quiet` are the same. An option can't be
 shortened: `--quie` is an error.
 
-`--config` changes which settings are read, not where memloft keeps its working copy and its record of the last sync:
-those stay in `~/.memloft`. If the settings name a different memory repo than the working copy came from, memloft
+`--config` changes which settings are read, not where memloft keeps its working copy, its record of the last sync and
+its logs: those stay in `~/.memloft`. If the settings name a different memory repo than the working copy came from, memloft
 stops with an error.
 
 memloft looks for Claude Code's files only in `~/.claude`. If the environment variable `CLAUDE_CONFIG_DIR` names another
@@ -92,14 +93,32 @@ version. Scripts use `--json` or the exit code.
 
 In a terminal, `init`, `join`, `sync`, `status`, `diff` and `consolidate` show what they are doing once they have run for
 about a second, such as `memloft: fetching the memory repo... 2s`. It is one line that changes, and it is gone when the
-command is done. It goes to standard error, and only when that is a terminal. `--quiet` and `--json` turn it off, and the
-hooks never show it.
+command is done. It goes to standard error, and only when that is a terminal. `--quiet`, `--json` and `--verbose` turn it
+off, and the hooks never show it.
 
 `--json` is on `status`, `config` and `hooks status`. It prints one JSON object, in UTF-8, and nothing else on standard
 output, and `--quiet` doesn't hide it. The exit code is the same as without it. On an error, standard output is empty.
 
 In the JSON, every field listed here is always there, `null` or an empty list when there is nothing to say. A script
 should ignore fields it doesn't know. Times are in UTC, such as `2026-12-14T18:30:00Z`.
+
+### The log
+
+Every command, and every run of a hook, writes a log to `~/.memloft/logs/<date>-<time>-<command>-<process ID>.log`, such
+as `20261214-183000-sync-4242.log`. A hook's is named `hooks-run`. A command that exits with 1 ends with where its log is,
+on standard error: `memloft: the log is ...`. If the log can't be written, a command warns and carries on.
+
+- **What is in it:** the command and memloft's version, each program memloft ran, with its arguments, its exit code and how
+  long it took, the web request that asks whether the memory repo is private, each file a sync changed, what was printed,
+  and where an error nobody expected came from. So it names folders, projects and notes, and the memory repo.
+- **What never is:** the text of a note or of any other file memloft syncs, a password or token, and what a program was
+  given, in its environment too, or printed. What `diff` and `config` print isn't in it, and neither are an agent's own
+  words when `consolidate` fails. The error of a git or gh command that failed is.
+- **How many are kept:** the newest 10 of each command, and 200 of the hooks, which run after every turn. The times are the
+  computer's.
+
+`--verbose` shows the log's lines on standard error as they happen. The environment variable `MEMLOFT_DEBUG=1` does the
+same where no option can be given, as in a hook. The format of the log can change in any version.
 
 ## The commands
 
@@ -459,6 +478,9 @@ nothing.
   warns the user of projects whose notes are [in their Claude account](design.md#notes-in-the-users-claude-account).
 - **Claude Code stops waiting** for it after 60 seconds. The next sync finishes what was cut off. Running
   `hooks install` again keeps a `timeout` the user changed. The same goes for Copilot CLI and its `timeoutSec`.
+- **It leaves [a log](#the-log),** also of a sync that failed and that the user isn't told of again. The last line is
+  `exit 0`, unless the agent stopped it before it was done. An event that does nothing leaves none. With `MEMLOFT_DEBUG=1`
+  in the agent's environment, it also writes the log's lines to standard error.
 - **For Copilot CLI,** both events do the same, and the answer is in its own format. It names only files in `~/.copilot`
   and `~/.agents`, and skills too, since Copilot CLI has read them by then. Copilot CLI shows the user nothing a hook
   says, so at `SessionStart` memloft asks the model to pass on errors and new conflicts. After `Stop`, it answers
@@ -496,6 +518,7 @@ folders = ["~/git", "~/work"]
 - **Environment variables** are named `MEMLOFT_<TABLE>_<KEY>`. Table names are one word, so each variable names exactly
   one setting. A list is separated the way `PATH` is: `;` on Windows, `:` elsewhere. `true` and `false` are written
   that way. An empty variable counts as not set.
+- **`MEMLOFT_DEBUG`** isn't a setting: any value but `0` shows [the log](#the-log) as it happens.
 - **Paths** are full paths, or start with `~`. Any other path in `checkouts.folders` is an error.
 - **A key memloft doesn't know,** an agent it doesn't know in `sync.agents` or `consolidate.agent`, something it can't share in
   `sync.across_agents`, or a folder in `checkouts.folders` that

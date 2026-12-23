@@ -220,6 +220,9 @@ memloft config              # the settings, and where each one came from
 memloft hooks install       # turn automatic sync on; also: remove, status
 ```
 
+Add `--verbose` to see what a command does as it happens. Every run also leaves a log in `~/.memloft/logs`, without the
+text of your notes, and a command that fails says where its log is.
+
 Every command and option, exit codes and `--json`: [cli.md](https://github.com/seanmccu/memloft/blob/main/docs/cli.md).
 
 ## Settings

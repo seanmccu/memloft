@@ -19,6 +19,9 @@ Then run `memloft sync`. If it fails, it says why.
   it, so memloft asks its model to tell you when a session starts. `memloft sync` shows it again. If the memory
   repo doesn't answer within 20 seconds, memloft stops trying, so a session never waits longer for it, and tries
   again at the next sync.
+- **To see what a hook did,** look in `~/.memloft/logs`: each run leaves a file there with `hooks-run` in its name. It has
+  the git commands it ran and why a sync failed. With no such file from today, the agent isn't running the hooks. See
+  [cli.md](cli.md#the-log).
 - **`CLAUDE_CONFIG_DIR` or `COPILOT_HOME` is set:** memloft only looks in `~/.claude` and `~/.copilot`, and warns you.
   It doesn't sync what is in another folder.
 - **Copilot CLI's files don't sync:** add it to `sync.agents`, then run `memloft sync` and `memloft hooks install`.
@@ -144,4 +147,6 @@ that only one side has ends up on both.
 
 ## Asking for help
 
-Open an issue. [CONTRIBUTING.md](../CONTRIBUTING.md) says what to put in it, and what to leave out.
+Open an issue, with the log of the command that failed: its last line says where that is. For a hook, it is the newest file
+with `hooks-run` in its name in `~/.memloft/logs`. [CONTRIBUTING.md](../CONTRIBUTING.md) says what else to put in it, and
+what to leave out.

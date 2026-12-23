@@ -3,6 +3,9 @@
 - **Bug reports and questions** are welcome, as an issue. Say which system you use, and paste what the command printed.
   `memloft status` and `memloft config` help too, but they name your projects, your folders and your memory repo, so
   take out what you don't want to share.
+- **Attach the log** of a command that failed: its last line says where that is. A hook's is in `~/.memloft/logs`. It has
+  the commands memloft ran and what it printed. It has no text of your notes and no password, but it names your notes,
+  projects, folders and memory repo, so look through it first. [cli.md](docs/cli.md#the-log) says what is in it.
 - **Small fixes** are welcome as a pull request right away.
 - **Anything larger** starts as an issue, so you don't write something that doesn't fit. What is planned is in the
   [open issues](https://github.com/seanmccu/memloft/issues).

@@ -5,6 +5,7 @@ import re
 import shutil
 import socket
 import subprocess
+import sys
 from collections.abc import Callable
 from dataclasses import replace
 from importlib.metadata import version
@@ -13,6 +14,7 @@ from typing import Any
 
 import pytest
 from conftest import Terminal
+from test_claude_code import fake
 from test_cloud_memory import put_record
 
 from memloft import __version__, cli, hook_state, lock, machine_sync
@@ -20,6 +22,7 @@ from memloft.cli import main
 from memloft.consolidate import Done
 from memloft.git import GitError
 from memloft.home import Home
+from memloft.log import HOOK, KEEP, KEEP_HOOKS
 from memloft.machine_sync import STARTED_OVER
 from memloft.projects import Reason, folder_name, full_folder_name
 from memloft.proposals import CLAUDE_MD, Proposals, Task
@@ -32,6 +35,7 @@ def home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """An empty home folder, with none of this machine's own memloft settings."""
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv("USERPROFILE", str(tmp_path))
+    monkeypatch.delenv("MEMLOFT_DEBUG", raising=False)
     monkeypatch.delenv("MEMLOFT_REPO_URL", raising=False)
     monkeypatch.delenv("MEMLOFT_MACHINE_NAME", raising=False)
     monkeypatch.delenv("MEMLOFT_CHECKOUTS_FOLDERS", raising=False)
@@ -44,9 +48,27 @@ def home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 def write_config(home: Path, text: str) -> Path:
     path = home / ".memloft" / "config.toml"
-    path.parent.mkdir()
+    path.parent.mkdir(exist_ok=True)
     path.write_text(text, encoding="utf-8")
     return path
+
+
+def logs(home: Path, command: str = "*") -> list[Path]:
+    return sorted(Home(home).logs.glob(f"{'?' * 15}-{command}-*.log"))
+
+
+def log_text(home: Path, command: str = "*") -> str:
+    return "".join(path.read_text(encoding="utf-8") for path in logs(home, command))
+
+
+def error(home: Path, text: str) -> str:
+    """What the only command so far says as it fails."""
+    (path,) = logs(home)
+    return f"memloft: error: {text}\nmemloft: the log is {path}\n"
+
+
+def bug(*_: object) -> int:
+    raise KeyError("gone")
 
 
 def test_the_version_is_the_installed_packages() -> None:
@@ -173,7 +195,7 @@ def test_an_error_goes_to_stderr_and_exits_with_1(home: Path, capsys: pytest.Cap
     assert main(["config", "--json"]) == 1
     out, err = capsys.readouterr()
     assert out == ""
-    assert err == f"memloft: error: {path}: repo.url must be text, in quotes\n"
+    assert err == error(home, f"{path}: repo.url must be text, in quotes")
 
 
 def test_a_warning_goes_to_stderr_and_memloft_carries_on(home: Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -244,7 +266,7 @@ def test_status_without_git_is_an_error(
     claude_folder(home, home)
     monkeypatch.setenv("PATH", str(home))  # a folder without git in it
     assert main(["status"]) == 1
-    assert capsys.readouterr() == ("", "memloft: error: git isn't installed, or isn't on the PATH\n")
+    assert capsys.readouterr() == ("", error(home, "git isn't installed, or isn't on the PATH"))
 
 
 def test_every_reason_has_words() -> None:
@@ -419,8 +441,8 @@ def test_setting_up_with_a_public_repo_is_an_error(
 ) -> None:
     monkeypatch.setattr(cli, "why_not_private", lambda url: "it is public")
     assert main([command, URL]) == 1
-    assert capsys.readouterr() == ("", "memloft: error: it is public\n")
-    assert not (home / ".memloft").exists()
+    assert capsys.readouterr() == ("", error(home, "it is public"))
+    assert [path.name for path in (home / ".memloft").iterdir()] == ["logs"]
 
 
 def test_init_refuses_a_url_the_environment_overrules(
@@ -522,7 +544,8 @@ def test_a_sync_that_waits_for_another_says_so_on_a_line_of_its_own(
         assert main(["sync"]) == 1
     assert terminal.steps()[-1] == "waiting for another memloft"
     assert terminal.screen() == (
-        "memloft: waiting for another memloft on this machine to finish\nmemloft: error: still waiting"
+        "memloft: waiting for another memloft on this machine to finish\nmemloft: error: still waiting\n"
+        f"memloft: the log is {logs(home, 'sync')[0]}"
     )
 
 
@@ -533,7 +556,8 @@ def test_these_commands_need_a_machine_that_is_set_up(
     assert main([command]) == 1
     out, err = capsys.readouterr()
     assert out == "" and "isn't set up yet. Run memloft init <repo-url>" in err
-    assert list(home.iterdir()) == []
+    assert [path.name for path in home.rglob("*") if path.is_dir()] == [".memloft", "logs"]
+    assert [path for path in home.rglob("*") if path.is_file()] == logs(home, command)
 
 
 def test_sync_status_and_diff(home: Path, memory_repo: Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -1328,7 +1352,7 @@ def test_stopping_at_the_question_changes_nothing(
     answer(monkeypatch)
     monkeypatch.setattr(cli, "says_yes", lambda question: (_ for _ in ()).throw(KeyboardInterrupt))
     assert main(["join", URL, "--no-hooks"]) == cli.STOPPED
-    assert sorted(path.name for path in (second / ".memloft").iterdir()) == []
+    assert [path.name for path in (second / ".memloft").iterdir()] == ["logs"]
 
 
 def test_sharing_can_be_chosen_without_a_question_and_with_one_agent(
@@ -1665,3 +1689,245 @@ def test_notes_in_the_cloud_are_left_alone_with_a_warning_until_they_are_back(
         notes = {path.name: path.read_text() for path in memory(machine, "app").glob("*.md")}
         del notes["MEMORY.md"]
         assert notes == {"build.md": "from the account", "test.md": "new"}
+
+
+def test_a_command_that_passes_leaves_a_log_of_what_it_did(
+    home: Path, memory_repo: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main(["init", URL, "--no-hooks"]) == 0
+    assert capsys.readouterr().err == ""  # only a command that failed names its log
+    (path,) = logs(home, "init")
+    lines = path.read_text(encoding="utf-8").splitlines()
+    assert f" INFO memloft {__version__}, Python 3." in lines[0] and lines[0].endswith(
+        f": memloft init {URL} --no-hooks"
+    )
+    assert any(
+        " DEBUG ran git -C " in line and " push --quiet " in line and ": exit 0 after " in line for line in lines
+    )
+    assert any(line.endswith(f" INFO Set up the memory repo {URL} with 0 notes from 0 projects.") for line in lines)
+    assert lines[-1].endswith(" INFO exit 0")
+    if os.name != "nt":
+        assert (Home(home).root.stat().st_mode & 0o777, path.parent.stat().st_mode & 0o777) == (0o700, 0o700)
+
+
+def test_a_command_that_fails_says_where_its_log_is(home: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    write_config(home, "[repo")
+    assert main(["status", "--quiet"]) == 1
+    (path,) = logs(home)
+    error, where = capsys.readouterr().err.splitlines()
+    assert error.startswith("memloft: error: ") and where == f"memloft: the log is {path}"
+    assert f" INFO {error}\n" in path.read_text(encoding="utf-8")
+
+
+def test_an_error_nobody_expected_leaves_its_traceback_in_the_log(
+    home: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(cli, "run", bug)
+    assert main(["config"]) == 1
+    assert capsys.readouterr().err == error(home, "KeyError: 'gone'")
+    assert "Traceback (most recent call last)" in log_text(home) and "KeyError: 'gone'" in log_text(home)
+
+
+def test_memloft_works_without_a_log_when_it_cant_be_written(
+    home: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    write_config(home, "")
+    Home(home).logs.write_text("a file, not a folder")
+    assert main(["config"]) == 0
+    assert capsys.readouterr().err.startswith("memloft: warning: can't write a log to ")
+    assert run_hook("Stop", monkeypatch, home) == 0
+    assert capsys.readouterr() == ("", "")
+    monkeypatch.setattr(cli, "run", bug)
+    assert main(["config"]) == 1
+    err = capsys.readouterr().err  # nowhere else for the traceback
+    assert "Traceback (most recent call last)" in err and "the log is" not in err
+
+
+@pytest.mark.parametrize(("command", "keep"), [("status", KEEP), (HOOK, KEEP_HOOKS)])
+def test_only_the_newest_logs_of_each_command_are_kept(
+    home: Path, command: str, keep: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    folder = Home(home).logs
+    folder.mkdir(parents=True)
+    old = [folder / f"20260101-{number:06}-{command}-1.log" for number in range(keep + 5)]
+    others = [
+        folder / name for name in ("20250101-000000-hooks-status-1.log", "20250101-000000-sync-1.log", "mine.log")
+    ]
+    for path in (*old, *others):
+        path.touch()
+    if command == HOOK:
+        run_hook("Stop", monkeypatch, home)
+    else:
+        main([command])
+    kept = logs(home, command)
+    assert len(kept) == keep and kept[:-1] == old[-(keep - 1) :]
+    assert all(path.exists() for path in others)
+
+
+def test_a_log_isnt_deleted_when_the_clock_went_back(home: Path) -> None:
+    folder = Home(home).logs
+    folder.mkdir(parents=True)
+    for number in range(KEEP):
+        (folder / f"20990101-{number:06}-config-1.log").touch()
+    assert main(["config"]) == 0
+    assert len(logs(home)) == KEEP and logs(home)[0].read_text(encoding="utf-8").endswith(" INFO exit 0\n")
+
+
+def test_the_trace_is_the_logs_lines_on_standard_error(
+    home: Path, memory_repo: Path, slow: None, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main(["init", URL]) == 0
+    capsys.readouterr()
+    for command in (["--verbose", "sync"], ["sync", "--verbose"]):
+        assert main(command) == 0
+        out, err = capsys.readouterr()
+        assert out == "Nothing to sync.\n" and "Nothing to sync." not in err  # it is on the screen already
+        assert " DEBUG ran git " in err and err.endswith(" INFO exit 0\n")
+    monkeypatch.setenv("MEMLOFT_DEBUG", "1")
+    assert main(["status", "--json"]) == 0
+    out, err = capsys.readouterr()
+    assert json.loads(out) and " INFO exit 0" in err and "MEMLOFT_DEBUG" not in err
+    assert run_hook("SessionStart", monkeypatch, home) == 0
+    out, err = capsys.readouterr()
+    assert out == "" and " INFO SessionStart, from Claude Code\n" in err and " fetch --quiet " in err
+    terminal = Terminal()
+    with monkeypatch.context() as patch:
+        patch.setattr("sys.stderr", terminal)
+        assert main(["sync"]) == 0
+    assert terminal.steps() == []  # the line that shows progress would mix with it
+    monkeypatch.setenv("MEMLOFT_DEBUG", "0")
+    assert main(["sync"]) == 0
+    assert capsys.readouterr().err == ""
+
+
+def test_a_hook_that_fails_leaves_a_log_and_prints_nothing_new(
+    home: Path, memory_repo: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    add_checkout(home, "app", {"build.md": "use make"})
+    assert main(["init", URL]) == 0
+    memory_repo.rename(home / "away.git")
+    (memory(home, "app") / "build.md").write_text("use ninja")
+    capsys.readouterr()
+    assert run_hook("Stop", monkeypatch, home) == 0
+    out, err = capsys.readouterr()
+    assert "the sync failed" in json.loads(out)["systemMessage"] and err == ""
+    assert run_hook("Stop", monkeypatch, home) == 0
+    assert capsys.readouterr() == ("", "")  # said already, and logged again
+    text = log_text(home, HOOK)
+    assert text.count(" WARNING the sync failed: git fetch failed: ") == 2
+    assert " fetch --quiet --prune origin: exit 128 after " in text and text.endswith(" INFO exit 0\n")
+
+
+@pytest.mark.parametrize("data", [b"nonsense", b'{"hook_event_name": "Stop", "cwd": "."}'])
+def test_a_hook_that_nobody_expected_to_fail_leaves_its_traceback(
+    home: Path, data: bytes, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr("memloft.hook_events.handle", bug)
+    monkeypatch.setattr("sys.stdin", io.TextIOWrapper(io.BytesIO(data)))
+    assert main(["hooks", "run"]) == 0
+    assert capsys.readouterr().err == ""
+    assert " ERROR the hook failed\nTraceback" in log_text(home, HOOK) and "nonsense" not in log_text(home)
+
+
+def test_hooks_at_the_same_time_each_leave_a_whole_log(home: Path, memory_repo: Path) -> None:
+    add_checkout(home, "app", {"build.md": "use make"})
+    assert main(["init", URL]) == 0
+    event = json.dumps({"hook_event_name": "SessionStart", "session_id": "one", "cwd": str(home / "app")}).encode()
+    # Its sync fails, since this memloft does look whether the repo is private. That is after it merged
+    hooks = [
+        subprocess.Popen(
+            [sys.executable, "-m", "memloft", "hooks", "run"], stdin=subprocess.PIPE, stdout=subprocess.PIPE
+        )
+        for _ in range(3)
+    ]
+    for hook in hooks:
+        assert hook.stdin
+        hook.stdin.write(event)
+        hook.stdin.close()
+    for hook in hooks:
+        assert hook.stdout
+        hook.stdout.read()
+        hook.stdout.close()
+        assert hook.wait() == 0
+    found = logs(home, HOOK)
+    assert len(found) == 3
+    for path in found:
+        lines = path.read_text(encoding="utf-8").splitlines()
+        assert lines[0].endswith(": memloft hooks run") and lines[-1].endswith(" INFO exit 0")
+        assert sum(": memloft hooks run" in line for line in lines) == 1
+        assert any(" fetch --quiet --prune origin: exit 0 after " in line for line in lines)
+
+
+SECRET = "made-up-5ecret"
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        f"https://{SECRET}@example.com/m.git",
+        f"https://you:{SECRET}@example.com/m.git",
+        f"https://example.com/m.git?token={SECRET}",
+        f"http://example.com/it's/{SECRET}",
+    ],
+)
+def test_a_url_that_is_refused_isnt_in_the_log(
+    home: Path, url: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("MEMLOFT_DEBUG", "1")
+    assert main(["init", url]) == 1
+    assert ": memloft init '***'\n" in log_text(home)
+    assert SECRET not in log_text(home) + "".join(capsys.readouterr())
+
+
+def test_what_is_in_the_environment_isnt_in_the_log(
+    home: Path, memory_repo: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("MADE_UP", SECRET)
+    monkeypatch.setenv("MEMLOFT_MACHINE_NAME", SECRET)
+    assert main(["init", URL]) == 0
+    assert run_hook("SessionStart", monkeypatch, home) == 0
+    for command in (["config"], ["config", "--json"]):
+        capsys.readouterr()
+        assert main(command) == 0
+        assert SECRET in capsys.readouterr().out
+    assert SECRET not in log_text(home)
+
+
+def test_a_notes_text_is_never_in_the_log(
+    home: Path, memory_repo: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Through a sync, a conflict, a diff, the hooks and a consolidation, one that works and three that don't."""
+    monkeypatch.setenv("MEMLOFT_DEBUG", "1")
+    mine, theirs = "The red key\nopens the build.", "The blue key\nopens the build."
+    for folder, note, command, code in (("first", mine, "init", 0), ("second", theirs, "join", 3)):
+        machine = use_home(home / folder, monkeypatch)
+        add_checkout(machine, "app", {"build.md": note})
+        (machine / ".claude" / "CLAUDE.md").write_text(f"{note} Always.")
+        assert main([command, URL]) == code
+    second = home / "second"
+    (memory(second, "app") / "door.md").write_text("The red key opens the door.")
+    capsys.readouterr()
+    assert main(["diff"]) == 3
+    out, traced = capsys.readouterr()
+    assert "red key" in out
+    assert run_hook("Stop", monkeypatch, second) == 0
+    assert run_hook("SessionStart", monkeypatch, second) == 0
+    assert main(["status"]) == 3
+
+    folder = "claude-code/repos/github.com/you/app/memory"
+    change = {"path": f"{folder}/door.md", "content": "The red key opens every door.", "reason": "The red key does."}
+    monkeypatch.setattr("memloft.github.open_pull_requests", lambda _: {})
+    monkeypatch.setattr("memloft.github.create", lambda *_: "https://example.com/pull/1")
+    failed = {"is_error": False, "result": f"I think that {mine}"}
+    works = {"is_error": False, "structured_output": {"changes": [change]}}
+    refused = {"is_error": False, "structured_output": {"changes": [change | {"path": "elsewhere.md"}]}}
+    for number, (answer, code) in enumerate(((failed, 1), ("The red key", 1), (refused, 1), (works, 0))):
+        (home / str(number)).mkdir()
+        command = fake(home / str(number), json.dumps(answer))
+        monkeypatch.setattr("memloft.claude_code.find", lambda command=command: command)
+        assert main(["consolidate"]) == code
+    traced += capsys.readouterr().err
+    text = log_text(home / "first") + log_text(second)
+    assert "memory/door.md" in text and "Claude Code failed: ***" in text
+    for word in ("red key", "blue key"):
+        assert word not in text
