@@ -2,7 +2,7 @@
 wrong and what is being done."""
 
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from functools import cache
 from pathlib import Path
 from shutil import which
@@ -15,7 +15,7 @@ from memloft.home import Home
 from memloft.machine_sync import Scope
 from memloft.projects import Checkout, Projects, add_checkouts, find_projects, project_key, set_apart
 from memloft.proposals import AskError
-from memloft.settings import Settings
+from memloft.settings import Settings, Source
 from memloft.sync import Side
 
 
@@ -61,6 +61,42 @@ def agents_off(home: Home, settings: Settings) -> list[Agent]:
 def agents_missing(home: Home, settings: Settings) -> list[Agent]:
     """The agents that are on, but aren't used on this machine."""
     return [agent for agent in agents_on(settings) if not home.has(agent)]
+
+
+def _is_open(home: Home, settings: Settings, key: str) -> bool:
+    """Whether init and join may still ask what a setting about the user's own files should be: nothing has set it,
+    those files are synced, and this machine isn't set up yet."""
+    (setting,) = (setting for setting in settings.all if setting.key == key)
+    return setting.source is Source.DEFAULT and settings.sync_instructions and not home.repo.exists()
+
+
+def without_claude_code(home: Home) -> bool:
+    """Whether the user doesn't use Claude Code on this machine. Home.has always counts it."""
+    return not home.claude.is_dir()
+
+
+def agents_to_offer(home: Home, settings: Settings) -> list[Agent]:
+    """The agents that init and join ask about: those that are off and used here, if the user hasn't chosen yet."""
+    return agents_off(home, settings) if _is_open(home, settings, "sync.agents") else []
+
+
+def agents_with(home: Home, settings: Settings, wanted: Collection[Agent]) -> tuple[str, ...]:
+    """The names of the agents to sync, once the user wants these of the agents_to_offer."""
+    # Claude Code is only on by default here. If the user doesn't use it, a yes is for the other alone
+    instead = wanted and without_claude_code(home)
+    return tuple(agent.name for agent in AGENTS if agent in wanted or (agent.name in settings.agents and not instead))
+
+
+def sharing_is_open(home: Home, settings: Settings) -> bool:
+    """Whether init and join may ask to share skills between agents. Claude Code's are the ones to share."""
+    return claude_code_is_on(settings) and _is_open(home, settings, "sync.across_agents")
+
+
+def agents_to_share(home: Home, settings: Settings) -> list[Agent]:
+    """The agents that init and join ask to share skills between: Claude Code and the others that are on and used here.
+    Empty if there are no others, or if the user has chosen already."""
+    agents = [agent for agent in agents_on(settings) if home.has(agent)]
+    return agents if len(agents) > 1 and sharing_is_open(home, settings) else []
 
 
 def missing_folders(settings: Settings) -> list[Path]:

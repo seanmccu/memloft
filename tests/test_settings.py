@@ -6,7 +6,17 @@ from typing import Any
 import pytest
 
 from memloft.home import Home
-from memloft.settings import Chosen, Settings, SettingsError, Source, env_name, load, resolve, with_repo_url
+from memloft.settings import (
+    Chosen,
+    Settings,
+    SettingsError,
+    Source,
+    env_name,
+    load,
+    resolve,
+    set_up_with,
+    with_repo_url,
+)
 
 USER = Path.cwd().anchor + "home"  # a full path on every system
 DEFAULTS = {
@@ -316,6 +326,16 @@ def test_whether_skills_are_shared_is_added_with_the_url(tmp_path: Path, share: 
     assert with_repo_url(path, "URL", Chosen(share_skills=share, said=said)) == after
     with pytest.raises(SettingsError, match="change sync.across_agents there"):
         with_repo_url(path, "URL", Chosen(share_skills=not share, said=said))
+
+
+def test_a_machine_is_set_up_with_the_defaults_and_what_the_user_said() -> None:
+    assert set_up_with(settled(), frozenset()) == Chosen(("claude-code",), share_skills=False)
+    said = frozenset({"sync.agents"})
+    by_variable = settled(environ={"MEMLOFT_SYNC_AGENTS": "claude-code", "MEMLOFT_SYNC_ACROSS_AGENTS": "skills"})
+    assert set_up_with(by_variable, frozenset()) == Chosen()  # a variable's value isn't saved
+    assert set_up_with(by_variable, said) == Chosen(("claude-code",), said=said)
+    in_file = settled({"sync": {"agents": ["claude-code"], "across_agents": []}})
+    assert set_up_with(in_file, frozenset()) == Chosen()
 
 
 def test_a_file_that_names_another_repo_is_an_error(tmp_path: Path) -> None:
