@@ -5,6 +5,7 @@ skills, and personal.py the user's own CLAUDE.local.md in a project's checkouts.
 lock, git, every project, and the record of the last sync."""
 
 import json
+import logging
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from contextlib import suppress
 from dataclasses import dataclass, field, replace
@@ -41,6 +42,8 @@ from memloft.sync import (
 from memloft.trees import Tree, preview_together, sync_order
 from memloft.versions import lf, original_name
 from memloft.working_copy import WorkingCopy
+
+_log = logging.getLogger(__name__)
 
 # Where a project's notes are, as docs/cli.md writes it
 NOTES = "memory/"
@@ -238,9 +241,12 @@ def sync(
         # Last: with the mark there and an older manifest, a file that isn't back yet would look deleted
         _leave_marks(home, scope, done)
     sent = {change for change in report.changes if change.origin is Side.MACHINE}
+    changes = _in_order(arrived | sent)
+    for change in changes:
+        _log.info(f"{change.kind}, from the {change.origin}: {change.file}")
     return replace(
         report,
-        changes=_in_order(arrived | sent),
+        changes=changes,
         conflicts=_conflicts(home, scope, new),
         started_over=last is not saved,
     )

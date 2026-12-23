@@ -1,5 +1,6 @@
 import subprocess
 import time
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -33,12 +34,13 @@ def app(tmp_path: Path) -> Path:
     return checkout
 
 
-def test_a_command_that_gets_no_answer_is_stopped(tmp_path: Path, silent: str) -> None:
+def test_a_command_that_gets_no_answer_is_stopped(tmp_path: Path, silent: str, logged: Callable[[], str]) -> None:
     start = time.monotonic()
     with pytest.raises(NoAnswer, match="^git ls-remote got no answer within 1 seconds$"):
         run(tmp_path, ["ls-remote", silent], timeout=1)
     # Stopped with git-remote-http, which it started: otherwise its output would stay open, and this would wait for it
     assert time.monotonic() - start < 10
+    assert f"ls-remote {silent}: no answer after " in logged()
 
 
 def test_a_command_that_answers_in_time_is_not_stopped(app: Path) -> None:

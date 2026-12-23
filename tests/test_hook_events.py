@@ -151,6 +151,13 @@ def test_a_failed_push_is_tried_every_turn_but_said_once(machine: Machine) -> No
     assert "refused" in machine.event("Stop").for_user[0]
 
 
+def test_the_log_has_every_failed_sync(machine: Machine, logged: Callable[[], str]) -> None:
+    machine.changed, machine.result = True, GitError("no network")
+    machine.event("Stop")
+    machine.event("Stop")  # the user isn't told again
+    assert logged().count(" WARNING the sync failed: no network\n") == 2
+
+
 def test_only_new_conflicts_are_said(machine: Machine) -> None:
     machine.result = Report((), (note("build.md"),), {}, ())
     said = (f"conflict: {APP}: memory/build.md waits for consolidation",)

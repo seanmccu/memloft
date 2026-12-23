@@ -4,6 +4,7 @@ A session is never blocked: whatever goes wrong is said to the user, and the ses
 
 import hashlib
 import json
+import logging
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -22,6 +23,8 @@ from memloft.trees import walk
 MOST_NAMES = 50
 
 FAILURES = (GitError, ManifestError, NotReady, OSError)
+
+_log = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -167,6 +170,8 @@ def _worth_saying(home: Home, done: Report, agent: Agent) -> tuple[str, ...]:
 
 
 def _failed(home: Home, problem: Exception, agent: Agent) -> tuple[str, ...]:
+    # Every time, also when the user isn't told again
+    _log.warning(f"the sync failed: {problem}")
     if agent.shows_messages:
         hook_state.update(home, lambda state: (replace(state, failure=str(problem)), None))
     return (f"the sync failed, and the next one tries again: {problem}",)
