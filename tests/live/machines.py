@@ -17,7 +17,7 @@ import tarfile
 import tempfile
 import threading
 import urllib.parse
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Collection, Iterator, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol
@@ -87,6 +87,8 @@ class Memloft:
 THIS_CHECKOUT = Memloft(sys.executable, "this checkout")
 # What syncs Copilot CLI and shares skills between the agents
 BOTH_AGENTS = "after 0.1.0"
+# What leaves a log of every run
+LOGS = "after 0.2.0"
 RELEASE = re.compile(r"\d+(\.\d+)+")
 
 
@@ -470,6 +472,10 @@ class World:
         model: by its full path after 0.1.0, and with ~ in 0.1.0."""
         return str(home.joinpath(*path.split("/"))) if self.memlofts[home].meets("after 0.1.0") else f"~/{path}"
 
+    def logs(self, home: Path) -> str:
+        """Everything memloft logged on a machine, oldest first."""
+        return "".join(read(path) for path in sorted((home / ".memloft/logs").glob("*.log")))
+
     def in_repo(self, path: str) -> str:
         """A file as the memory repo's main branch has it, or nothing."""
         return self.git("show", f"main:{path}")
@@ -526,6 +532,10 @@ class Results:
         print(f"{'yes ' if did else 'no  '} {what} (up to the model)", flush=True)
 
 
+def has_any(text: str, lines: Collection[str]) -> bool:
+    return any(line in text for line in lines)
+
+
 # memloft's own files in the memory repo, from its layout in docs/design.md. Everything else it syncs is Markdown: the
 # instructions, skills, rules and notes of these tests are, and settings, transcripts and session logs aren't
 OWN = re.compile(r"memloft\.json|(.+/)?\.gitattributes|shared/across-agents/[^/]+\.json")
@@ -533,7 +543,8 @@ OWN = re.compile(r"memloft\.json|(.+/)?\.gitattributes|shared/across-agents/[^/]
 
 def afterwards(world: World, results: Results, model: str, first_request: int) -> None:
     """What every scenario checks at its end: that the agents' hooks ran this test's memloft, that none failed, that
-    every request asked the chosen model, and that nothing but memloft's files reached the memory repo."""
+    every request asked the chosen model, that nothing but memloft's files reached the memory repo, and that no log has
+    a line of a file memloft syncs."""
     if world.sessions:
         hook_runs = sum(call.startswith("hooks run") for call in world.calls())
         expected = 2 * world.sessions - world.cancelled  # as a session starts, and after a turn the agent didn't cancel
@@ -544,6 +555,11 @@ def afterwards(world: World, results: Results, model: str, first_request: int) -
         state = home / ".memloft/hooks.json"
         failure = json.loads(state.read_text(encoding="utf-8")).get("failure") if state.exists() else None
         results.check(f"no hook failed on {home.name}", not failure)
+        if world.memlofts[home].meets(LOGS):
+            logs, texts = world.logs(home), [read(path) for path in home.rglob("*.md")]
+            # Not the short ones: a heading can be a word that a path has too
+            lines = {line.strip() for text in texts for line in text.splitlines() if len(line.strip()) > 10}
+            results.check(f"no log on {home.name} has a line of a synced file", bool(logs) and not has_any(logs, lines))
     others = sorted(path for path in world.repo_files() if not OWN.fullmatch(path) and not path.endswith(".md"))
     results.check("nothing but memloft's files reached the memory repo", not others)
     if others:

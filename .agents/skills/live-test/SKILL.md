@@ -20,8 +20,8 @@ uv run --locked python tests/live list
 ```
 
 At its end, every scenario also checks that the agents' hooks ran the test's memloft, that no hook failed, that
-every request asked the chosen model, and that nothing but memloft's files reached the memory repo: no settings,
-transcripts or session logs.
+every request asked the chosen model, that nothing but memloft's files reached the memory repo: no settings,
+transcripts or session logs, and that no log memloft wrote has a line of the notes, instructions or skills.
 
 A new scenario is a new file there, with a docstring that says what it checks and a `SCENARIO` at its end. What differs
 between the agents, such as the name of the instructions file, is in their drivers, `copilot_cli.py` and

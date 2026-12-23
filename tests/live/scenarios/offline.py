@@ -3,14 +3,15 @@ once it is back pushes what waited.
 
 This is a laptop offline: the repo's URL leads to a port on the computer that nothing answers on, so git can't connect,
 and leads back to the repo afterwards. That is the same for a folder and for a repo on GitHub. An agent that shows the
-user what a hook says shows the failure. One that doesn't, Copilot CLI, asks its model to tell the user."""
+user what a hook says shows the failure. One that doesn't, Copilot CLI, asks its model to tell the user. The hooks' logs
+say what git did."""
 
 import threading
 import time
 from collections.abc import Sequence
 from types import TracebackType
 
-from machines import Agent, Results, World, put, read
+from machines import LOGS, Agent, Results, World, put, read
 
 from scenarios import Scenario
 
@@ -82,6 +83,10 @@ def run(world: World, agents: Sequence[Agent], results: Results) -> None:
     else:
         results.check("the hook asks the model to tell the user the sync failed", FAILED in session.told)
         results.model(f"{agent.title} tells the user", "fail" in " ".join(session.said).lower())
+    if world.memlofts[world.pc1].meets(LOGS):
+        # git fetch failed, or on macOS, where the connection isn't refused, got no answer in time
+        said = world.logs(world.pc1)
+        results.check("the hook's log says why the sync failed", f"{FAILED}: git fetch " in said)
     results.check("the change waits on the machine", "Captain" not in world.in_repo(agent.in_repo))
 
     back = agent.session(world.pc1, "What is 6 plus 3?")

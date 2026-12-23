@@ -1,6 +1,8 @@
 """The memory repo's URL: whether memloft takes it, and whether the repo behind it is private."""
 
+import logging
 import re
+import time
 from http.client import HTTPException
 from urllib.error import HTTPError
 from urllib.parse import quote, urlsplit
@@ -11,6 +13,8 @@ from memloft.urls import short_form
 TIMEOUT_SECONDS = 20
 # What a git server answers with, and only if it lets the one asking read the repo
 READABLE = "application/x-git-upload-pack-advertisement"
+
+_log = logging.getLogger(__name__)
 
 
 def url_problem(url: str) -> str | None:
@@ -73,16 +77,22 @@ def why_not_private(url: str) -> str | None:
     address = web_address(url)
     if address is None:
         return "memloft can't tell whether the memory repo is private: its URL isn't an HTTPS or SSH one"
-    request = Request(f"{address}/info/refs?service=git-upload-pack", headers={"User-Agent": "git/2 (memloft)"})
+    place = f"{address}/info/refs"
+    request = Request(f"{place}?service=git-upload-pack", headers={"User-Agent": "git/2 (memloft)"})
+    started, result = time.monotonic(), "no answer"
     try:
         with urlopen(request, timeout=TIMEOUT_SECONDS) as answer:
+            result = f"HTTP {answer.status}"
             if answer.headers.get_content_type() == READABLE:
                 return f"{address} is public: anyone could read your memories. Make it private first"
             reason = "it answered with something other than a git repo"
     except HTTPError as e:
+        result = f"HTTP {e.code}"
         if e.code == 401:
             return None
         reason = f"it answered with HTTP {e.code}"
     except (OSError, HTTPException, ValueError) as e:
         reason = str(e)
+    finally:
+        _log.debug(f"GET {place}: {result} after {time.monotonic() - started:.1f} s")
     return f"memloft can't tell whether the memory repo is private, so it won't use it. It asked {address}: {reason}"

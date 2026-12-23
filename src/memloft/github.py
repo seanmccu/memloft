@@ -2,8 +2,10 @@
 
 import os
 import subprocess
+import time
 from urllib.parse import urlsplit
 
+from memloft import log
 from memloft.remote import web_address
 
 
@@ -40,16 +42,20 @@ def _gh(url: str, *arguments: str, stdin: str = "") -> str:
 
 
 def _run(*arguments: str, stdin: str = "", failure: str | None = None) -> str:
+    command = ["gh", *arguments]
+    started = time.monotonic()
     try:
         done = subprocess.run(
-            ["gh", *arguments],
+            command,
             input=stdin.encode(),
             capture_output=True,
             env={**os.environ, "GH_PROMPT_DISABLED": "1", "NO_COLOR": "1"},
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
     except FileNotFoundError as e:
+        log.ran(command, "not found", started)
         raise PullRequestError("GitHub's gh command isn't installed, or isn't on the PATH") from e
+    log.ran(command, f"exit {done.returncode}", started)
     if done.returncode:
         raise PullRequestError(failure or f"gh failed: {done.stderr.decode('utf-8', 'replace').strip()}")
     return done.stdout.decode("utf-8", "replace").strip()

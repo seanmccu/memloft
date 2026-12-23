@@ -47,6 +47,11 @@ class Home:
         """Held while memloft syncs, so that two never do at once."""
         return self.root / "lock"
 
+    @property
+    def logs(self) -> Path:
+        """What each run of memloft did."""
+        return self.root / "logs"
+
     def of(self, folder: Folder) -> Path:
         """Where a folder that agents read is on this machine."""
         return any_length(self.user / folder.path)
