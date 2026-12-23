@@ -1,14 +1,11 @@
 import json
-from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from memloft import claude_hooks
-from memloft.agents import COPILOT_CLI
-from memloft.claude_hooks import HooksError
 from memloft.copilot_hooks import install, installed, remove
+from memloft.hook_files import HooksError
 
 RUN = "memloft hooks run --agent copilot-cli"
 
@@ -22,12 +19,6 @@ def write(file: Path, doc: Any) -> bytes:
     file.parent.mkdir(parents=True, exist_ok=True)
     file.write_text(json.dumps(doc, indent=4) + "\n", encoding="utf-8", newline="\n")
     return file.read_bytes()
-
-
-def test_the_command_names_the_agent() -> None:
-    assert claude_hooks.command(None, COPILOT_CLI) == RUN
-    assert claude_hooks.command(Path("my.toml"), COPILOT_CLI).startswith(f"{RUN} --config ")
-    assert claude_hooks.command(None, replace(COPILOT_CLI, named_in_hooks=False)) == "memloft hooks run"
 
 
 def test_install_writes_a_file_and_remove_deletes_it(file: Path) -> None:
