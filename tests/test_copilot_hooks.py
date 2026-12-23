@@ -1,4 +1,5 @@
 import json
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -26,6 +27,7 @@ def write(file: Path, doc: Any) -> bytes:
 def test_the_command_names_the_agent() -> None:
     assert claude_hooks.command(None, COPILOT_CLI) == RUN
     assert claude_hooks.command(Path("my.toml"), COPILOT_CLI).startswith(f"{RUN} --config ")
+    assert claude_hooks.command(None, replace(COPILOT_CLI, named_in_hooks=False)) == "memloft hooks run"
 
 
 def test_install_writes_a_file_and_remove_deletes_it(file: Path) -> None:

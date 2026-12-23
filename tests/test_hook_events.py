@@ -3,6 +3,7 @@
 import json
 import os
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -330,6 +331,22 @@ def test_each_agent_is_told_about_its_own_files_only(machine: Machine) -> None:
     assert answer.for_user == ()
     said = machine.event("SessionStart").for_model
     assert said and f"new: build.md; changed: {user / '.claude/CLAUDE.md'}." in said
+
+
+def test_a_later_agent_with_notes_is_told_about_them(machine: Machine) -> None:
+    later = replace(COPILOT_CLI, name="later", project_notes=True)
+    machine.result = arrives("build.md")
+    machine.not_local = "not here"
+    answer = machine.event("SessionStart", agent=later)
+    assert answer.for_model and "new: build.md." in answer.for_model
+    assert answer.for_user == ("not here",)
+
+
+def test_a_later_agent_that_reloads_skills_isnt_told_about_them() -> None:
+    later = replace(COPILOT_CLI, name="later", reloads_skills=True)
+    skill = copilot("skills/release/SKILL.md", "~/.agents")
+    assert describe([skill], USER, later) is None
+    assert describe([skill], USER, COPILOT_CLI) is not None
 
 
 @pytest.mark.parametrize("event", ["SessionStart", "Stop"])

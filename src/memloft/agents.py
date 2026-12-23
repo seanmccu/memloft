@@ -47,6 +47,12 @@ class Agent:
     hooks: Mapping[str, int]
     moved_by: str  # the environment variable that tells it to keep its own folder somewhere else
     shows_messages: bool  # whether it shows the user what a hook's answer says to them
+    project_notes: bool  # whether it keeps notes about each project, which memloft syncs too
+    reloads_skills: bool  # whether its sessions take up changes to skills themselves, so that a hook needn't say them
+    # Whether it counts as used on every machine, also if it is off or its own folder isn't there. A sync makes the
+    # folder of one that is on, so that a new machine has the user's notes before the first session
+    always_used: bool
+    named_in_hooks: bool  # whether the command in its hooks says which agent runs it. Without a name it is Claude Code
 
     @property
     def own(self) -> Folder:
@@ -97,6 +103,10 @@ CLAUDE_CODE = Agent(
     hooks={"SessionStart": 60, "Stop": 60},
     moved_by="CLAUDE_CONFIG_DIR",
     shows_messages=True,
+    project_notes=True,
+    reloads_skills=True,
+    always_used=True,
+    named_in_hooks=False,  # as the hooks 0.1.0 installed have it
 )
 
 COPILOT_CLI = Agent(
@@ -109,6 +119,10 @@ COPILOT_CLI = Agent(
     hooks={"SessionStart": 60, "Stop": 60},
     moved_by="COPILOT_HOME",
     shows_messages=False,
+    project_notes=False,
+    reloads_skills=False,
+    always_used=False,
+    named_in_hooks=True,
 )
 
 # Every agent memloft knows. The user turns each one on with the setting sync.agents

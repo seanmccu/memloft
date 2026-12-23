@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 from pathlib import Path
 
-from memloft.agents import CLAUDE, CLAUDE_CODE, Agent, Folder
+from memloft.agents import CLAUDE, Agent, Folder
 from memloft.files import any_length
 
 
@@ -57,9 +57,8 @@ class Home:
         return any_length(self.user / folder.path)
 
     def has(self, agent: Agent) -> bool:
-        """Whether an agent is used on this machine. Claude Code always counts: its folder is made if it isn't there, so
-        that a new machine has the user's notes before the first session."""
-        return agent == CLAUDE_CODE or self.of(agent.own).is_dir()
+        """Whether an agent is used on this machine."""
+        return agent.always_used or self.of(agent.own).is_dir()
 
     @property
     def claude(self) -> Path:

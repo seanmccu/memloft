@@ -87,6 +87,13 @@ def test_a_later_agent_consolidates_only_once_it_is_named(monkeypatch: pytest.Mo
     assert agent_to_ask(settings(agents=("later",), asked="later")) == later
 
 
+def test_an_agent_that_is_always_used_needs_no_folder(home: Home) -> None:
+    assert not home.has(COPILOT_CLI)
+    assert home.has(replace(COPILOT_CLI, always_used=True))
+    home.of(COPILOT_CLI.own).mkdir(parents=True)
+    assert home.has(COPILOT_CLI)
+
+
 def test_no_other_agent_is_asked_for_one_memloft_doesnt_know() -> None:
     with pytest.raises(AskError, match="consolidate.agent names 'codex'"):
         agent_to_ask(settings(asked="codex"))
