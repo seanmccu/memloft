@@ -5,8 +5,8 @@ from dataclasses import replace
 from pathlib import Path
 
 import pytest
-from conftest import URL
-from test_machine_sync import Machine, last_message
+from conftest import URL, Machine
+from test_machine_sync import last_message
 from test_skills import contents, link, put
 
 from memloft import machine_sync
@@ -24,9 +24,9 @@ BOTH = (CLAUDES, EVERYONES)
 
 
 @pytest.fixture
-def machines(remote: Path, tmp_path: Path) -> tuple[Machine, Machine]:
+def machines(first: Machine, second: Machine) -> tuple[Machine, Machine]:
     """Two machines that share their skills. Only the first uses Copilot CLI."""
-    one, two = Machine(tmp_path / "first", first=True), Machine(tmp_path / "second")
+    one, two = first, second
     (one.home.user / ".copilot").mkdir()
     one.scope = replace(one.scope, agents=("claude-code", "copilot-cli"), share_skills=True)
     two.scope = replace(two.scope, share_skills=True)

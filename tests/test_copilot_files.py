@@ -6,8 +6,8 @@ from dataclasses import replace
 from pathlib import Path
 
 import pytest
-from conftest import URL
-from test_machine_sync import Machine, last_message, private
+from conftest import URL, Machine, private
+from test_machine_sync import last_message
 from test_skills import contents, link, put
 
 from memloft import files, machine_sync
@@ -28,9 +28,9 @@ FILES = {
 
 
 @pytest.fixture
-def machines(remote: Path, tmp_path: Path) -> tuple[Machine, Machine]:
+def machines(first: Machine, second: Machine) -> tuple[Machine, Machine]:
     """Two machines that use Copilot CLI and have it on."""
-    one, two = Machine(tmp_path / "first", first=True), Machine(tmp_path / "second")
+    one, two = first, second
     for machine in (one, two):
         (machine.home.user / ".copilot").mkdir()
         machine.scope = replace(machine.scope, agents=("claude-code", "copilot-cli"))
