@@ -5,13 +5,11 @@ import os
 import random
 import shutil
 import subprocess
-from collections.abc import Callable
 from dataclasses import replace
-from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
-from conftest import LATER, URL
+from conftest import APP, LATER, NOW, URL, Machine, private
 from test_cloud_memory import put_record
 from test_skills import contents, link, put
 
@@ -20,80 +18,13 @@ from memloft.agents import CLAUDE, Folder
 from memloft.git import GitError, NoAnswer
 from memloft.github import PullRequestError
 from memloft.home import Home
-from memloft.machine_sync import Change, File, Kind, NotReady, Outlook, Report, Scope, State
+from memloft.machine_sync import Change, File, Kind, NotReady, Report, Scope, State
 from memloft.notes import IN_A_FOLDER, LINK, NOT_MD, gather, project_folder, repo_folder
 from memloft.proposals import CLAUDE_MD
 from memloft.skills import MORE_FILES
 from memloft.sync import OWN_TEXT, Side
 from memloft.versions import conflict_name
 from memloft.working_copy import WorkingCopy, git
-
-APP = "github.com/you/app"
-NOW = datetime(2026, 12, 14, 18, 30, tzinfo=UTC)
-
-
-class Machine:
-    """A user's home folder, set up with the memory repo, with one or more checkouts of one project."""
-
-    def __init__(self, user: Path, *folders: str, first: bool = False) -> None:
-        self.home = Home(user)
-        self.name = user.name
-        self.scope = Scope({APP: list(folders or ("app",))})
-        user.mkdir()
-        if first:
-            notes = gather(self.home.claude_projects, {})
-            config = self.home.config
-            setup.init(self.home, URL, config, machine=self.name, why_not_private=private, gather=lambda: notes)
-        else:
-            setup.join(self.home, URL, self.home.config, why_not_private=private)
-        self.sync()
-
-    def sync(self, check: Callable[[str], str | None] | None = None) -> Report:
-        copy = machine_sync.open_repo(self.home, URL)
-        return machine_sync.sync(
-            self.home, copy, self.scope, machine=self.name, why_not_private=check or private, now=lambda: NOW
-        )
-
-    def state(self) -> State:
-        return machine_sync.state(self.home, machine_sync.open_repo(self.home, URL), self.scope, machine=self.name)
-
-    def look_ahead(self) -> Outlook:
-        return machine_sync.look_ahead(self.home, machine_sync.open_repo(self.home, URL), self.scope)
-
-    def memory(self, folder: str = "app") -> Path:
-        return self.home.claude_projects / folder / "memory"
-
-    def put(self, name: str, text: str | None, folder: str = "app") -> None:
-        path = self.memory(folder) / name
-        path.parent.mkdir(parents=True, exist_ok=True)
-        if text is None:
-            path.unlink(missing_ok=True)
-        else:
-            path.write_bytes(text.encode())
-
-    @property
-    def claude_md(self) -> dict[str, str]:
-        return {path.name: path.read_bytes().decode() for path in self.home.claude.glob("*.md")}
-
-    def files(self, folder: str = "app") -> dict[str, str]:
-        return {path.name: path.read_bytes().decode() for path in self.memory(folder).glob("*")}
-
-    def notes(self, folder: str = "app") -> dict[str, str]:
-        return {name: text for name, text in self.files(folder).items() if name != "MEMORY.md"}
-
-
-@pytest.fixture
-def first(remote: Path, tmp_path: Path) -> Machine:
-    return Machine(tmp_path / "first", first=True)
-
-
-@pytest.fixture
-def second(first: Machine, tmp_path: Path) -> Machine:
-    return Machine(tmp_path / "second")
-
-
-def private(_: str) -> str | None:
-    return None
 
 
 def note(name: str) -> File:
@@ -380,7 +311,6 @@ def test_a_fetch_that_gets_no_answer_is_stopped(first: Machine, silent: str, mon
 def test_a_push_that_gets_no_answer_stops_the_sync_without_asking_again(
     first: Machine, second: Machine, silent: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(working_copy, "NETWORK_SECONDS", 1)
     first.put("new.md", "new")
     git(first.home.repo, "config", "remote.origin.pushurl", silent)
     fetches = 0
@@ -390,10 +320,13 @@ def test_a_push_that_gets_no_answer_stops_the_sync_without_asking_again(
         nonlocal fetches
         fetches += 1
         fetch(self)
+        # From here on, for the push: on a busy computer, a fetch that works can take longer than this
+        patch.setattr(working_copy, "NETWORK_SECONDS", 1)
 
-    monkeypatch.setattr(WorkingCopy, "fetch", counted)
-    with pytest.raises(NoAnswer, match="^git push got no answer within 1 seconds$"):
-        first.sync()
+    with monkeypatch.context() as patch:
+        patch.setattr(WorkingCopy, "fetch", counted)
+        with pytest.raises(NoAnswer, match="^git push got no answer within 1 seconds$"):
+            first.sync()
     assert fetches == 1  # the pull's: not another after the push, which would only wait as long again
     # Once the repo answers again, the next sync pushes what waited
     git(first.home.repo, "config", "--unset", "remote.origin.pushurl")

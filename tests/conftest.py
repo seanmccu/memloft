@@ -1,13 +1,22 @@
 import io
 import re
+import shutil
 import socket
 import subprocess
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
 
+from memloft import lock, machine_sync, setup
+from memloft.home import Home
+from memloft.machine_sync import Outlook, Report, Scope, State
+from memloft.notes import gather
+
 URL = "https://example.com/you/memories.git"
+APP = "github.com/you/app"
+NOW = datetime(2026, 12, 14, 18, 30, tzinfo=UTC)
 
 # What a later memloft could keep in the memory repo, by the rules in docs/design.md ("Adding to the layout"). This one
 # knows none of it. The second versions and the notes that are the same are what it would act on if it did.
@@ -63,14 +72,72 @@ def silent() -> Iterator[str]:
         yield f"http://127.0.0.1:{server.getsockname()[1]}/memories.git"
 
 
-@pytest.fixture
-def remote(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """An empty memory repo. git reaches it at URL, with settings a user could have that would get in memloft's way: no
-    name or email, line endings changed, every note ignored, commits signed. And it runs as if from a git hook."""
-    bare = tmp_path / "remote.git"
-    ignore = tmp_path / "ignore"
+def private(_: str) -> str | None:
+    return None
+
+
+class Machine:
+    """A user's home folder, set up with the memory repo, with one or more checkouts of one project."""
+
+    def __init__(self, user: Path, *folders: str, first: bool = False, copy: Path | None = None) -> None:
+        """copy is the home folder of a machine that is set up already, to start from instead."""
+        self.home = Home(user)
+        self.name = user.name
+        self.scope = Scope({APP: list(folders or ("app",))})
+        if copy:
+            shutil.copytree(copy, user)
+            return
+        user.mkdir()
+        if first:
+            notes = gather(self.home.claude_projects, {})
+            config = self.home.config
+            setup.init(self.home, URL, config, machine=self.name, why_not_private=private, gather=lambda: notes)
+        else:
+            setup.join(self.home, URL, self.home.config, why_not_private=private)
+        self.sync()
+
+    def sync(self, check: Callable[[str], str | None] | None = None) -> Report:
+        copy = machine_sync.open_repo(self.home, URL)
+        return machine_sync.sync(
+            self.home, copy, self.scope, machine=self.name, why_not_private=check or private, now=lambda: NOW
+        )
+
+    def state(self) -> State:
+        return machine_sync.state(self.home, machine_sync.open_repo(self.home, URL), self.scope, machine=self.name)
+
+    def look_ahead(self) -> Outlook:
+        return machine_sync.look_ahead(self.home, machine_sync.open_repo(self.home, URL), self.scope)
+
+    def memory(self, folder: str = "app") -> Path:
+        return self.home.claude_projects / folder / "memory"
+
+    def put(self, name: str, text: str | None, folder: str = "app") -> None:
+        path = self.memory(folder) / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if text is None:
+            path.unlink(missing_ok=True)
+        else:
+            path.write_bytes(text.encode())
+
+    @property
+    def claude_md(self) -> dict[str, str]:
+        return {path.name: path.read_bytes().decode() for path in self.home.claude.glob("*.md")}
+
+    def files(self, folder: str = "app") -> dict[str, str]:
+        return {path.name: path.read_bytes().decode() for path in self.memory(folder).glob("*")}
+
+    def notes(self, folder: str = "app") -> dict[str, str]:
+        return {name: text for name, text in self.files(folder).items() if name != "MEMORY.md"}
+
+
+def memory_repo(folder: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """An empty memory repo in this folder. git reaches it at URL, with settings a user could have that would get in
+    memloft's way: no name or email, line endings changed, every note ignored, commits signed. And it runs as if from a
+    git hook."""
+    bare = folder / "remote.git"
+    ignore = folder / "ignore"
     ignore.write_text("*.md\n")
-    config = tmp_path / "gitconfig"
+    config = folder / "gitconfig"
     config.write_text(
         f'[url "{bare.as_posix()}"]\n\tinsteadOf = {URL}\n'
         f"[core]\n\tautocrlf = true\n\texcludesFile = {ignore.as_posix()}\n"
@@ -79,6 +146,42 @@ def remote(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(config))
     monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
     subprocess.run(["git", "init", "--quiet", "--bare", "--initial-branch=trunk", str(bare)], check=True)
-    monkeypatch.setenv("GIT_DIR", str(tmp_path / "elsewhere"))
-    monkeypatch.setenv("GIT_INDEX_FILE", str(tmp_path / "elsewhere" / "index"))
+    monkeypatch.setenv("GIT_DIR", str(folder / "elsewhere"))
+    monkeypatch.setenv("GIT_INDEX_FILE", str(folder / "elsewhere" / "index"))
     return bare
+
+
+@pytest.fixture
+def remote(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """An empty memory repo, as memory_repo makes it."""
+    return memory_repo(tmp_path, monkeypatch)
+
+
+@pytest.fixture(scope="session")
+def set_up(tmp_path_factory: pytest.TempPathFactory, worker_id: str) -> Path:
+    """A memory repo and two machines that are set up with it. Setting them up starts git about 30 times, which is slow
+    on Windows, so it happens once, for all of pytest's workers, and each test gets a copy."""
+    base = tmp_path_factory.getbasetemp()
+    # Each worker has a folder of its own in the run's
+    folder = (base if worker_id == "master" else base.parent) / "set-up"
+    done = folder / "done"
+    with lock.hold(folder.with_suffix(".lock")):
+        if not done.exists():
+            folder.mkdir()
+            with pytest.MonkeyPatch.context() as patch:
+                memory_repo(folder, patch)
+                Machine(folder / "first", first=True)
+                Machine(folder / "second")
+            done.touch()
+    return folder
+
+
+@pytest.fixture
+def first(set_up: Path, remote: Path, tmp_path: Path) -> Machine:
+    shutil.copytree(set_up / "remote.git", remote, dirs_exist_ok=True)
+    return Machine(tmp_path / "first", copy=set_up / "first")
+
+
+@pytest.fixture
+def second(set_up: Path, first: Machine, tmp_path: Path) -> Machine:
+    return Machine(tmp_path / "second", copy=set_up / "second")
