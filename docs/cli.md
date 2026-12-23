@@ -114,8 +114,8 @@ on standard error: `memloft: the log is ...`. If the log can't be written, a com
 - **What never is:** the text of a note or of any other file memloft syncs, a password or token, and what a program was
   given, in its environment too, or printed. What `diff` and `config` print isn't in it, and neither are an agent's own
   words when `consolidate` fails. The error of a git or gh command that failed is.
-- **How many are kept:** the newest 10 of each command, and 200 of the hooks, which run after every turn. The times are the
-  computer's.
+- **How many are kept:** the newest 10 of each command, and 2000 of the hooks, which run after every turn. The times are
+  the computer's.
 
 `--verbose` shows the log's lines on standard error as they happen. The environment variable `MEMLOFT_DEBUG=1` does the
 same where no option can be given, as in a hook. The format of the log can change in any version.

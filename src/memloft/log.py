@@ -19,8 +19,8 @@ from typing import TextIO
 FORMAT = "%(asctime)s %(levelname)s %(message)s"  # the time is this computer's
 HOOK = "hooks-run"  # what a hook's log is named after
 KEEP = 10  # how many logs of each command stay, with this run's
-# Hooks run after every turn, so 10 would be gone after 10 turns
-KEEP_HOOKS = 200
+# Hooks run after every turn, which can be 200 times a day, and nobody watches them: this is about 10 days of that
+KEEP_HOOKS = 2000
 # How much of a command is shown. The question to an agent has a JSON schema in it, which is longer
 SHOWN = 1000
 
