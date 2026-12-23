@@ -258,7 +258,7 @@ def _run_command(args: argparse.Namespace, home: Home) -> int:
 def moved_folders(home: Home, settings: Settings, environ: Mapping[str, str]) -> list[str]:
     """A warning for each agent that is told to keep its files where memloft doesn't look."""
     warnings = []
-    for agent in (CLAUDE_CODE, *(agent for agent in this_machine.agents_on(settings) if agent != CLAUDE_CODE)):
+    for agent in (agent for agent in AGENTS if agent.always_used or agent.name in settings.agents):
         folder, ours = environ.get(agent.moved_by), home.user / agent.own.path
         if folder and os.path.normcase(os.path.realpath(folder)) != os.path.normcase(os.path.realpath(ours)):
             warnings.append(
@@ -745,7 +745,7 @@ def hooks_status(home: Home, settings: Settings, *, quiet: bool, as_json: bool) 
     elif not quiet:
         for agent in AGENTS:
             # Nothing to say of one that isn't used, unless its hooks are there
-            used = agent == CLAUDE_CODE or (agent.name in settings.agents and home.has(agent))
+            used = agent.always_used or (agent.name in settings.agents and home.has(agent))
             if used or any(found[agent.name].values()):
                 _show(report.hooks_text(agent.name, home.hooks_file(agent), found[agent.name], settings.agents))
 

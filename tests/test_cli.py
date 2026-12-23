@@ -133,6 +133,9 @@ def test_a_claude_folder_memloft_doesnt_look_in_is_a_warning(
     assert main(["config"]) == 0
     err = capsys.readouterr().err
     assert err.startswith("memloft: warning: CLAUDE_CONFIG_DIR ") and str(home / "elsewhere") in err
+    monkeypatch.setenv("MEMLOFT_SYNC_AGENTS", "none")
+    assert main(["config"]) == 0
+    assert "CLAUDE_CONFIG_DIR tells Claude Code" in capsys.readouterr().err  # also while it is off
 
 
 def test_config_shows_each_value_and_where_it_came_from(

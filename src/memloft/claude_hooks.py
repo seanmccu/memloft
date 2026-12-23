@@ -25,8 +25,7 @@ def command(config: Path | None, agent: Agent = CLAUDE_CODE, *, windows: bool = 
     """What an agent's hooks run. config is the settings file memloft was given, if it isn't the usual one.
 
     It has to mean the same in every shell the agent can pick: sh, Git Bash, or PowerShell."""
-    # Without a name it is Claude Code, as the hooks 0.1.0 installed have it
-    run = "memloft hooks run" if agent == CLAUDE_CODE else f"memloft hooks run --agent {agent.name}"
+    run = f"memloft hooks run --agent {agent.name}" if agent.named_in_hooks else "memloft hooks run"
     if config is None:
         return run
     path = os.path.abspath(config)

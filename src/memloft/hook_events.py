@@ -146,7 +146,7 @@ def _pull(event: Event, home: Home, work: Work, agent: Agent) -> Answer:
         done = work.sync()
         said = _worth_saying(home, done, agent)
         # Not after every turn: it stays true until the user turns it off
-        not_local = work.not_local() if agent == CLAUDE_CODE else None
+        not_local = work.not_local() if agent.project_notes else None
     except FAILURES as e:
         return Answer(for_user=_failed(home, e, agent))
     if not_local:
@@ -154,8 +154,8 @@ def _pull(event: Event, home: Home, work: Work, agent: Agent) -> Answer:
     arrived = [change for change in done.changes if change.origin is Side.REPO]
     if not arrived:
         return Answer(for_user=said)
-    # Another agent's files are nothing to this one, and only Claude Code has any for a project
-    project = work.project(event.folder) if agent == CLAUDE_CODE else None
+    # Another agent's files are nothing to this one
+    project = work.project(event.folder) if agent.project_notes else None
     homes = {folder.shown for folder in agent.folders}
     mine = (c for c in arrived if (c.file.home in homes if c.file.project is None else c.file.project == project))
     return Answer(describe(mine, home.user, agent), said)
@@ -181,12 +181,12 @@ def describe(changes: Iterable[Change], user: Path, agent: Agent = CLAUDE_CODE) 
     """The line for the model, with each file once: a sync that had to merge twice can have changed one twice.
 
     A file outside a project is named by its full path in user, the user's home folder: a model can take ~ for another
-    folder, as Copilot CLI's did on Windows with C:\\Users\\Public. Skills aren't named to Claude Code, since its
-    sessions take up changes to those themselves."""
+    folder, as Copilot CLI's did on Windows with C:\\Users\\Public. Skills aren't named to an agent that reloads
+    them itself."""
     kinds: dict[File, Kind] = {}
     for change in changes:
         path = change.file.path
-        if agent == CLAUDE_CODE and change.file.project is None and path.startswith(SKILL_FILES):
+        if agent.reloads_skills and change.file.project is None and path.startswith(SKILL_FILES):
             continue
         was_added = kinds.get(change.file) is Kind.ADDED
         kinds[change.file] = Kind.ADDED if was_added and change.kind is Kind.CHANGED else change.kind
@@ -198,7 +198,7 @@ def describe(changes: Iterable[Change], user: Path, agent: Agent = CLAUDE_CODE) 
         if names:
             more = f" and {len(names) - MOST_NAMES} more" if len(names) > MOST_NAMES else ""
             parts.append(f"{word}: {', '.join(_most(names))}{more}")
-    if agent != CLAUDE_CODE:
+    if not agent.project_notes:
         return (
             "memloft synced the user's instructions and skills, so those loaded in this conversation may be out of "
             f"date. What differs: {'; '.join(parts)}. Read the files that matter to the task."
