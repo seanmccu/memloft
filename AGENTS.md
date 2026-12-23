@@ -24,6 +24,9 @@ A change isn't done until all of these pass. CI runs them on every pull request;
 - Keep functions small and side effects at the edges: the command line in `cli.py`, logic elsewhere, so tests
   need no terminal and no network. They do use real files and real git repos, in temporary folders: most of what can go
   wrong is there.
+- Only `cli.py` prints (ruff's `T20` fails a `print` elsewhere), through three helpers: `_show` for a result, on standard
+  output; `_message` for a message about the run, on standard error, as `memloft: error: ...`, `memloft: warning: ...`
+  or `memloft: ...`; and `_ask` for a question.
 - Standard library first. A new dependency goes through `uv add` (or `uv add --dev`), which pins it in `uv.lock`;
   say why it's needed in the pull request.
 

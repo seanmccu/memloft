@@ -63,7 +63,12 @@ target-version = "py312"
 src = ["src"]
 
 [tool.ruff.lint]
-select = ["E", "F", "W", "I", "B", "UP"]
+select = ["E", "F", "W", "I", "B", "UP", "T20"]
+
+# T20: no print. Only cli.py prints; the tests' own scripts print for whoever runs them
+[tool.ruff.lint.per-file-ignores]
+"src/memloft/cli.py" = ["T20"]
+"tests/**" = ["T20"]
 
 [tool.mypy]
 strict = true

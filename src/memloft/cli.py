@@ -151,7 +151,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         return _main(sys.argv[1:] if argv is None else argv)
     except KeyboardInterrupt:
-        print("memloft: stopped", file=sys.stderr)
+        _message("stopped")
         return STOPPED
 
 
@@ -175,17 +175,17 @@ def _main(argv: list[str]) -> int:
         settings = load(home, os.environ, args.config, config_can_be_new=args.command in ("init", "join"))
     except SettingsError as e:
         for problem in e.problems:
-            print(f"memloft: error: {problem}", file=sys.stderr)
+            _message(problem, "error")
         return 1
     # Those of init and join come once the agents are chosen
     moved = [] if args.command in ("init", "join") else moved_folders(home, settings, os.environ)
     for warning in (*settings.warnings, *moved):
-        print(f"memloft: warning: {warning}", file=sys.stderr)
+        _message(warning, "warning")
     try:
         return run(args, home, settings, progress_for(args))
     except SettingsError as e:
         for problem in e.problems:
-            print(f"memloft: error: {problem}", file=sys.stderr)
+            _message(problem, "error")
         return 1
     except (
         AskError,
@@ -197,7 +197,7 @@ def _main(argv: list[str]) -> int:
         OSError,
         setup.SetupError,
     ) as e:
-        print(f"memloft: error: {e}", file=sys.stderr)
+        _message(str(e), "error")
         return 1
 
 
@@ -233,7 +233,7 @@ def run(args: argparse.Namespace, home: Home, settings: Settings, progress: Prog
             settings = replace(settings, share_skills=share_skills)
         chosen = set_up_with(settings, _said(agents, share_skills))
         for warning in moved_folders(home, settings, os.environ):
-            print(f"memloft: warning: {warning}", file=sys.stderr)
+            _message(warning, "warning")
         hooks = not args.no_hooks
         if args.command == "init":
             return init(home, settings, args.url, args.config, progress, chosen=chosen, hooks=hooks, quiet=args.quiet)
@@ -258,9 +258,9 @@ def run(args: argparse.Namespace, home: Home, settings: Settings, progress: Prog
             hooks_status(home, settings, quiet=args.quiet, as_json=args.json)
         return 0
     if args.json:
-        print(config_json(settings))
+        _show(config_json(settings))
     elif not args.quiet:
-        print(config_text(settings, home))
+        _show(config_text(settings, home))
     return 0
 
 
@@ -352,27 +352,25 @@ def wants(agent: Agent, *, alone: bool) -> bool:
     Claude Code."""
     folders = " and ".join(folder.shown for folder in agent.folders)
     too = "" if alone else " too"
-    print(
+    _ask(
         f"You use {agent.title} on this machine{too}. memloft can sync its instructions and skills, in {folders}. It "
         "uploads them to your memory repo as they are, so look for secrets in them first.",
-        file=sys.stderr,
     )
     return says_yes(f"Sync {agent.title}{too}?")
 
 
 def asks_to_share(about: str, question: str) -> bool:
     """Ask whether to share skills between agents. about says what that does."""
-    print(
+    _ask(
         f"{about} Answer the same on all of your machines. Other tools put skills in {SHARED.shown}/skills too, and "
         "Claude Code runs what a skill says, so look through that folder first.",
-        file=sys.stderr,
     )
     return says_yes(question)
 
 
 def says_yes(question: str) -> bool:
     while True:
-        print(f"{question} [y/N] ", end="", file=sys.stderr, flush=True)
+        _ask(f"{question} [y/N] ", end="")
         answer = sys.stdin.readline()
         if answer.strip().lower() in ("y", "yes"):
             return True
@@ -412,7 +410,7 @@ def init(
         )
     if not quiet:
         claude_md = " and your CLAUDE.md" if notes.has_claude_md else ""
-        print(f"Set up the memory repo {url} with {notes.count} notes from {notes.projects} projects{claude_md}.")
+        _show(f"Set up the memory repo {url} with {notes.count} notes from {notes.projects} projects{claude_md}.")
     return finish_setup(home, settings, projects, config, progress, hooks=hooks, quiet=quiet)
 
 
@@ -452,7 +450,7 @@ def join(
             step=progress.step,
         )
     if not quiet:
-        print(f"This machine now uses the memory repo {url}.")
+        _show(f"This machine now uses the memory repo {url}.")
     return finish_setup(home, settings, projects, config, progress, hooks=hooks, quiet=quiet)
 
 
@@ -519,11 +517,11 @@ def sync_projects(
     # So that the hooks don't say again what is said here
     news = hook_state.record(home, done)
     if not quiet and (done.changes or say_nothing_to_do):
-        print(report.sync_text(done, copy.url()))
+        _show(report.sync_text(done, copy.url()))
     if news.started_over:
-        print(f"memloft: warning: {machine_sync.STARTED_OVER}", file=sys.stderr)
+        _message(machine_sync.STARTED_OVER, "warning")
     for file in done.busy:
-        print(f"memloft: warning: {file} changed during the sync: the next one takes it", file=sys.stderr)
+        _message(f"{file} changed during the sync: the next one takes it", "warning")
     _warn_not_local(projects)
     _warn_left_out(done.left_out)
     return _say_conflicts(done.conflicts)
@@ -538,17 +536,17 @@ def status(home: Home, settings: Settings, progress: Progress, *, quiet: bool, a
         state = machine_sync.state(home, copy, scope, machine=settings.machine_name) if copy else None
     _warn_not_local(projects)
     if state and state.others_share:
-        print(
-            "memloft: warning: another machine shares its skills between agents, and this one doesn't, so the skills "
+        _message(
+            "another machine shares its skills between agents, and this one doesn't, so the skills "
             'in ~/.claude/skills no longer match. Share them here too: across_agents = ["skills"] under [sync] in the '
             "settings file",
-            file=sys.stderr,
+            "warning",
         )
     if as_json:
-        print(report.status_json(projects, settings.machine_name, state))
+        _show(report.status_json(projects, settings.machine_name, state))
     elif not quiet:
         off, missing = this_machine.agents_off(home, settings), this_machine.agents_missing(home, settings)
-        print(report.status_text(projects, settings.machine_name, state, off=off, missing=missing))
+        _show(report.status_text(projects, settings.machine_name, state, off=off, missing=missing))
     elif state:
         _warn_left_out(state.left_out)
         _say_conflicts(state.conflicts)
@@ -567,7 +565,7 @@ def diff(home: Home, settings: Settings, progress: Progress, *, quiet: bool) -> 
             step=progress.step,
         )
     if not quiet:
-        print(report.diff_text(outlook, projects))
+        _show(report.diff_text(outlook, projects))
     _warn_not_local(projects)
     _warn_left_out(outlook.left_out)
     return _say_conflicts(outlook.conflicts)
@@ -596,13 +594,13 @@ def consolidate_memories(home: Home, settings: Settings, progress: Progress, *, 
         if not quiet:
             names = ", ".join(consolidate.name_of(task.project) for task in tasks)
             with progress.hidden():
-                print(f"Asking {agent.title} about {names}. This can take several minutes.", flush=True)
+                _show(f"Asking {agent.title} about {names}. This can take several minutes.")
 
     def say_keeping(notes: list[str]) -> None:
         if not quiet:
             with progress.hidden():
                 for note in notes:
-                    print(f"{agent.title} left {note} as it is, so it stays, though it had been deleted in one place.")
+                    _show(f"{agent.title} left {note} as it is, so it stays, though it had been deleted in one place.")
 
     url = machine_sync.open_repo(home, settings.repo_url).url()
     with progress.show(CHECKING):
@@ -623,17 +621,17 @@ def consolidate_memories(home: Home, settings: Settings, progress: Progress, *, 
             step=progress.step,
         )
     for failure in consolidate.failures(done.proposals.failed):
-        print(f"memloft: warning: {failure}", file=sys.stderr)
+        _message(failure, "warning")
     if quiet:
         return 0
     if done.link:
-        print(f"Opened {done.link}\nReview it and merge it, then run memloft sync. Until then, no machine changes.")
+        _show(f"Opened {done.link}\nReview it and merge it, then run memloft sync. Until then, no machine changes.")
     elif done.tasks:
-        print(f"{agent.title} had no changes to propose.")
+        _show(f"{agent.title} had no changes to propose.")
     elif not settings.agents:
-        print("Nothing to consolidate: sync.agents names no agent, so every one is off.")
+        _show("Nothing to consolidate: sync.agents names no agent, so every one is off.")
     else:
-        print("Nothing to consolidate: the memory repo has no conflicts, and no notes that look like duplicates.")
+        _show("Nothing to consolidate: the memory repo has no conflicts, and no notes that look like duplicates.")
     return 0
 
 
@@ -654,29 +652,27 @@ def install_hooks(home: Home, settings: Settings, config: Path | None, *, quiet:
     missing = this_machine.agents_missing(home, settings)
     here = [agent for agent in this_machine.agents_on(settings) if agent not in missing]
     for agent in missing:
-        print(
-            f"memloft: warning: added no hooks for {agent.title}, since {agent.own.shown} isn't there. Once you use it "
+        _message(
+            f"added no hooks for {agent.title}, since {agent.own.shown} isn't there. Once you use it "
             "on this machine, run memloft hooks install",
-            file=sys.stderr,
+            "warning",
         )
     if not here:
         if not missing:
-            print(
-                f"memloft: warning: added no hooks, since sync.agents doesn't name {CLAUDE_CODE.name}: nothing syncs "
-                "by itself",
-                file=sys.stderr,
+            _message(
+                f"added no hooks, since sync.agents doesn't name {CLAUDE_CODE.name}: nothing syncs by itself",
+                "warning",
             )
         return
     for agent in here:
         file = home.hooks_file(agent)
         changed = HOOK_FILES[agent.name].install(file, claude_hooks.command(config, agent))
         if not quiet:
-            print(f"Automatic sync is {'now on' if changed else 'already on'}: the hooks are in {file}.")
+            _show(f"Automatic sync is {'now on' if changed else 'already on'}: the hooks are in {file}.")
     if which("memloft") is None:
-        print(
-            "memloft: warning: the hooks run the memloft command, which isn't on the PATH: until it is, nothing syncs "
-            "by itself",
-            file=sys.stderr,
+        _message(
+            "the hooks run the memloft command, which isn't on the PATH: until it is, nothing syncs by itself",
+            "warning",
         )
 
 
@@ -684,19 +680,19 @@ def remove_hooks(home: Home, *, quiet: bool) -> None:
     # Also of an agent that is off: its hooks do nothing, and this is how to be rid of them
     changed = [HOOK_FILES[agent.name].remove(home.hooks_file(agent)) for agent in AGENTS]
     if not quiet:
-        print(f"Automatic sync is {'now off' if any(changed) else 'already off'}. memloft sync still works.")
+        _show(f"Automatic sync is {'now off' if any(changed) else 'already off'}. memloft sync still works.")
 
 
 def hooks_status(home: Home, settings: Settings, *, quiet: bool, as_json: bool) -> None:
     found = {agent.name: HOOK_FILES[agent.name].installed(home.hooks_file(agent)) for agent in AGENTS}
     if as_json:
-        print(report.hooks_json([(agent.name, home.hooks_file(agent), found[agent.name]) for agent in AGENTS]))
+        _show(report.hooks_json([(agent.name, home.hooks_file(agent), found[agent.name]) for agent in AGENTS]))
     elif not quiet:
         for agent in AGENTS:
             # Nothing to say of one that isn't used, unless its hooks are there
             used = agent == CLAUDE_CODE or (agent.name in settings.agents and home.has(agent))
             if used or any(found[agent.name].values()):
-                print(report.hooks_text(agent.name, home.hooks_file(agent), found[agent.name], settings.agents))
+                _show(report.hooks_text(agent.name, home.hooks_file(agent), found[agent.name], settings.agents))
 
 
 def _is_hook_run(argv: Sequence[str]) -> bool:
@@ -747,32 +743,47 @@ def run_hook(argv: Sequence[str]) -> int:
         answer = hook_events.Answer(for_user=(f"{e or type(e).__name__}",))
     text = hook_events.to_json(name, answer, agent)
     if text:
-        print(text)
+        _show(text)
     return 0
+
+
+def _show(text: str) -> None:
+    """Print a result: what the user, or a script, asked for."""
+    print(text, flush=True)
+
+
+def _message(text: str, kind: str = "") -> None:
+    """Print a message about the run. kind is error, warning or conflict. A note has none."""
+    print(f"memloft: {kind}: {text}" if kind else f"memloft: {text}", file=sys.stderr)
+
+
+def _ask(text: str, end: str = "\n") -> None:
+    """Print a question, or what comes before one."""
+    print(text, end=end, file=sys.stderr, flush=True)
 
 
 def _say_waiting(progress: Progress, quiet: bool) -> None:
     if not quiet:
         with progress.hidden():
-            print("memloft: waiting for another memloft on this machine to finish", file=sys.stderr)
+            _message("waiting for another memloft on this machine to finish")
     progress.step("waiting for another memloft")
 
 
 def _warn_not_local(projects: Projects) -> None:
     warning = cloud_memory.warning(projects.in_cloud)
     if warning:
-        print(f"memloft: warning: {warning}", file=sys.stderr)
+        _message(warning, "warning")
 
 
 def _warn_left_out(left_out: Mapping[File, str]) -> None:
     for file, reason in left_out.items():
-        print(f"memloft: warning: {file} isn't synced: {reason}", file=sys.stderr)
+        _message(f"{file} isn't synced: {reason}", "warning")
 
 
 def _say_conflicts(conflicts: Sequence[File]) -> int:
     """Name every conflict. Returns the exit code."""
     for file in conflicts:
-        print(f"memloft: conflict: {file} waits for consolidation", file=sys.stderr)
+        _message(f"{file} waits for consolidation", "conflict")
     return 3 if conflicts else 0
 
 
@@ -787,7 +798,7 @@ def check_settings(settings: Settings, url: str) -> None:
 def projects_here(home: Home, settings: Settings, progress: Progress) -> Projects:
     """Every project on this machine. Warns about folders in the settings that aren't there."""
     for folder in this_machine.missing_folders(settings):
-        print(f"memloft: warning: checkouts.folders has {folder}, which isn't a folder", file=sys.stderr)
+        _message(f"checkouts.folders has {folder}, which isn't a folder", "warning")
     with progress.show("finding projects"):
         return this_machine.projects_here(home, settings)
 
