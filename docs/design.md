@@ -528,6 +528,7 @@ memloft keeps its own files on each machine in `~/.memloft`. None of them are sy
 | `repo.new/` | the working copy while `init` or `join` sets it up; it becomes `repo/` as the last step, so a machine with `repo/` is set up |
 | `manifest.json` | what every synced file looked like at the last sync, as a hash, when that was, with which memory repo, and the repo's last commit then, and which notes it flagged because one side deleted them and the other changed them |
 | `hooks.json` | what the hooks remember between events: which conflicts and which failure the user was told about, whether they still have to be told that the memory repo was started over, and how the synced files looked when nothing waited to be pushed |
+| `logs/` | [what each run did](#the-log) |
 | `lock`, `hooks.lock` | empty files, held while memloft syncs and while it changes `hooks.json` |
 
 Settings are read in three layers, and a later one wins: the defaults that ship in the package, `config.toml`, then
@@ -535,6 +536,20 @@ environment variables (`MEMLOFT_<TABLE>_<KEY>`).
 
 memloft only looks in `~/.claude` and `~/.copilot`. If `CLAUDE_CONFIG_DIR` or `COPILOT_HOME` points an agent elsewhere,
 memloft warns that it doesn't support that yet.
+
+### The log
+
+Most of memloft's work happens in hooks that nobody watches, so every run leaves a log. What is in it, and how many are
+kept, is in [cli.md](cli.md#the-log).
+
+**A file for each run.** Hooks run side by side, one for each session of each agent, and Python's `logging` doesn't support
+two processes that write to one file.
+
+**Never the text of a note.** The notes are private, and a log is made to be sent with a bug report. So memloft logs which
+file changed and not what changed in it, and which program ran and not what it was given or what it printed. An agent's own
+words can quote a note. They are shown to the user when a consolidation fails, and the log has `***` in their place. The
+same stands for what signs in to a host in a URL. One formatter does that for every line, also in a traceback
+(`src/memloft/log.py`).
 
 ## It syncs from the agents' hooks
 

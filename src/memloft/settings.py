@@ -22,6 +22,8 @@ from memloft.home import Home
 from memloft.remote import has_credentials
 
 PREFIX = "MEMLOFT_"
+# Not a setting: it shows the log as it happens, also where no option can be given, as in a hook
+DEBUG = f"{PREFIX}DEBUG"
 
 Value = str | list[str] | bool
 
@@ -72,6 +74,11 @@ class Settings:
 def env_name(key: str) -> str:
     """The environment variable for a setting: MEMLOFT_REPO_URL for repo.url."""
     return PREFIX + key.replace(".", "_").upper()
+
+
+def debug_wanted(environ: Mapping[str, str]) -> bool:
+    """Whether DEBUG is on: set to anything but 0."""
+    return environ.get(DEBUG, "") not in ("", "0")
 
 
 def load(
@@ -151,7 +158,7 @@ def resolve(
         raise SettingsError(problems)
 
     warnings = [f"{file}: {key} isn't a setting memloft knows" for key in in_file if key not in known]
-    names = {env_name(key) for key in known}
+    names = {DEBUG, *(env_name(key) for key in known)}
     warnings += [
         f"the environment variable {name} isn't a setting memloft knows"
         for name in sorted(environ)

@@ -4,9 +4,14 @@ rest of the package returns values."""
 import argparse
 import io
 import json
+import logging
 import os
+import platform
+import shlex
 import sys
+import traceback
 from collections.abc import Mapping, Sequence
+from contextlib import suppress
 from dataclasses import replace
 from datetime import UTC, datetime
 from itertools import pairwise
@@ -35,19 +40,33 @@ from memloft.claude_hooks import HooksError
 from memloft.consolidate import ConsolidateError
 from memloft.git import GitError
 from memloft.home import Home
+from memloft.log import HOOK, RunLog
 from memloft.machine_sync import File, NotReady
 from memloft.manifest import ManifestError
 from memloft.notes import Notes, gather, with_claude_md
 from memloft.progress import CHECKING, FETCHING, Progress
 from memloft.projects import Projects
 from memloft.proposals import ANSWER, Ask, AskError, Task
-from memloft.remote import why_not_private
-from memloft.settings import SKILLS, Chosen, Setting, Settings, SettingsError, Source, env_name, load, with_repo_url
+from memloft.remote import url_problem, why_not_private
+from memloft.settings import (
+    SKILLS,
+    Chosen,
+    Setting,
+    Settings,
+    SettingsError,
+    Source,
+    debug_wanted,
+    env_name,
+    load,
+    with_repo_url,
+)
 from memloft.this_machine import claude_code_is_on, hook_work, scope_of
 from memloft.working_copy import WorkingCopy
 
 # The exit code when the user stops memloft with Ctrl-C, as shells have it
 STOPPED = 130
+
+_log = logging.getLogger(__name__)
 
 DESCRIPTION = (
     "Back up the memories Claude Code keeps, sync them across your machines through a private git repo of your own, "
@@ -145,17 +164,16 @@ def _add_common_options(p: argparse.ArgumentParser, *, suppress: bool = False) -
         default=argparse.SUPPRESS if suppress else False,
         help="print only problems: errors, warnings and conflicts",
     )
+    p.add_argument(
+        "--verbose",
+        action="store_true",
+        default=argparse.SUPPRESS if suppress else False,
+        help="show what memloft does as it happens: the lines of its log, on standard error",
+    )
 
 
 def main(argv: list[str] | None = None) -> int:
-    try:
-        return _main(sys.argv[1:] if argv is None else argv)
-    except KeyboardInterrupt:
-        _message("stopped")
-        return STOPPED
-
-
-def _main(argv: list[str]) -> int:
+    argv = sys.argv[1:] if argv is None else argv
     # A path can hold characters a redirected Windows output can't encode: print those escaped instead of failing
     if isinstance(sys.stdout, io.TextIOWrapper):
         sys.stdout.reconfigure(errors="backslashreplace")
@@ -170,6 +188,42 @@ def _main(argv: list[str]) -> int:
         args.print_help(sys.stdout)
         return 0
     home = Home(Path.home())
+    args.verbose = args.verbose or debug_wanted(os.environ)
+    name = f"hooks-{args.hooks_command}" if args.command == "hooks" else args.command
+    url = getattr(args, "url", None)
+    # One that memloft refuses can have a password or token in it
+    shown = ["***" if url and url_problem(url) and argument == url else argument for argument in argv]
+    run_log = RunLog()
+    _start(run_log, home, name, shown, verbose=args.verbose)
+    if run_log.problem:
+        _message(run_log.problem, "warning")
+    try:
+        code = _run_command(args, home)
+    except KeyboardInterrupt:
+        _message("stopped")
+        code = STOPPED
+    except Exception as e:  # a bug: the log says where, or without one the screen
+        _log.exception("an error nobody expected")
+        if run_log.path is None and not args.verbose:
+            traceback.print_exc()
+        _message(f"{type(e).__name__}: {e}", "error")
+        code = 1
+    if code == 1 and run_log.path is not None:
+        _message(f"the log is {run_log.path}")
+    _log.info(f"exit {code}")
+    run_log.close()
+    return code
+
+
+def _start(run_log: RunLog, home: Home, name: str, argv: Sequence[str], *, verbose: bool) -> None:
+    """Start the log of this run, with the command in its first line."""
+    run_log.start(home.logs, name, trace=sys.stderr if verbose else None)
+    system = f"Python {platform.python_version()}, {platform.platform()}"
+    _log.info(f"memloft {__version__}, {system}: {shlex.join(['memloft', *argv])}")
+
+
+def _run_command(args: argparse.Namespace, home: Home) -> int:
+    """Run a command, and say why if it can't do what was asked. Returns the exit code."""
     try:
         # init and join write the settings file, so it doesn't have to be there yet
         settings = load(home, os.environ, args.config, config_can_be_new=args.command in ("init", "join"))
@@ -215,8 +269,9 @@ def moved_folders(home: Home, settings: Settings, environ: Mapping[str, str]) ->
 
 
 def progress_for(args: argparse.Namespace) -> Progress:
-    """What shows that memloft is working: nothing for a script, or with --quiet."""
-    silent = args.quiet or getattr(args, "json", False) or sys.stderr is None or not sys.stderr.isatty()
+    """What shows that memloft is working: nothing for a script, or with --quiet. The log's lines would mix with it, and
+    say more."""
+    silent = args.quiet or args.verbose or getattr(args, "json", False) or sys.stderr is None or not sys.stderr.isatty()
     return Progress(None if silent else sys.stderr)
 
 
@@ -258,9 +313,9 @@ def run(args: argparse.Namespace, home: Home, settings: Settings, progress: Prog
             hooks_status(home, settings, quiet=args.quiet, as_json=args.json)
         return 0
     if args.json:
-        _show(config_json(settings))
+        _show(config_json(settings), logged=False)  # it can have the values of environment variables
     elif not args.quiet:
-        _show(config_text(settings, home))
+        _show(config_text(settings, home), logged=False)
     return 0
 
 
@@ -565,7 +620,7 @@ def diff(home: Home, settings: Settings, progress: Progress, *, quiet: bool) -> 
             step=progress.step,
         )
     if not quiet:
-        _show(report.diff_text(outlook, projects))
+        _show(report.diff_text(outlook, projects), logged=False)  # it has the text of notes
     _warn_not_local(projects)
     _warn_left_out(outlook.left_out)
     return _say_conflicts(outlook.conflicts)
@@ -710,7 +765,21 @@ def _is_hook_run(argv: Sequence[str]) -> bool:
 
 def run_hook(argv: Sequence[str]) -> int:
     """memloft hooks run. Whatever goes wrong, it exits with 0: an agent can take 2 as an order to block."""
+    run_log = RunLog()
+    try:
+        text = _hook_answer(argv, run_log)
+        if text:
+            _show(text)
+        _log.info("exit 0")  # without this line, the agent stopped it before it was done
+    finally:
+        run_log.close()
+    return 0
+
+
+def _hook_answer(argv: Sequence[str], run_log: RunLog) -> str:
+    """Do what a hook is for. Returns what to print, if anything. The log starts once there is something to do."""
     name, agent = "", CLAUDE_CODE
+    verbose = debug_wanted(os.environ) or "--verbose" in argv
     try:
         if {"-h", "--help", "--version"} & set(argv):
             parser().parse_args(argv)
@@ -722,44 +791,57 @@ def run_hook(argv: Sequence[str]) -> int:
         args, _ = options.parse_known_args(argv)
         known: list[Agent] = [each for each in AGENTS if each.name == args.agent]
         if not known:
-            return 0  # a later memloft's hook
+            return ""  # a later memloft's hook
         agent = known[0]
         if sys.stdin is None or sys.stdin.isatty():
             raise ValueError("memloft hooks run is for an agent's hooks, which pass it an event: run memloft sync")
         event = hook_events.read_event(sys.stdin.buffer.read(), os.environ)
         name = event.name
         if name not in agent.hooks:
-            return 0  # before the settings are read: an older memloft's hook on every message has nothing to say
+            return ""  # before the settings are read: an older memloft's hook on every message has nothing to say
         home = Home(Path.home())
+        _start(run_log, home, HOOK, argv, verbose=verbose)
+        _log.info(f"{name}, from {agent.title}")
         settings = load(home, os.environ, args.config)
         if agent.name not in settings.agents:
             # Not even a look at what changed: that would count as seen, and wait for another change once it is on again
-            return 0
+            _log.info(f"{agent.title} is off")
+            return ""
         work = hook_work(home, settings, lambda: projects_here(home, settings, Progress(None)), why_not_private)
         answer = hook_events.handle(event, home, work, agent)
     except (SystemExit, KeyboardInterrupt):
-        return 0  # the help, or a wrong command line, which argparse has printed. Or the user stopped it
+        return ""  # the help, or a wrong command line, which argparse has printed. Or the user stopped it
     except Exception as e:
+        if not run_log.started:
+            with suppress(RuntimeError):  # there is no home folder
+                _start(run_log, Home(Path.home()), HOOK, argv, verbose=verbose)
+        _log.exception("the hook failed")
         answer = hook_events.Answer(for_user=(f"{e or type(e).__name__}",))
-    text = hook_events.to_json(name, answer, agent)
-    if text:
-        _show(text)
-    return 0
+    return hook_events.to_json(name, answer, agent)
 
 
-def _show(text: str) -> None:
-    """Print a result: what the user, or a script, asked for."""
+def _show(text: str, *, logged: bool = True) -> None:
+    """Print a result: what the user, or a script, asked for. logged is False for one that the log may not have."""
     print(text, flush=True)
+    _printed(text if logged else "a result that isn't in the log")
+
+
+def _printed(text: str) -> None:
+    """Log what was printed. The trace leaves it out, since the screen has it already."""
+    _log.info(text, extra={"printed": True})
 
 
 def _message(text: str, kind: str = "") -> None:
     """Print a message about the run. kind is error, warning or conflict. A note has none."""
-    print(f"memloft: {kind}: {text}" if kind else f"memloft: {text}", file=sys.stderr)
+    line = f"memloft: {kind}: {text}" if kind else f"memloft: {text}"
+    print(line, file=sys.stderr)
+    _printed(line)
 
 
 def _ask(text: str, end: str = "\n") -> None:
     """Print a question, or what comes before one."""
     print(text, end=end, file=sys.stderr, flush=True)
+    _printed(text)
 
 
 def _say_waiting(progress: Progress, quiet: bool) -> None:

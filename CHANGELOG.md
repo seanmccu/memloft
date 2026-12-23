@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Features
+  - Every command and every hook leaves a log in `~/.memloft/logs`, without the text of your notes, and `--verbose` or `MEMLOFT_DEBUG=1` shows it as it happens ([#172](https://github.com/seanmccu/memloft/pull/172))
+
 ## 0.2.0 - 2026-12-21
 
 - Features
