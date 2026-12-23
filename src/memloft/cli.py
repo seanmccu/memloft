@@ -29,6 +29,7 @@ from memloft import (
     copilot_hooks,
     github,
     hook_events,
+    hook_files,
     hook_state,
     machine_sync,
     report,
@@ -36,10 +37,10 @@ from memloft import (
     this_machine,
 )
 from memloft.agents import AGENTS, CLAUDE, CLAUDE_CODE, COPILOT_CLI, SHARED, Agent
-from memloft.claude_hooks import HooksError
 from memloft.consolidate import ConsolidateError
 from memloft.git import GitError
 from memloft.home import Home
+from memloft.hook_files import HooksError
 from memloft.log import HOOK, RunLog
 from memloft.machine_sync import File, NotReady
 from memloft.manifest import ManifestError
@@ -694,7 +695,7 @@ def install_hooks(home: Home, settings: Settings, config: Path | None, *, quiet:
         return
     for agent in here:
         file = home.hooks_file(agent)
-        changed = HOOK_FILES[agent.name].install(file, claude_hooks.command(config, agent))
+        changed = HOOK_FILES[agent.name].install(file, hook_files.command(config, agent))
         if not quiet:
             _show(f"Automatic sync is {'now on' if changed else 'already on'}: the hooks are in {file}.")
     if which("memloft") is None:

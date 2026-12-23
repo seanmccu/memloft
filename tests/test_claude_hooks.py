@@ -1,13 +1,12 @@
 import json
-import os
-import shlex
 from pathlib import Path
 from typing import Any
 
 import pytest
 
 from memloft.agents import CLAUDE_CODE
-from memloft.claude_hooks import HooksError, command, install, installed, remove
+from memloft.claude_hooks import install, installed, remove
+from memloft.hook_files import HooksError
 
 RUN = "memloft hooks run"
 # A user's own settings, with hooks on an event memloft uses too
@@ -133,17 +132,3 @@ def test_a_settings_file_that_is_a_link_stays_one(file: Path, tmp_path: Path) ->
     assert install(file, RUN)
     assert file.is_symlink()
     assert RUN in real.read_text()
-
-
-def test_the_command_names_the_settings_file_by_its_full_path() -> None:
-    assert command(None) == RUN
-    path = Path(os.path.abspath("my settings.toml"))
-    words = shlex.split(command(Path("my settings.toml")))
-    assert words[:4] == ["memloft", "hooks", "run", "--config"]
-    assert [Path(word) for word in words[4:]] == [path]
-
-
-@pytest.mark.skipif(os.name != "nt", reason="PowerShell and Git Bash are what Windows has")
-def test_on_windows_the_command_means_the_same_in_both_shells() -> None:
-    assert command(Path("C:\\a b\\$x.toml")) == f"{RUN} --config 'C:/a b/$x.toml'"
-    assert command(Path("C:\\it's\\x.toml")) == f'{RUN} --config "C:/it\'s/x.toml"'

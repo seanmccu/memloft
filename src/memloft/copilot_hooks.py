@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from memloft.agents import COPILOT_CLI
-from memloft.claude_hooks import HooksError, is_own, read, write
+from memloft.hook_files import HooksError, is_own, read, write
 
 
 def installed(path: Path) -> dict[str, bool]:
