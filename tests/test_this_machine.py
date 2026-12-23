@@ -10,13 +10,23 @@ from conftest import URL
 from test_cloud_memory import put_record
 
 from memloft import setup
-from memloft.agents import AGENTS, COPILOT_CLI
+from memloft.agents import AGENTS, CLAUDE_CODE, COPILOT_CLI, Agent
 from memloft.home import Home
 from memloft.notes import Notes
 from memloft.projects import Projects, Reason, folder_name, full_folder_name
 from memloft.proposals import AskError
-from memloft.settings import Settings
-from memloft.this_machine import agent_to_ask, hook_work, missing_folders, projects_here, scope_of
+from memloft.settings import Settings, load
+from memloft.this_machine import (
+    agent_to_ask,
+    agents_to_offer,
+    agents_to_share,
+    agents_with,
+    hook_work,
+    missing_folders,
+    projects_here,
+    scope_of,
+    sharing_is_open,
+)
 
 APP = "github.com/you/app"
 BOTH = ("claude-code", "copilot-cli")
@@ -97,6 +107,75 @@ def test_an_agent_that_is_always_used_needs_no_folder(home: Home) -> None:
 def test_no_other_agent_is_asked_for_one_memloft_doesnt_know() -> None:
     with pytest.raises(AskError, match="consolidate.agent names 'codex'"):
         agent_to_ask(settings(asked="codex"))
+
+
+def use(home: Home, *agents: Agent) -> None:
+    """The user has used these agents on this machine."""
+    for agent in agents:
+        home.of(agent.own).mkdir(parents=True)
+
+
+def test_setup_offers_the_agents_that_are_used_here_and_off(home: Home) -> None:
+    assert agents_to_offer(home, load(home, {})) == []
+    use(home, CLAUDE_CODE, COPILOT_CLI)
+    assert agents_to_offer(home, load(home, {})) == [COPILOT_CLI]
+
+
+@pytest.mark.parametrize("variable", ["MEMLOFT_SYNC_AGENTS=claude-code", "MEMLOFT_SYNC_INSTRUCTIONS=false"])
+def test_setup_offers_no_agent_if_the_settings_leave_no_choice(home: Home, variable: str) -> None:
+    use(home, COPILOT_CLI)
+    assert agents_to_offer(home, load(home, dict([variable.split("=")]))) == []
+
+
+def test_setup_offers_nothing_on_a_machine_that_is_set_up(home: Home) -> None:
+    use(home, COPILOT_CLI)
+    both = replace(load(home, {}), agents=BOTH)
+    assert agents_to_offer(home, load(home, {})) and agents_to_share(home, both) and sharing_is_open(home, both)
+    home.repo.mkdir(parents=True)
+    assert not agents_to_offer(home, load(home, {}))
+    assert not agents_to_share(home, both) and not sharing_is_open(home, both)
+
+
+@pytest.mark.parametrize(
+    ("used", "wanted", "names"),
+    [
+        ((CLAUDE_CODE, COPILOT_CLI), [COPILOT_CLI], BOTH),
+        ((CLAUDE_CODE, COPILOT_CLI), [], ("claude-code",)),
+        ((COPILOT_CLI,), [COPILOT_CLI], ("copilot-cli",)),  # Claude Code was only on by default
+        ((COPILOT_CLI,), [], ("claude-code",)),
+    ],
+)
+def test_an_agent_the_user_wants_joins_claude_code_only_where_that_is_used(
+    home: Home, used: tuple[Agent, ...], wanted: list[Agent], names: tuple[str, ...]
+) -> None:
+    use(home, *used)
+    assert agents_with(home, load(home, {}), wanted) == names
+
+
+def test_skills_can_be_shared_between_claude_code_and_another_agent_used_here(home: Home) -> None:
+    found = load(home, {})
+    assert agents_to_share(home, replace(found, agents=BOTH)) == []
+    use(home, COPILOT_CLI)
+    assert agents_to_share(home, replace(found, agents=BOTH)) == [CLAUDE_CODE, COPILOT_CLI]
+    assert agents_to_share(home, replace(found, agents=("claude-code",))) == []
+    assert agents_to_share(home, replace(found, agents=("copilot-cli",))) == []
+
+
+@pytest.mark.parametrize(
+    ("variable", "is_open"),
+    [
+        ("MEMLOFT_SYNC_AGENTS=claude-code", True),  # one agent is enough where other machines share
+        ("MEMLOFT_SYNC_AGENTS=copilot-cli", False),
+        ("MEMLOFT_SYNC_ACROSS_AGENTS=skills", False),
+        ("MEMLOFT_SYNC_INSTRUCTIONS=false", False),
+    ],
+)
+def test_sharing_is_open_while_claude_code_has_skills_to_share_and_nothing_is_chosen(
+    home: Home, variable: str, is_open: bool
+) -> None:
+    use(home, COPILOT_CLI)
+    found = load(home, dict([variable.split("=")]))
+    assert sharing_is_open(home, found) == is_open
 
 
 def test_projects_are_found_by_their_sessions_and_in_the_folders_to_search(home: Home, app: Path) -> None:

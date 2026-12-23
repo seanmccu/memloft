@@ -211,6 +211,19 @@ class Chosen:
 NOTHING_CHOSEN = Chosen()
 
 
+def set_up_with(settings: Settings, said: frozenset[str]) -> Chosen:
+    """What goes in the settings file: what the user said, and what the machine gets by default, so that a later version
+    with other defaults doesn't change what it syncs. An environment variable stays the user's: its value isn't
+    saved."""
+    found = {setting.key: setting.source for setting in settings.all}
+    saved = {key for key in ("sync.agents", "sync.across_agents") if key in said or found[key] is Source.DEFAULT}
+    return Chosen(
+        settings.agents if "sync.agents" in saved else None,
+        settings.share_skills if "sync.across_agents" in saved else None,
+        said,
+    )
+
+
 def with_repo_url(path: Path, url: str, chosen: Chosen = NOTHING_CHOSEN) -> bytes:
     """The settings file's contents with repo.url set to url, what the machine is set up with, and everything else as
     the user wrote it. Writes nothing.

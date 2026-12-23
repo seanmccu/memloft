@@ -58,6 +58,7 @@ from memloft.settings import (
     debug_wanted,
     env_name,
     load,
+    set_up_with,
     with_repo_url,
 )
 from memloft.this_machine import claude_code_is_on, hook_work, scope_of
@@ -292,7 +293,8 @@ def run(args: argparse.Namespace, home: Home, settings: Settings, progress: Prog
         hooks = not args.no_hooks
         if args.command == "init":
             return init(home, settings, args.url, args.config, progress, chosen=chosen, hooks=hooks, quiet=args.quiet)
-        may_ask = can_ask_at_join(settings, share_skills, ask=ask)
+        # join asks once it sees that other machines share, if nothing has answered it yet
+        may_ask = ask and share_skills is None and this_machine.sharing_is_open(home, settings)
         return join(
             home, settings, args.url, args.config, progress, chosen=chosen, hooks=hooks, quiet=args.quiet, ask=may_ask
         )
@@ -337,19 +339,6 @@ def check_options(home: Home, settings: Settings, args: argparse.Namespace) -> N
     with_repo_url(args.config or home.config, args.url, options)  # only for its errors: it writes nothing
 
 
-def set_up_with(settings: Settings, said: frozenset[str]) -> Chosen:
-    """What goes in the settings file: what the user said, and what the machine gets by default, so that a later version
-    with other defaults doesn't change what it syncs. An environment variable stays the user's: its value isn't
-    saved."""
-    found = {setting.key: setting.source for setting in settings.all}
-    saved = {key for key in ("sync.agents", "sync.across_agents") if key in said or found[key] is Source.DEFAULT}
-    return Chosen(
-        settings.agents if "sync.agents" in saved else None,
-        settings.share_skills if "sync.across_agents" in saved else None,
-        said,
-    )
-
-
 def _said(agents: tuple[str, ...] | None, share_skills: bool | None) -> frozenset[str]:
     """The settings that the user gave with an option or an answer."""
     said = {"sync.agents": agents, "sync.across_agents": share_skills}
@@ -361,19 +350,13 @@ def choose_agents(
 ) -> tuple[str, ...] | None:
     """The agents to sync from now on: those named with --agents, or else what the user answers about each one that is
     on this machine and off. None if there is nothing to choose, so the settings stay as they are."""
-    (setting,) = (setting for setting in settings.all if setting.key == "sync.agents")
     if named is not None:
         return named
-    if not ask or setting.source is not Source.DEFAULT or not settings.sync_instructions or home.repo.exists():
+    offered = this_machine.agents_to_offer(home, settings) if ask else []
+    if not offered:
         return None
-    off = this_machine.agents_off(home, settings)
-    if not off:
-        return None
-    alone = not home.claude.is_dir()
-    yes = [agent.name for agent in off if wants(agent, alone=alone)]
-    # Claude Code is only on by default here. Without ~/.claude the user doesn't use it: a yes is for the other alone
-    wanted = set(yes) if alone and yes else {*settings.agents, *yes}
-    return tuple(agent.name for agent in AGENTS if agent.name in wanted)
+    alone = this_machine.without_claude_code(home)
+    return this_machine.agents_with(home, settings, [agent for agent in offered if wants(agent, alone=alone)])
 
 
 SHARE_QUESTION = "Share your skills between them?"
@@ -381,25 +364,15 @@ SHARING = f"those in {CLAUDE.shown}/skills also go to {SHARED.shown}/skills, and
 
 
 def choose_to_share(home: Home, settings: Settings, *, named: bool | None, ask: bool) -> bool | None:
-    """Whether agents share their skills from now on: what --across-agents says, or else what the user answers, if
-    Claude Code and another agent are on and used here. None if there is nothing to choose, as for choose_agents."""
-    (setting,) = (setting for setting in settings.all if setting.key == "sync.across_agents")
+    """Whether agents share their skills from now on: what --across-agents says, or else what the user answers, if there
+    are agents to share between. None if there is nothing to choose, as for choose_agents."""
     if named is not None:
         return named
-    others = [agent for agent in this_machine.agents_on(settings) if agent != CLAUDE_CODE and home.has(agent)]
-    if not ask or setting.source is not Source.DEFAULT or not settings.sync_instructions or home.repo.exists():
+    sharing = this_machine.agents_to_share(home, settings) if ask else []
+    if not sharing:
         return None
-    if not others or not this_machine.claude_code_is_on(settings):
-        return None
-    names = " and ".join(agent.title for agent in (CLAUDE_CODE, *others))
+    names = " and ".join(agent.title for agent in sharing)
     return asks_to_share(f"memloft can keep your skills the same for {names}: {SHARING}.", SHARE_QUESTION)
-
-
-def can_ask_at_join(settings: Settings, share_skills: bool | None, *, ask: bool) -> bool:
-    """Whether join may ask about sharing once it sees that other machines share: if nothing has answered it yet."""
-    (setting,) = (setting for setting in settings.all if setting.key == "sync.across_agents")
-    undecided = share_skills is None and setting.source is Source.DEFAULT
-    return ask and undecided and settings.sync_instructions and this_machine.claude_code_is_on(settings)
 
 
 def wants(agent: Agent, *, alone: bool) -> bool:
