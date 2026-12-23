@@ -164,10 +164,6 @@ def _pull(event: Event, home: Home, work: Work, agent: Agent) -> Answer:
 def _worth_saying(home: Home, done: Report, agent: Agent) -> tuple[str, ...]:
     """What to tell the user about a sync: conflicts they don't know of, and a memory repo that was started over. If
     the agent doesn't show it to them, it is said again until one that does, or memloft sync, has said it."""
-    for change in done.changes:
-        _log.info(
-            f"{change.kind}, from the {'memory repo' if change.origin is Side.REPO else 'machine'}: {change.file}"
-        )
     news = hook_state.record(home, done, said=agent.shows_messages)
     found = tuple(f"conflict: {file} waits for consolidation" for file in _most(news.conflicts))
     return (STARTED_OVER, *found) if news.started_over else found

@@ -9,6 +9,7 @@ from pathlib import Path
 from urllib.error import URLError
 
 import pytest
+from conftest import APP, Machine
 from test_claude_code import fake
 from test_github import Gh
 from test_remote import Answer, answer_with, status
@@ -122,6 +123,18 @@ def test_a_web_request_gets_a_line_without_its_query(
     remote.why_not_private(URL)
     assert f" DEBUG GET https://github.com/you/memories.git/info/refs: {result} after " in logged()
     assert "service" not in logged()
+
+
+def test_a_sync_names_each_file_that_changed_and_never_what_is_in_it(
+    first: Machine, second: Machine, logged: Logged
+) -> None:
+    first.put("build.md", NOTE)
+    first.sync()
+    second.put("build.md", "Use the red key.")
+    assert second.sync().conflicts
+    assert f" INFO added, from the machine: {APP}: memory/build.md\n" in logged()
+    assert f" INFO changed, from the repo: {APP}: memory/build.md\n" in logged()
+    assert "blue key" not in logged() and "red key" not in logged()
 
 
 def test_without_a_log_a_warning_isnt_printed() -> None:
