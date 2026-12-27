@@ -230,7 +230,8 @@ memory repo, so a change in either [reaches both](multiple-agents.md#sharing-ski
 listed once, under `~/.agents/skills`.
 
 Each checkout's `CLAUDE.local.md` syncs the same way too, with the project's other checkouts, except that deleting it
-doesn't count: it comes back, since `git clean` or a new clone can take it away. Empty it instead. A file memloft creates
+doesn't count: it comes back, since `git clean` or a new clone can take it away. Empty it instead. Only while a second
+version of it from a conflict is still in the checkout does deleting it count, as for a note. A file memloft creates
 in a checkout is added to its `.git/info/exclude`, so that git doesn't offer to commit it.
 
 A project whose notes Claude Code keeps [in the user's Claude account](design.md#notes-in-the-users-claude-account) is
@@ -488,8 +489,9 @@ nothing.
 - **For Copilot CLI,** both events do the same, and the answer is in its own format. It names only files in `~/.copilot`
   and `~/.agents`, and skills too, since Copilot CLI has read them by then. Copilot CLI shows the user nothing a hook
   says, so at `SessionStart` memloft asks the model to pass on errors and new conflicts. After `Stop`, it answers
-  nothing. Since the model can leave it out, memloft says the same at every start, until Claude Code or `memloft sync`
-  has shown it. Copilot CLI has no event for a session that was compacted.
+  nothing. Since the model can leave it out, memloft says a conflict again at every start, until Claude Code or
+  `memloft sync` has shown it, and an error for as long as the sync fails. Copilot CLI has no event for
+  a session that was compacted.
 - **It reads the settings file the hooks were installed with.** When `hooks install`, `init` or `join` is given
   `--config FILE`, the installed hooks carry the file's full path.
 

@@ -184,8 +184,9 @@ class WorkingCopy:
         # Going on would push all of the old history, also what somebody started the repo over to be rid of
         raise GitError(
             f"the memory repo is empty, or no longer has the branch {branch} that this machine synced with. To start "
-            f"again, delete the folder {self.path} and run memloft init, or memloft join if another machine has "
-            "already set the repo up again. No note is lost"
+            f"again, rename the folder {self.path} and run memloft init, or memloft join if another machine has "
+            "already set the repo up again. Keep the renamed folder until you have all your notes: some may be "
+            "only in there"
         )
 
     def has_commit(self, commit: str) -> bool:

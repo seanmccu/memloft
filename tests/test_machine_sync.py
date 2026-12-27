@@ -915,13 +915,17 @@ def test_a_memory_repo_that_was_started_over_deletes_nothing(remote: Path, first
 
 def test_a_memory_repo_that_is_empty_again_stops_the_sync(remote: Path, first: Machine, second: Machine) -> None:
     first.put("build.md", "make")
+    first.put("alone.md", "only there", folder="solo")
+    first.scope = replace(first.scope, projects={**first.scope.projects, "github.com/you/solo": ["solo"]})
     first.sync()
     second.sync()
     start_over(remote)
     second.put("test.md", "pytest")
     for command in (second.sync, second.look_ahead, second.state):
-        with pytest.raises(GitError, match="the memory repo is empty, or .* run memloft init"):
+        with pytest.raises(GitError, match="the memory repo is empty, or .* rename the folder .* run memloft init"):
             command()
+    # As the error says: what only the memory repo had, such as a project that isn't here, is still in there
+    assert (second.home.repo / repo_folder("github.com/you/solo") / "alone.md").read_bytes() == b"only there"
     assert commits(remote) == 0
     assert second.notes() == {"build.md": "make", "test.md": "pytest"}
     init_again(second)

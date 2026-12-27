@@ -17,13 +17,13 @@ Then run `memloft sync`. If it fails, it says why.
   `uv tool update-shell`, then restart your terminal, the Claude app and Copilot CLI.
 - **The sync fails:** Claude Code shows the reason when a session starts, and once after a turn. Copilot CLI can't show
   it, so memloft asks its model to tell you when a session starts. `memloft sync` shows it again. If the memory
-  repo doesn't answer within 20 seconds, memloft stops trying, so a session never waits longer for it, and tries
-  again at the next sync.
+  repo doesn't answer within 20 seconds, memloft stops trying, and tries again at the next sync. A fetch, a push and the
+  check that the repo is private have 20 seconds each, and the agent stops waiting for memloft after 60.
 - **To see what a hook did,** look in `~/.memloft/logs`: each run leaves a file there with `hooks-run` in its name. It has
   the git commands it ran and why a sync failed. With no such file from today, the agent isn't running the hooks. See
   [cli.md](cli.md#the-log).
-- **`CLAUDE_CONFIG_DIR` or `COPILOT_HOME` is set:** memloft only looks in `~/.claude` and `~/.copilot`, and warns you.
-  It doesn't sync what is in another folder.
+- **`CLAUDE_CONFIG_DIR` or `COPILOT_HOME` is set:** memloft only looks in `~/.claude`, `~/.copilot` and
+  `~/.agents`, and warns you. It doesn't sync what is in another folder.
 - **Copilot CLI's files don't sync:** add it to `sync.agents`, then run `memloft sync` and `memloft hooks install`.
   memloft also leaves it alone on a machine without a `~/.copilot` folder, and when `sync.instructions` is `false`. See
   [syncing.md](syncing.md#github-copilot-cli).
@@ -116,8 +116,9 @@ happening, run `git ls-remote <repo-url>` and see how long it takes: a VPN, a pr
 
 ## A machine is lost or was reinstalled
 
-Set it up again with `memloft join <repo-url>`, as in the [README](../README.md#every-other-machine). It gets everything
-that was synced.
+Set it up again with `memloft join <repo-url>`, as in the [README](../README.md#every-other-machine). It gets
+your instructions, rules and skills at once. A project's notes come once memloft knows the project on this machine: start
+a session in it, or add the folder your clones are in to [`checkouts.folders`](cli.md#settings), and run `memloft sync`.
 
 If it was stolen, take away its access to your git host too: its SSH key, its tokens and its sessions.
 
@@ -127,8 +128,9 @@ Every version that was synced is in the memory repo's history. On GitHub, open t
 `claude-code/repos/<host>/<owner>/<name>/memory`, and choose History. Copy the text you want back into the note in
 `~/.claude/projects/<folder>/memory` on any machine, and run `memloft sync`. `memloft status` names the folder.
 
-Your `CLAUDE.md`, rules and skills are under `claude-code/home`, Copilot CLI's files under `copilot-cli/home`, and
-skills you share under `shared/home/skills`.
+A project's `CLAUDE.local.md` is next to that `memory` folder. Your `CLAUDE.md`, rules and skills are under
+`claude-code/home`, and the files in `~/.copilot` under `copilot-cli/home`. The skills in `~/.agents/skills` are under
+`shared/home/skills`, and so are Claude Code's if you [share them](multiple-agents.md#sharing-skills).
 
 Don't edit the files in `~/.memloft/repo`: that is memloft's own copy, and the next sync drops what you change there.
 
@@ -140,10 +142,19 @@ have seen it. Then, to be rid of the history:
 1. Take the secret out of the note, and run `memloft sync` on every machine. A machine you leave out brings the old note
    back.
 2. Delete the memory repo, and create an empty private one at the same URL.
-3. On one machine, delete the folder `~/.memloft/repo` and run `memloft init <repo-url>`.
+3. On one machine, rename the folder `~/.memloft/repo` to `repo.old`, and run `memloft init <repo-url>`.
 
 The other machines go on by themselves. Their next sync says that the repo was started over, and deletes nothing: a note
 that only one side has ends up on both.
+
+**What was only in the memory repo isn't in the new one,** such as the notes of a project that you used only on a machine
+you no longer have. It is still in `repo.old`, in the [same folders](#a-note-is-gone-or-has-the-wrong-text) as in the
+memory repo. Compare the projects under `claude-code/repos` there with those in the new memory repo. To keep the notes of
+one that is missing, start a session in the project, copy them into its `memory` folder, and run `memloft sync`.
+
+**The old history is still on your machines.** Delete `repo.old` once you have what you need from it. On every other
+machine, git keeps it in `~/.memloft/repo` for a while: to be rid of it there too, delete that folder after the new repo
+is set up, and run `memloft join <repo-url>`.
 
 ## Asking for help
 

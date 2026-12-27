@@ -272,8 +272,8 @@ Every setting: [cli.md](https://github.com/seanmccu/memloft/blob/main/docs/cli.m
 - **Keep apps out of it.** An app installed on all of your repos, such as a CI service or a coding agent, can read this
   one too. On GitHub, open Settings, Applications, then Configure next to each app, choose "Only select repositories",
   and leave this repo out.
-- **memloft refuses a public repo,** and one it can't tell is private. It only checks that a stranger can't read it, so
-  it would accept a repo that everyone in your company can read.
+- **memloft doesn't upload to a public repo,** or to one it can't tell is private. It only checks that a stranger can't
+  read it, so it would accept a repo that everyone in your company can read.
 - **Consolidating sends your notes to the model of the agent it asks,** Claude Code or Copilot CLI, through your own
   account, as using that agent does.
 

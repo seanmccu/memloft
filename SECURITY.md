@@ -26,8 +26,10 @@ These limits are known, and aren't vulnerabilities on their own:
   CLI's instructions and skills if that is on. It doesn't encrypt them or look for secrets in them.
 - Who can read the memory repo can read all of that, and who can write to it can change what your agents follow on your
   machines. memloft only checks that a stranger can't read it.
-- `memloft consolidate` sends the files it asks about to the company behind the model of the agent it asks, also
-  another agent's files if you sync both. With Copilot CLI, the question stays in its sessions on the machine.
+- `memloft consolidate` sends files to the company behind the model of the agent it asks: for each project it asks about,
+  all of its notes, and your `CLAUDE.md` unless `sync.instructions` is `false`. It also sends the other files that have a
+  conflict, another agent's too if you sync both, and the names of all your projects. With Copilot CLI, the question
+  stays in its sessions on the machine.
 
 ## Supported versions
 

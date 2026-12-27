@@ -84,7 +84,8 @@ When a memory is true on one machine only, start its description with "Only on <
 - **`CLAUDE.local.md`,** your own instructions for one project, syncs between the project's clones. memloft leaves it
   alone where the project has it committed. Where it creates the file, it adds it to the clone's `.git/info/exclude`, so
   that you don't commit it by accident. Deleting the file doesn't last, because `git clean` or a new clone can take it
-  away too: it comes back. To be rid of it, empty it.
+  away too: it comes back, unless a second version of it from a [conflict](#conflicts) is still there. To be rid of it,
+  empty it.
 
 The setting [`sync.instructions`](cli.md#settings) turns the first three off together.
 
@@ -94,7 +95,9 @@ when the session started, restart it.
 ### If `~/.claude` is deleted
 
 Deleting one note, or your `CLAUDE.md`, deletes it on every machine. Deleting all of `~/.claude` doesn't: the next sync
-brings the files back, also if Claude Code has made the folder again and saved new notes by then.
+brings the files back, also if Claude Code has made the folder again and saved new notes by then. A project's notes come
+back once memloft knows the project again: start a session in it, or add the folder your clones are in to
+[`checkouts.folders`](cli.md#settings).
 `~/.claude/settings.json` isn't synced, and memloft's hooks were in it, so run `memloft hooks install` and
 `memloft sync`.
 
@@ -142,14 +145,16 @@ and has no way to export them, so memloft can't back them up either.
 ## Conflicts
 
 A conflict is a file that changed on two machines since they last synced. It loses nothing, and everything else still
-syncs. memloft names each one when a session starts, in `memloft sync` and in `memloft status`.
+syncs. Claude Code shows each new one once, when a session starts or after a turn. `memloft sync` and `memloft status`
+name every one that waits.
 
 **Both machines changed the file.** The version that reached the repo first keeps the name. The other one is next to it,
 as `<name>.conflict-<hash>.md`, on every machine. To settle it:
 
 1. Put what you want to keep in the file with the normal name.
 2. Delete the `.conflict-` file.
-3. Run `memloft sync`, or let the next turn do it.
+3. Run `memloft sync`, or let the next turn do it. A turn doesn't notice a change to `CLAUDE.local.md`, so run it for that
+   one.
 
 **One machine deleted the file and the other changed it.** The changed version is kept. The machine that noticed reports
 it as a conflict until you change the file or delete it again.
