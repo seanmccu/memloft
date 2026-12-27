@@ -323,6 +323,8 @@ def plan(machine: Snapshot, repo: Snapshot, last: Entries) -> Plan:
     names = sorted((machine.notes.keys() | repo.notes.keys() | last.keys()) - left_out.keys())
     steps = {name: _step(name, machine, repo, last, left_out) for name in names}
     alike = look_alikes({name for step in steps.values() for name in step.entries})
+    # One that is left out, such as a link, is in the way of another spelling too
+    alike |= {name for name in steps if left_out and name in look_alikes({name, *left_out})}
     # Under another spelling too: a file isn't deleted for one that doesn't arrive
     same = {folded(name) for name in alike}
     for name in alike | {name for name in steps if folded(name) in same}:

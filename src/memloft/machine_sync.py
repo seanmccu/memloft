@@ -367,7 +367,7 @@ def _merge(
     # First, since the notes a sync brings back would hide that ~/.claude was started over
     for folder in _home_folders(home, scope):
         root, whole = home.of(folder), _Group(None, "", folder.shown)
-        if folder.file and link_at(folder.repo_home, links):
+        if folder.file and link_at(f"{folder.repo_home}/{folder.file}", links):
             left_out[whole.file(folder.file)] = LINK
         elif folder.file:
             last, result = sync_own_file(folder, root, copy.files, last, links)
@@ -403,11 +403,15 @@ def _merge(
 
 def _without_links(scope: Scope, links: Collection[str]) -> tuple[Scope, dict[File, str]]:
     """The scope without the projects whose place in the memory repo is a link or is in one, and what that leaves out.
-    Without any project if Claude Code is off."""
+    For checkouts, that place is the file's. Without any project if Claude Code is off."""
     if CLAUDE_CODE.name not in scope.agents:
         return replace(scope, projects={}, checkouts={}), {}
     projects = {name: held for name, held in scope.projects.items() if not link_at(repo_folder(name), links)}
-    checkouts = {name: held for name, held in scope.checkouts.items() if not link_at(project_folder(name), links)}
+    checkouts = {
+        name: held
+        for name, held in scope.checkouts.items()
+        if not link_at(f"{project_folder(name)}/{personal.LOCAL}", links)
+    }
     left_out = {File(name, NOTES): LINK for name in scope.projects if name not in projects}
     left_out |= {File(name, personal.LOCAL): LINK for name in scope.checkouts if name not in checkouts}
     return replace(scope, projects=projects, checkouts=checkouts), left_out
@@ -519,7 +523,7 @@ def _previews(home: Home, copy: WorkingCopy, scope: Scope, last: Manifest) -> _P
     previews = _Previews([], left_out)
     for folder in own:
         root, whole = home.of(folder), _Group(None, "", folder.shown)
-        if folder.file and link_at(folder.repo_home, links):
+        if folder.file and link_at(f"{folder.repo_home}/{folder.file}", links):
             left_out[whole.file(folder.file)] = LINK
         elif folder.file:
             there = sort_out(stored[folder.repo_home], "", partial(is_own_file, folder))
