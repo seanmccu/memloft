@@ -8,7 +8,7 @@ from urllib.error import HTTPError
 from urllib.parse import quote, urlsplit
 from urllib.request import Request, urlopen
 
-from memloft.urls import short_form
+from memloft.urls import ShortForm, short_form
 
 TIMEOUT_SECONDS = 20
 # What a git server answers with, and only if it lets the one asking read the repo
@@ -22,6 +22,9 @@ def url_problem(url: str) -> str | None:
     secret."""
     if has_credentials(url):
         return "the URL has a user name, password or token in it: take it out, and let git sign in as it usually does"
+    short = short_form(url)
+    if short and _has_brackets(short):
+        return "memloft doesn't take a URL with [ ] in it: write it as ssh://<user>@<host>:<port>/<path>"
     if web_address(url) is None:
         return "the memory repo's URL has to be an HTTPS or SSH one"
     return None
@@ -30,10 +33,22 @@ def url_problem(url: str) -> str | None:
 def has_credentials(url: str) -> bool:
     """Whether the URL carries a secret, or could: an HTTPS user name can be a token. An SSH one can't."""
     if "://" not in url:
-        return False
+        short = short_form(url)
+        return short is not None and _has_password(short)
     scheme, _, rest = url.partition("://")
     user, at, _ = re.split(r"[/?#]", rest, maxsplit=1)[0].rpartition("@")
     return bool(at) and (":" in user or scheme.lower() != "ssh")
+
+
+def _has_password(short: ShortForm) -> bool:
+    """Whether it was meant as user:password@host. git ends the host at the first colon, so the password is in the
+    path."""
+    return re.match(r"[^/]*@|.*@[^/]*:", short.path) is not None
+
+
+def _has_brackets(short: ShortForm) -> bool:
+    """Whether it can be git's [user@host:port]:path, where the host doesn't end at the first colon."""
+    return re.search(r"[\[\]]", f"{short.user or ''}{short.host}") is not None
 
 
 def web_address(url: str) -> str | None:
@@ -58,7 +73,9 @@ def web_address(url: str) -> str | None:
         user, host, path = short
         # Stricter than git, which takes almost anything here
         if (
-            (user is not None and not re.fullmatch(r"[^\s@]+", user))
+            _has_password(short)
+            or _has_brackets(short)
+            or (user is not None and not re.fullmatch(r"[^\s@]+", user))
             or re.search(r"\s", host)
             or re.search("[?#]", path)
         ):
@@ -76,7 +93,7 @@ def why_not_private(url: str) -> str | None:
     A repo that isn't there gets that answer too, but then git can't clone or push to it either."""
     address = web_address(url)
     if address is None:
-        return "memloft can't tell whether the memory repo is private: its URL isn't an HTTPS or SSH one"
+        return f"memloft can't tell whether the memory repo is private: {url_problem(url)}"
     place = f"{address}/info/refs"
     request = Request(f"{place}?service=git-upload-pack", headers={"User-Agent": "git/2 (memloft)"})
     started, result = time.monotonic(), "no answer"

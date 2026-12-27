@@ -513,6 +513,8 @@ in too, so memloft would accept it. Who else has access is for the user to check
 
 - For an SSH URL, memloft asks the same host and path over HTTPS. A host that only serves SSH, or a host alias from
   `~/.ssh/config`, can't be checked, so it is refused.
+- A short SSH URL with brackets, `[<user>@<host>:<port>]:<path>`, or with a password in it is refused, since the address
+  to ask can't be told from it for sure. An `ssh://` URL carries a port.
 - It asks before `init`, `join` or `consolidate` changes anything, and again in the one function that pushes, about the URLs git will
   really push to. The user's git settings can make those differ from the one in memloft's settings.
 

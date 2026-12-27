@@ -1871,6 +1871,8 @@ SECRET = "made-up-5ecret"
         f"https://you:{SECRET}@example.com/m.git",
         f"https://example.com/m.git?token={SECRET}",
         f"http://example.com/it's/{SECRET}",
+        f"you:{SECRET}@example.com:you/m.git",
+        f"[you:{SECRET}@example.com:22]:you/m.git",
     ],
 )
 def test_a_url_that_is_refused_isnt_in_the_log(
