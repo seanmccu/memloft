@@ -20,7 +20,7 @@ from memloft.allowlist import INDEX
 from memloft.files import is_a_link
 from memloft.git import GitError, NoAnswer
 from memloft.home import Home
-from memloft.manifest import Manifest, home_pair
+from memloft.manifest import Manifest, Pair, home_pair
 from memloft.notes import LINK, is_own_file, link_at, memory_place, portable, project_folder, repo_folder, sort_out
 from memloft.personal import checkout_conflicts, preview_checkouts, sync_checkouts
 from memloft.progress import FETCHING, PUSHING, Step
@@ -40,7 +40,7 @@ from memloft.sync import (
     waiting_conflicts,
 )
 from memloft.trees import Tree, preview_together, sync_order
-from memloft.versions import lf, original_name
+from memloft.versions import digest, lf, original_name
 from memloft.working_copy import WorkingCopy
 
 _log = logging.getLogger(__name__)
@@ -211,18 +211,18 @@ def sync(
     """Pull, merge, write the result to this machine, and push. waiting is called if another memloft has to finish
     first, and step with what is done next."""
     with lock.hold(home.lock, waiting):
-        saved = manifest.load(home.manifest, copy.url())
+        known = earlier = manifest.load(home.manifest, copy.url())
         arrived: set[Change] = set()
-        earlier = saved
         for attempt in range(1, ATTEMPTS + 1):
             step(FETCHING)
             base = copy.pull()
-            last = _last_sync(saved, copy)
+            last = _without_new_folders(home, scope, _last_sync(known, copy))
             step("merging")
-            # Always from the last sync that finished: until a push goes through, the repo has nothing of this one
-            new, report = _merge(home, copy, scope, last, machine)
-            new = _keep_flags(earlier, new)
-            earlier = new
+            new, held, report = _merge(home, copy, scope, last, machine)
+            earlier = new = _keep_flags(earlier, new)
+            # Before the push: if it fails, the next attempt or sync must not take what arrived for this machine's own
+            known = replace(_agreed(last, new, held), commit=base)
+            _save(home, scope, known)
             arrived |= {change for change in report.changes if change.origin is Side.REPO}
             try:
                 if copy.commit_changes(_message(report, sharing=_shares(home, scope)), machine):
@@ -236,10 +236,8 @@ def sync(
                 if attempt == ATTEMPTS or copy.upstream() == base:
                     raise
                 # Another machine pushed in the meantime: merge with that too
-        done = replace(new, commit=copy.upstream(), last_sync=now().strftime("%Y-%m-%dT%H:%M:%SZ"))
-        manifest.save(home.manifest, done)
-        # Last: with the mark there and an older manifest, a file that isn't back yet would look deleted
-        _leave_marks(home, scope, done)
+        last_sync = now().strftime("%Y-%m-%dT%H:%M:%SZ")
+        _save(home, scope, replace(new, commit=copy.upstream(), last_sync=last_sync, started_over=False))
     sent = {change for change in report.changes if change.origin is Side.MACHINE}
     changes = _in_order(arrived | sent)
     for change in changes:
@@ -248,8 +246,31 @@ def sync(
         report,
         changes=changes,
         conflicts=_conflicts(home, scope, new),
-        started_over=last is not saved,
+        started_over=new.started_over,
     )
+
+
+def _agreed(last: Manifest, new: Manifest, held: Mapping[str, str | None]) -> Manifest:
+    """What has synced even if the push fails: of the new manifest, the files that this machine and the memory repo
+    have the same. The rest stays as at the last sync: this machine's own changes, which would look deleted or undone in
+    the repo, and what one folder on this machine got from another. held is from _merge."""
+
+    def same(pair: Pair, name: str) -> bool:
+        path, entry = f"{pair.repo}/{name}", new.entries(pair).get(name)
+        return path not in held or held[path] == (entry and entry.digest)
+
+    folders = {
+        pair: {name: entry for name, entry in last.entries(pair).items() if not same(pair, name)}
+        | {name: entry for name, entry in entries.items() if same(pair, name)}
+        for pair, entries in new.folders.items()
+    }
+    return replace(new, folders=folders)
+
+
+def _save(home: Home, scope: Scope, last: Manifest) -> None:
+    manifest.save(home.manifest, last)
+    # Second: with the mark there and an older manifest, a file that isn't back yet would look deleted
+    _leave_marks(home, scope, last)
 
 
 def _last_sync(saved: Manifest, copy: WorkingCopy) -> Manifest:
@@ -257,7 +278,7 @@ def _last_sync(saved: Manifest, copy: WorkingCopy) -> Manifest:
     a first sync. Otherwise every file the new repo doesn't have would look deleted there, and be deleted here."""
     if saved.commit is None or copy.has_commit(saved.commit):
         return saved
-    return Manifest(saved.repo_url, last_sync=saved.last_sync)
+    return Manifest(saved.repo_url, last_sync=saved.last_sync, started_over=True)
 
 
 def _without_new_folders(home: Home, scope: Scope, last: Manifest) -> Manifest:
@@ -316,13 +337,18 @@ def look_ahead(
     )
 
 
-def _merge(home: Home, copy: WorkingCopy, scope: Scope, last: Manifest, machine: str) -> tuple[Manifest, Report]:
+def _merge(
+    home: Home, copy: WorkingCopy, scope: Scope, last: Manifest, machine: str
+) -> tuple[Manifest, dict[str, str | None], Report]:
     """Sync every file with the working copy. The manifest keeps what it has of an agent that is off, so that the first
-    sync once it is on again goes on from there."""
+    sync once it is on again goes on from there.
+
+    Also returns the digest of what the memory repo still holds of each file that this changed in the working copy, by
+    its path there. None stands for no file."""
     links = copy.links()
     scope, left_out = _without_links(scope, links)
-    last = _without_new_folders(home, scope, last)
-    results: list[tuple[_Group, Result | personal.Result]] = []
+    # Each with its folder in the memory repo
+    results: list[tuple[str, _Group, Result | personal.Result]] = []
     # First, since the notes a sync brings back would hide that ~/.claude was started over
     for folder in _home_folders(home, scope):
         root, whole = home.of(folder), _Group(None, "", folder.shown)
@@ -330,26 +356,34 @@ def _merge(home: Home, copy: WorkingCopy, scope: Scope, last: Manifest, machine:
             left_out[whole.file(folder.file)] = LINK
         elif folder.file:
             last, result = sync_own_file(folder, root, copy.files, last, links)
-            results.append((whole, result))
+            results.append((folder.repo_home, whole, result))
     trees, linked = _trees_and_links(home, scope, links)
     left_out |= {File(None, tree.name, tree.folder.shown): LINK for tree in linked}
     for tree in sync_order(trees):
         last, result = tree.sync(home.of(tree.folder), copy.files, last, links)
-        results.append((_group(tree), result))
+        results.append((tree.pair.repo, _group(tree), result))
     if link_at(f"{SHARING}/{record_name(machine)}", links) is None:
         _record_sharing(copy, machine, sharing=_shares(home, scope))
     for project, folders in scope.projects.items():
         last, result = sync_project(home.claude_projects, copy.files, project, folders, last, links)
-        results.append((_Group(project, NOTES), result))
+        results.append((repo_folder(project), _Group(project, NOTES), result))
     for project, checkouts in scope.checkouts.items():
         last, done = sync_checkouts(copy.files, project, checkouts, last, links)
-        results.append((_Group(project, ""), done))
-    return last, Report(
-        tuple(_change(group, write) for group, result in results for write in result.writes),
+        results.append((project_folder(project), _Group(project, ""), done))
+    # Backwards, so that the first change to a file counts: two folders here can change the same one there
+    held = {
+        f"{there}/{write.name}": None if write.before is None else digest(write.before)
+        for there, _, result in reversed(results)
+        for write in reversed(result.writes)
+        if write.side is Side.REPO
+    }
+    report = Report(
+        tuple(_change(group, write) for _, group, result in results for write in result.writes),
         (),
-        left_out | {group.file(name): why for group, result in results for name, why in result.left_out.items()},
-        tuple(group.file(name) for group, result in results for name in sorted(result.busy)),
+        left_out | {group.file(name): why for _, group, result in results for name, why in result.left_out.items()},
+        tuple(group.file(name) for _, group, result in results for name in sorted(result.busy)),
     )
+    return last, held, report
 
 
 def _without_links(scope: Scope, links: Collection[str]) -> tuple[Scope, dict[File, str]]:
@@ -426,8 +460,9 @@ def _group(tree: Tree) -> _Group:
 
 
 def _keep_flags(earlier: Manifest, new: Manifest) -> Manifest:
-    """The new manifest, with the notes an earlier attempt kept though one side had deleted them still flagged. That
-    attempt brought the note back, so to the next one it is the same on both sides."""
+    """The new manifest, with the notes an earlier attempt kept though one side had deleted them still flagged. If one
+    folder on this machine deleted the note and another changed it, that attempt brought it back, so to the next one it
+    is the same in both."""
     folders = {}
     for pair, entries in new.folders.items():
         kept = {(name, entry.digest) for name, entry in earlier.entries(pair).items() if entry.kept}
