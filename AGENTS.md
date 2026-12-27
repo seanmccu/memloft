@@ -25,8 +25,8 @@ A change isn't done until all of these pass. CI runs them on every pull request;
   need no terminal and no network. They do use real files and real git repos, in temporary folders: most of what can go
   wrong is there.
 - Only `cli.py` prints (ruff's `T20` fails a `print` elsewhere), through three helpers: `_show` for a result, on standard
-  output; `_message` for a message about the run, on standard error, as `memloft: error: ...`, `memloft: warning: ...`
-  or `memloft: ...`; and `_ask` for a question.
+  output; `_message` for a message about the run, on standard error, as `memloft: error: ...`, `memloft: warning: ...`,
+  `memloft: conflict: ...` or `memloft: ...`; and `_ask` for a question.
 - A module logs through `logging.getLogger(__name__)`. Only `cli.py` starts the log (`RunLog` in `log.py`), and nothing
   else adds a handler. Every run writes one, and it can go with a bug report, so a line in it never holds the text of a
   note, a secret, or what a program is given, in its environment too, or prints. Only the error of a git or gh command
@@ -53,6 +53,8 @@ A change isn't done until all of these pass. CI runs them on every pull request;
 ## Commits and pull requests
 
 - One logical change per commit. The subject says what changed; the body says why and how it was checked.
+- Commit with a GitHub noreply address: the history is public, and a squash merge copies a commit's author into it.
+- No line that credits a tool, in a commit or a pull request: no "Generated with", and no `Co-authored-by` for an agent.
 - Update `README.md`, `CONTRIBUTING.md` and the pages in `docs/` in the same change when commands, layout or behavior
   they describe change. The README links to files by their full URL, since PyPI shows it too.
 - Write docs and messages in plain, direct language.
