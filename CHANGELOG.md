@@ -14,7 +14,7 @@
   - An error that has no text is shown by its name ([#196](https://github.com/seanmccu/memloft/pull/196))
   - `memloft consolidate` changes no note the agent wasn't shown, however its path is written ([#195](https://github.com/seanmccu/memloft/pull/195))
   - `memloft consolidate` refuses a rename only in case or accents, which could delete the note ([#195](https://github.com/seanmccu/memloft/pull/195))
-  - A link in the memory repo is left alone everywhere, also a folder that is one, and on Windows ([#194](https://github.com/seanmccu/memloft/pull/194))
+  - A link in the memory repo is left alone everywhere, also a folder that is one, and on Windows ([#194](https://github.com/seanmccu/memloft/pull/194), [#203](https://github.com/seanmccu/memloft/pull/203))
   - `memloft init` and `memloft join` refuse a short SSH URL that has a password or `[ ]` in it ([#194](https://github.com/seanmccu/memloft/pull/194))
 
 ## 0.2.0 - 2026-12-21
