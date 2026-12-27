@@ -6,7 +6,7 @@ import posixpath
 import re
 import unicodedata
 from collections import defaultdict
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Collection, Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
@@ -135,9 +135,10 @@ def is_own_file(folder: Folder, path: str) -> bool:
     return original_name(path) == folder.file and allowed(path, folder)
 
 
-def read(folder: Path, place: str, permits: Callable[[str], bool] = allowed) -> Snapshot:
+def read(folder: Path, place: str, permits: Callable[[str], bool] = allowed, links: Collection[str] = ()) -> Snapshot:
     """The notes in a folder, or other files that sync like them. place is where they belong in ~/.claude: only files
-    that permits accepts there, by default those on the allowlist, are opened.
+    that permits accepts there, by default those on the allowlist, are opened. links names those that git has as links
+    though they can look like files here.
 
     A note that can't be read is an error, since leaving it out would look like a deletion."""
     try:
@@ -146,7 +147,9 @@ def read(folder: Path, place: str, permits: Callable[[str], bool] = allowed) -> 
     except FileNotFoundError:
         return Snapshot({}, new=True)
     texts = {
-        entry.name: Path(entry.path).read_bytes() if entry.is_file(follow_symlinks=False) else None
+        entry.name: Path(entry.path).read_bytes()
+        if entry.is_file(follow_symlinks=False) and entry.name not in links
+        else None
         for entry in entries
         if permits(posixpath.join(place, entry.name))
     }
@@ -171,6 +174,19 @@ def sort_out(
         else:
             notes[name] = text
     return Snapshot(notes, left_out, new)
+
+
+def link_at(path: str, links: Iterable[str]) -> str | None:
+    """Which of links is at a path in the memory repo, or at a folder it is in. Names are compared as Windows and macOS
+    do, where a link called Memory is in the way of memory/build.md."""
+    path = posixpath.normpath(path)
+    places = {folded(place) for place in (path, *folders_of(path))}
+    return next((link for link in links if folded(link) in places), None)
+
+
+def links_in(folder: str, links: Iterable[str]) -> set[str]:
+    """Those of links that are in a folder of the memory repo, by their path in it."""
+    return {link.removeprefix(f"{folder}/") for link in links if link.startswith(f"{folder}/")}
 
 
 def look_alikes(names: Iterable[str]) -> set[str]:

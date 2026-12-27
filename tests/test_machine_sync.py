@@ -9,7 +9,7 @@ from dataclasses import replace
 from pathlib import Path
 
 import pytest
-from conftest import APP, LATER, NOW, URL, Machine, private
+from conftest import APP, LATER, NOW, URL, Machine, private, push_link
 from test_cloud_memory import put_record
 from test_skills import contents, link, put
 
@@ -354,21 +354,118 @@ def test_what_is_left_in_the_working_copy_isnt_taken_for_the_memory_repos(first:
     assert not stray.exists()
 
 
-def test_a_link_in_the_memory_repo_is_left_out(first: Machine, second: Machine) -> None:
+def test_a_link_in_the_memory_repo_is_left_out(first: Machine, second: Machine, remote: Path, tmp_path: Path) -> None:
     copy = machine_sync.open_repo(first.home, URL)
     folder = f"claude-code/repos/{APP}/memory"
     copy.commit({f"{folder}/café.md": b"line\r\n\n", f"{folder}/empty.md": b""}, "Notes", "pc")
-    blob = git(copy.path, "rev-parse", f"HEAD:{folder}/café.md")
-    git(copy.path, "update-index", "--add", "--cacheinfo", f"120000,{blob},{folder}/link.md")
-    identity = ("-c", "user.name=a", "-c", "user.email=a@b", "-c", "commit.gpgSign=false")
-    git(copy.path, *identity, "commit", "--quiet", "-m", "A link")
-    copy.push(private)
+    push_link(copy, f"{folder}/link.md", tmp_path / "outside.md")
     outlook = second.look_ahead()
     assert {edit.file: edit.after for edit in outlook.edits if "MEMORY" not in edit.file.path} == {
         note("café.md"): b"line\n\n",
         note("empty.md"): b"",
     }
     assert outlook.left_out == {note("link.md"): "not a regular file"}
+    assert second.sync().left_out == outlook.left_out
+    assert second.notes() == {"café.md": "line\n\n", "empty.md": ""}
+    # Nor does a note of that name go where the link leads, or take its place
+    second.put("link.md", "mine")
+    assert second.sync().left_out == outlook.left_out
+    assert second.notes()["link.md"] == "mine"
+    assert not (tmp_path / "outside.md").exists()
+    assert is_link(remote, f"{folder}/link.md")
+
+
+def is_link(remote: Path, path: str) -> bool:
+    listed = ["git", f"--git-dir={remote}", "ls-tree", "trunk", "--", path]
+    return subprocess.run(listed, check=True, capture_output=True).stdout.startswith(b"120000")
+
+
+NOTES_LINK, HOME_LINK = {File(APP, "memory/"): LINK}, {File(None, "CLAUDE.md"): LINK}
+RULES_LINK, SKILLS_LINK = {File(None, "rules"): LINK}, {File(None, "skills"): LINK}
+ALL_HOME_LINKS = HOME_LINK | RULES_LINK | SKILLS_LINK
+LOCAL_LINK = {File(APP, "CLAUDE.local.md"): LINK}
+
+
+@pytest.mark.parametrize(
+    ("path", "left_out"),
+    [
+        ("claude-code", NOTES_LINK | LOCAL_LINK | ALL_HOME_LINKS),
+        ("claude-code/home", ALL_HOME_LINKS),
+        ("claude-code/home/rules", RULES_LINK),
+        ("claude-code/home/skills", SKILLS_LINK),
+        ("claude-code/repos", NOTES_LINK | LOCAL_LINK),
+        (f"claude-code/repos/{APP}", NOTES_LINK | LOCAL_LINK),
+        (f"claude-code/repos/{APP}/memory", NOTES_LINK),
+        # Names that Windows and macOS take for the same
+        (f"claude-code/repos/{APP}/Memory", NOTES_LINK),
+        ("claude-code/home/CLAUDE.md", {File(None, "CLAUDE.md"): "not a regular file"}),
+        (f"claude-code/repos/{APP}/CLAUDE.local.md", {File(APP, "CLAUDE.local.md"): "not a regular file"}),
+        ("claude-code/home/rules/work", None),
+        ("claude-code/home/skills/release", None),
+        ("claude-code/.gitattributes", {}),
+    ],
+)
+def test_nothing_is_synced_through_a_link_in_the_memory_repo(
+    first: Machine, second: Machine, remote: Path, tmp_path: Path, path: str, left_out: dict[File, str] | None
+) -> None:
+    for machine in (first, second):
+        add_checkouts(machine, "app")
+    first.put("build.md", "make")
+    put(first.home.claude, "CLAUDE.md", b"be brief")
+    put(first.home.claude, "rules/work/style.md", b"short lines")
+    put(first.home.claude, "skills/release/SKILL.md", b"tag it")
+    put(first.home.user / "app", "CLAUDE.local.md", b"port 8080")
+    first.sync()
+    second.sync()
+    outside = tmp_path / "outside"
+    if path.endswith((".md", ".gitattributes")):
+        outside = outside / "file"
+        outside.parent.mkdir()
+    else:
+        put(outside, "theirs.md", b"theirs")
+    before = contents(tmp_path / "outside")
+    copy = machine_sync.open_repo(first.home, URL)
+    if path.endswith("Memory"):
+        git(copy.path, "rm", "--quiet", "-r", "--cached", path.replace("Memory", "memory"))
+    push_link(copy, path, outside)
+
+    # What was synced earlier isn't taken for deleted, and what is new isn't written there
+    held = contents(second.home.claude)
+    second.put("new.md", "new")
+    put(second.home.claude, "rules/work/new.md", b"new")
+    put(second.home.claude, "skills/new/SKILL.md", b"new")
+    outlook = second.look_ahead()
+    report = second.sync()
+    after = contents(second.home.claude)
+    assert {name: after[name] for name in held if "MEMORY" not in name} == {
+        name: text for name, text in held.items() if "MEMORY" not in name
+    }
+    assert (second.home.user / "app/CLAUDE.local.md").read_bytes() == b"port 8080"
+    assert contents(tmp_path / "outside") == before
+    assert is_link(remote, path)
+    assert report.left_out == outlook.left_out
+    if left_out is None:
+        assert any(path.endswith(file.path.split("/new")[0]) for file in report.left_out)
+    else:
+        assert report.left_out == left_out
+    assert second.sync().changes == second.state().waiting == ()
+
+
+@pytest.mark.parametrize("path", ["shared", "shared/across-agents", "shared/across-agents/second.json"])
+def test_sharing_is_not_recorded_through_a_link(first: Machine, second: Machine, tmp_path: Path, path: str) -> None:
+    outside = tmp_path / "outside"
+    put(outside, "home/theirs.md", b"theirs")
+    put(outside, "second.json", b"{}")
+    before = contents(outside)
+    second.scope = replace(second.scope, share_skills=True)
+    put(second.home.claude, "skills/release/SKILL.md", b"tag it")
+    second.sync()
+    target = outside / "second.json" if path.endswith(".json") else outside
+    push_link(machine_sync.open_repo(second.home, URL), path, target)
+    for sharing in (True, False):
+        second.scope = replace(second.scope, share_skills=sharing)
+        second.sync()
+        assert contents(outside) == before
 
 
 def test_windows_line_endings_in_the_memory_repo_are_converted_once(first: Machine, second: Machine) -> None:

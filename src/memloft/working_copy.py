@@ -9,8 +9,9 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from memloft.agents import CLAUDE, FOLDERS
-from memloft.files import any_length
+from memloft.files import any_length, is_a_link
 from memloft.git import NETWORK_SECONDS, GitError, run
+from memloft.notes import link_at
 
 LAYOUT = 1
 # Says the repo is memloft's, and which layout it has
@@ -61,9 +62,23 @@ class WorkingCopy:
             raise GitError(f"the memory repo has layout {layout}, and this memloft knows {LAYOUT}: update memloft")
         return True
 
+    def links(self) -> frozenset[str]:
+        """Everything the working copy holds that isn't a regular file, by its path. git knows, where the files don't
+        always tell: git for Windows checks a link out as a file that holds the path it leads to."""
+        listed = _run(self.path, ["ls-files", "--stage", "-z"]).decode("utf-8", "surrogateescape")
+        entries = (line.partition("\t") for line in listed.split("\0") if line)
+        return frozenset(path for about, _, path in entries if not about.startswith("100"))
+
     def commit(self, files: Mapping[str, bytes | None], message: str, machine: str) -> None:
         """Write files, or delete those that are None, and commit that. The history says which machine it was, not who:
-        the user's own name and email aren't needed, and a host can refuse a push that shows a private email."""
+        the user's own name and email aren't needed, and a host can refuse a push that shows a private email.
+
+        Raises GitError, and writes nothing, if a link is at any of the paths or at a folder one is in."""
+        links = self.links()
+        for name in files:
+            link = link_at(name, links)
+            if link is not None:
+                raise GitError(f"the memory repo has a link at {link}, and memloft changes nothing there")
         for name, data in files.items():
             path = self.files / name
             if data is None:
@@ -76,10 +91,11 @@ class WorkingCopy:
 
     def commit_changes(self, message: str, machine: str) -> bool:
         """Commit whatever is different in the folders memloft syncs. Returns whether anything was."""
-        folders = [folder.name for folder in FOLDERS if (self.files / folder.name).is_dir()]
+        places = [self.files / folder.name for folder in FOLDERS]
+        folders = [place.name for place in places if place.is_dir() and not is_a_link(place)]
         for folder in folders:
             attributes = self.files / folder / ATTRIBUTES[0]
-            if not attributes.exists():  # this sync made the folder
+            if not attributes.exists() and not is_a_link(attributes):  # this sync made the folder
                 attributes.write_bytes(ATTRIBUTES[1])
             self._forget_old_case(folder)
         self._stage(*folders)

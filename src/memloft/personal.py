@@ -3,14 +3,14 @@
 A checkout belongs to the project, not to memloft. So only this file is opened there, one the project commits is left
 alone, and one memloft creates is hidden from git."""
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from memloft import sync
 from memloft.git import hide, tracked
 from memloft.manifest import Manifest, Pair
-from memloft.notes import RESTORING, project_folder, read, sort_out
+from memloft.notes import RESTORING, links_in, project_folder, read, sort_out
 from memloft.sync import Side, Write, passes, plan, preview_files, sync_files, waiting_conflicts
 from memloft.versions import original_name
 
@@ -40,9 +40,11 @@ class Preview:
     left_out: Mapping[str, str]  # what memloft won't sync, besides what files leaves out
 
 
-def sync_checkouts(repo: Path, project: str, checkouts: Iterable[str], manifest: Manifest) -> tuple[Manifest, Result]:
+def sync_checkouts(
+    repo: Path, project: str, checkouts: Iterable[str], manifest: Manifest, links: Collection[str] = ()
+) -> tuple[Manifest, Result]:
     """Sync CLAUDE.local.md in a project's checkouts. repo is the working copy of the memory repo, project is the
-    project's key, and checkouts are the paths of its checkouts on this machine.
+    project's key, and checkouts are the paths of its checkouts on this machine. links are as for sync_project.
 
     Returns the manifest to save once the push went through."""
     stored = (file.name for file in (repo / project_folder(project)).glob("*"))
@@ -53,7 +55,7 @@ def sync_checkouts(repo: Path, project: str, checkouts: Iterable[str], manifest:
         if committed[path]:
             results[path] = Result(left_out={LOCAL: COMMITTED})
             continue
-        manifest, results[path] = _sync_checkout(path, repo, _pair(path, project), manifest)
+        manifest, results[path] = _sync_checkout(path, repo, _pair(path, project), manifest, links)
         writes += results[path].writes
     return manifest, _together(writes, results)
 
@@ -102,8 +104,11 @@ def _has_any(checkout: Path, manifest: Manifest) -> bool:
     return any(held for pair, held in manifest.folders.items() if pair.machine == str(checkout))
 
 
-def _sync_checkout(checkout: Path, repo: Path, pair: Pair, manifest: Manifest) -> tuple[Manifest, Result]:
-    here, there = read(checkout, "", _is_local), read(repo / pair.repo, "", _is_local)
+def _sync_checkout(
+    checkout: Path, repo: Path, pair: Pair, manifest: Manifest, links: Collection[str]
+) -> tuple[Manifest, Result]:
+    here = read(checkout, "", _is_local)
+    there = read(repo / pair.repo, "", _is_local, links_in(pair.repo, links))
     todo = plan(replace(here, new=not here.notes), there, manifest.entries(pair))
     if todo.restores:
         hide(checkout, RESTORING)
@@ -113,7 +118,7 @@ def _sync_checkout(checkout: Path, repo: Path, pair: Pair, manifest: Manifest) -
                 hide(checkout, write.name, None if write.name == LOCAL else CONFLICTS)
     # started_over: a new clone in the same place and git clean both take the file away, and neither means that the
     # user wants it gone everywhere
-    manifest, done = sync_files(checkout, repo, pair, manifest, permits=_is_local, started_over=True)
+    manifest, done = sync_files(checkout, repo, pair, manifest, permits=_is_local, started_over=True, links=links)
     return manifest, Result(list(done.writes), set(done.conflicts), dict(done.left_out), set(done.busy))
 
 

@@ -3,7 +3,7 @@
 The files are compared like notes. What one side can't sync is left alone on both."""
 
 import os
-from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 
@@ -11,7 +11,7 @@ from memloft.agents import Folder
 from memloft.allowlist import allowed
 from memloft.files import is_a_link
 from memloft.manifest import Manifest, Pair, home_pair
-from memloft.notes import RESTORING, Snapshot
+from memloft.notes import RESTORING, Snapshot, links_in
 from memloft.sync import Edits, Preview, Result, Side, foresee, passes, sync_snapshots, was_started_over
 
 # What is in such a folder, by path in it: a file's contents, or None for what isn't a regular file. What isn't on the
@@ -52,13 +52,15 @@ class Tree:
         here = home_pair(self.folder, self.name)
         return here if self.shared_with is None else replace(here, repo=home_pair(self.shared_with, self.name).repo)
 
-    def sync(self, root: Path, repo: Path, manifest: Manifest) -> tuple[Manifest, Result]:
+    def sync(self, root: Path, repo: Path, manifest: Manifest, links: Collection[str] = ()) -> tuple[Manifest, Result]:
         """Sync the folder. root is what it is in, such as ~/.claude, and repo is the working copy of the memory repo.
-        The folder may not be a link. As with sync_own_file, run it before sync_project.
+        The folder may not be a link. links are as for sync_project. As with sync_own_file, run it before that.
 
         Returns the manifest to save once the push went through."""
         places = {Side.MACHINE: root / self.name, Side.REPO: repo / self.pair.repo}
-        here, there = self._both_sides(root, self._read(places[Side.MACHINE]), self._read(places[Side.REPO]), manifest)
+        linked = links_in(self.pair.repo, links)
+        stored = {name: None if name in linked else text for name, text in self._read(places[Side.REPO]).items()}
+        here, there = self._both_sides(root, self._read(places[Side.MACHINE]), stored, manifest)
         manifest, result = sync_snapshots(places, self.pair, here, there, manifest)
         return manifest, replace(result, left_out=self.named(result.left_out))
 

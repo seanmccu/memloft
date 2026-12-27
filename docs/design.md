@@ -317,6 +317,9 @@ Some rules are there only so that nothing is lost:
 - **What isn't a note is reported too,** since the user could think it is backed up: a folder in a memory folder, a file
   that doesn't end in `.md`, and text that is only in `MEMORY.md`.
 - **A memory folder that is a link is left alone.** What it leads to can be anything, and something else manages it.
+- **What is a link in the memory repo is up to git's record,** not the files in the working copy, since git for Windows
+  checks a link out as a plain file. Nothing at a link, or in a folder that is one, is read, written or deleted, on any
+  system. A sync leaves it out, and `consolidate` stops with an error if the agent wants to change something there.
 
 ## The semantic pass
 
