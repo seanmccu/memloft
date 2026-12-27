@@ -519,7 +519,8 @@ folders = ["~/git", "~/work"]
 - **Environment variables** are named `MEMLOFT_<TABLE>_<KEY>`. Table names are one word, so each variable names exactly
   one setting. A list is separated the way `PATH` is: `;` on Windows, `:` elsewhere. `true` and `false` are written
   that way. An empty variable counts as not set.
-- **`MEMLOFT_DEBUG`** isn't a setting: any value but `0` shows [the log](#the-log) as it happens.
+- **`MEMLOFT_DEBUG`** isn't a setting: any value but `0`, `false`, `no` and `off`, in upper or lower case, shows
+  [the log](#the-log) as it happens.
 - **Paths** are full paths, or start with `~`. Any other path in `checkouts.folders` is an error.
 - **A key memloft doesn't know,** an agent it doesn't know in `sync.agents` or `consolidate.agent`, something it can't share in
   `sync.across_agents`, or a folder in `checkouts.folders` that

@@ -24,6 +24,7 @@ from memloft.remote import has_credentials
 PREFIX = "MEMLOFT_"
 # Not a setting: it shows the log as it happens, also where no option can be given, as in a hook
 DEBUG = f"{PREFIX}DEBUG"
+DEBUG_OFF = ("", "0", "false", "no", "off")
 
 Value = str | list[str] | bool
 
@@ -77,8 +78,8 @@ def env_name(key: str) -> str:
 
 
 def debug_wanted(environ: Mapping[str, str]) -> bool:
-    """Whether DEBUG is on: set to anything but 0."""
-    return environ.get(DEBUG, "") not in ("", "0")
+    """Whether DEBUG is on: set to anything but DEBUG_OFF, in upper or lower case."""
+    return environ.get(DEBUG, "").lower() not in DEBUG_OFF
 
 
 def load(

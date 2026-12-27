@@ -11,6 +11,7 @@ from memloft.settings import (
     Settings,
     SettingsError,
     Source,
+    debug_wanted,
     env_name,
     load,
     resolve,
@@ -103,6 +104,17 @@ def test_only_true_and_false_are_either_in_the_file(value: object) -> None:
 def test_only_true_and_false_are_either_in_a_variable(text: str) -> None:
     with pytest.raises(SettingsError, match="^MEMLOFT_SYNC_INSTRUCTIONS must be true or false$"):
         settled(environ={"MEMLOFT_SYNC_INSTRUCTIONS": text})
+
+
+@pytest.mark.parametrize("text", ["", "0", "false", "no", "off", "False", "NO", "Off"])
+def test_a_word_for_no_leaves_the_trace_off(text: str) -> None:
+    assert not debug_wanted({"MEMLOFT_DEBUG": text})
+
+
+@pytest.mark.parametrize("text", ["1", "true", "yes", "on", "2", "00", "none", "offline"])
+def test_anything_else_turns_the_trace_on(text: str) -> None:
+    assert debug_wanted({"MEMLOFT_DEBUG": text})
+    assert not debug_wanted({})
 
 
 def test_a_list_in_a_variable_is_split_like_path() -> None:
