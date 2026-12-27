@@ -5,6 +5,7 @@
 - Features
   - Every command and every hook leaves a log in `~/.memloft/logs`, without the text of your notes, and `--verbose` or `MEMLOFT_DEBUG=1` shows it as it happens ([#172](https://github.com/seanmccu/memloft/pull/172))
 - Bugfixes
+  - The error for a memory repo that is empty again says how to keep the notes that only it had ([#204](https://github.com/seanmccu/memloft/pull/204))
   - Deleting `~/.claude` no longer deletes its files on other machines once there is a new note ([#199](https://github.com/seanmccu/memloft/pull/199))
   - A note that arrived before a push failed no longer becomes a conflict later ([#197](https://github.com/seanmccu/memloft/pull/197))
   - A file whose lines end in CR CR LF no longer gets a conflict nobody caused ([#197](https://github.com/seanmccu/memloft/pull/197))
