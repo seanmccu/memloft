@@ -1,6 +1,7 @@
 """What there is to sync on this machine, and the work its hooks need done. Prints nothing: the caller says what is
 wrong and what is being done."""
 
+import os
 import sys
 from collections.abc import Callable, Collection
 from functools import cache
@@ -101,7 +102,8 @@ def agents_to_share(home: Home, settings: Settings) -> list[Agent]:
 
 def missing_folders(settings: Settings) -> list[Path]:
     """The folders the settings say to search for checkouts that aren't folders."""
-    return [folder for folder in settings.checkout_folders if not folder.is_dir()]
+    # Not Path.is_dir: before Python 3.14, it raises PermissionError inside a folder that isn't the user's to read
+    return [folder for folder in settings.checkout_folders if not os.path.isdir(folder)]
 
 
 def projects_here(home: Home, settings: Settings) -> Projects:

@@ -94,7 +94,8 @@ def _nearest_folder(path: str) -> str | None:
     """The path itself if it is a folder, or else the nearest folder around it."""
     if os.path.isdir(path):
         return path
-    return next((str(parent) for parent in Path(path).parents if parent.is_dir()), None)
+    # Not Path.is_dir: before Python 3.14, it raises PermissionError inside a folder that isn't the user's to read
+    return next((str(parent) for parent in Path(path).parents if os.path.isdir(parent)), None)
 
 
 def _root(folder: str) -> tuple[str, Reason | None] | None:

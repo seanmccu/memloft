@@ -2,6 +2,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+from conftest import locked
+
 from memloft.checkouts import find_checkouts
 
 
@@ -38,6 +40,15 @@ def test_worktrees_and_hidden_folders_are_left_out(tmp_path: Path) -> None:
 
 def test_a_folder_that_is_missing_has_no_checkouts(tmp_path: Path) -> None:
     assert list(find_checkouts(tmp_path / "missing")) == []
+
+
+def test_a_folder_that_isnt_ours_to_read_is_no_checkout(tmp_path: Path) -> None:
+    root = tmp_path.resolve()
+    make(root, "app", "private", "tool")
+    with locked(root / "private"):
+        assert list(find_checkouts(root)) == [root / "app", root / "tool"]
+        for folder in (root / "private", root / "private" / ".git"):
+            assert list(find_checkouts(folder)) == []
 
 
 def test_a_link_is_followed_only_if_it_was_asked_for(tmp_path: Path) -> None:

@@ -6,7 +6,7 @@ from dataclasses import replace
 from pathlib import Path
 
 import pytest
-from conftest import URL
+from conftest import URL, locked
 from test_cloud_memory import put_record
 
 from memloft import setup
@@ -205,6 +205,13 @@ def test_a_folder_to_search_that_isnt_one_is_named(tmp_path: Path) -> None:
     file = tmp_path / "file"
     file.write_text("")
     assert missing_folders(settings(tmp_path, file, tmp_path / "gone")) == [file, tmp_path / "gone"]
+
+
+def test_a_folder_to_search_that_isnt_ours_to_read_is_named(tmp_path: Path) -> None:
+    folder = tmp_path / "private" / "git"
+    folder.mkdir(parents=True)
+    with locked(folder.parent):
+        assert missing_folders(settings(tmp_path, folder)) == [folder]
 
 
 def test_the_scope_has_the_checkout_of_a_project_whose_notes_are_in_the_cloud() -> None:

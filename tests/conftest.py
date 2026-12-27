@@ -1,10 +1,13 @@
 import io
 import logging
+import os
 import re
 import shutil
 import socket
 import subprocess
+import sys
 from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -92,6 +95,29 @@ def silent() -> Iterator[str]:
         server.bind(("127.0.0.1", 0))
         server.listen()
         yield f"http://127.0.0.1:{server.getsockname()[1]}/memories.git"
+
+
+@contextmanager
+def locked(folder: Path) -> Iterator[None]:
+    """Make this a folder that the user may not look into, for as long as the test needs it."""
+    if sys.platform == "win32":  # everyone is denied its list of files, and the size and times of what is in it
+
+        def icacls(*arguments: str) -> None:
+            subprocess.run(["icacls", str(folder), *arguments], check=True, capture_output=True)
+
+        icacls("/deny", "*S-1-1-0:(OI)(CI)(RD,RA)")
+        try:
+            yield
+        finally:
+            icacls("/remove:d", "*S-1-1-0")
+    else:
+        if os.geteuid() == 0:
+            pytest.skip("root can look into every folder")
+        folder.chmod(0)
+        try:
+            yield
+        finally:
+            folder.chmod(0o700)
 
 
 def push_link(copy: WorkingCopy, path: str, target: Path) -> None:
