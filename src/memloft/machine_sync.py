@@ -21,7 +21,7 @@ from memloft.files import is_a_link
 from memloft.git import GitError, NoAnswer
 from memloft.home import Home
 from memloft.manifest import Manifest, home_pair
-from memloft.notes import LINK, is_own_file, memory_place, portable, project_folder, repo_folder, sort_out
+from memloft.notes import LINK, is_own_file, link_at, memory_place, portable, project_folder, repo_folder, sort_out
 from memloft.personal import checkout_conflicts, preview_checkouts, sync_checkouts
 from memloft.progress import FETCHING, PUSHING, Step
 from memloft.rules import RULES
@@ -319,33 +319,49 @@ def look_ahead(
 def _merge(home: Home, copy: WorkingCopy, scope: Scope, last: Manifest, machine: str) -> tuple[Manifest, Report]:
     """Sync every file with the working copy. The manifest keeps what it has of an agent that is off, so that the first
     sync once it is on again goes on from there."""
+    links = copy.links()
+    scope, left_out = _without_links(scope, links)
     last = _without_new_folders(home, scope, last)
     results: list[tuple[_Group, Result | personal.Result]] = []
     # First, since the notes a sync brings back would hide that ~/.claude was started over
     for folder in _home_folders(home, scope):
         root, whole = home.of(folder), _Group(None, "", folder.shown)
-        if folder.file:
-            last, result = sync_own_file(folder, root, copy.files, last)
+        if folder.file and link_at(folder.repo_home, links):
+            left_out[whole.file(folder.file)] = LINK
+        elif folder.file:
+            last, result = sync_own_file(folder, root, copy.files, last, links)
             results.append((whole, result))
-    trees, links = _trees_and_links(home, scope)
-    results += [(_Group(None, "", tree.folder.shown), Result((), (), {tree.name: LINK}, ())) for tree in links]
+    trees, linked = _trees_and_links(home, scope, links)
+    left_out |= {File(None, tree.name, tree.folder.shown): LINK for tree in linked}
     for tree in sync_order(trees):
-        last, result = tree.sync(home.of(tree.folder), copy.files, last)
+        last, result = tree.sync(home.of(tree.folder), copy.files, last, links)
         results.append((_group(tree), result))
-    _record_sharing(copy, machine, sharing=_shares(home, scope))
-    if CLAUDE_CODE.name in scope.agents:
-        for project, folders in scope.projects.items():
-            last, result = sync_project(home.claude_projects, copy.files, project, folders, last)
-            results.append((_Group(project, NOTES), result))
-        for project, checkouts in scope.checkouts.items():
-            last, done = sync_checkouts(copy.files, project, checkouts, last)
-            results.append((_Group(project, ""), done))
+    if link_at(f"{SHARING}/{record_name(machine)}", links) is None:
+        _record_sharing(copy, machine, sharing=_shares(home, scope))
+    for project, folders in scope.projects.items():
+        last, result = sync_project(home.claude_projects, copy.files, project, folders, last, links)
+        results.append((_Group(project, NOTES), result))
+    for project, checkouts in scope.checkouts.items():
+        last, done = sync_checkouts(copy.files, project, checkouts, last, links)
+        results.append((_Group(project, ""), done))
     return last, Report(
         tuple(_change(group, write) for group, result in results for write in result.writes),
         (),
-        {group.file(name): why for group, result in results for name, why in result.left_out.items()},
+        left_out | {group.file(name): why for group, result in results for name, why in result.left_out.items()},
         tuple(group.file(name) for group, result in results for name in sorted(result.busy)),
     )
+
+
+def _without_links(scope: Scope, links: Collection[str]) -> tuple[Scope, dict[File, str]]:
+    """The scope without the projects whose place in the memory repo is a link or is in one, and what that leaves out.
+    Without any project if Claude Code is off."""
+    if CLAUDE_CODE.name not in scope.agents:
+        return replace(scope, projects={}, checkouts={}), {}
+    projects = {name: held for name, held in scope.projects.items() if not link_at(repo_folder(name), links)}
+    checkouts = {name: held for name, held in scope.checkouts.items() if not link_at(project_folder(name), links)}
+    left_out = {File(name, NOTES): LINK for name in scope.projects if name not in projects}
+    left_out |= {File(name, personal.LOCAL): LINK for name in scope.checkouts if name not in checkouts}
+    return replace(scope, projects=projects, checkouts=checkouts), left_out
 
 
 def _shares(home: Home, scope: Scope) -> bool:
@@ -398,11 +414,11 @@ def _trees(home: Home, scope: Scope) -> list[Tree]:
     return [SHARED_SKILLS if tree == SKILLS and scope.share_skills else tree for tree in trees]
 
 
-def _trees_and_links(home: Home, scope: Scope) -> tuple[list[Tree], list[Tree]]:
-    """Those to sync, and those that are links, which memloft leaves alone."""
+def _trees_and_links(home: Home, scope: Scope, links: Collection[str]) -> tuple[list[Tree], list[Tree]]:
+    """Those to sync, and those that are links, here or in the memory repo, which memloft leaves alone."""
     trees = _trees(home, scope)
-    links = [tree for tree in trees if is_a_link(home.of(tree.folder) / tree.name)]
-    return [tree for tree in trees if tree not in links], links
+    linked = [tree for tree in trees if is_a_link(home.of(tree.folder) / tree.name) or link_at(tree.pair.repo, links)]
+    return [tree for tree in trees if tree not in linked], linked
 
 
 def _group(tree: Tree) -> _Group:
@@ -443,36 +459,38 @@ def _message(report: Report, *, sharing: bool) -> str:
 
 def _previews(home: Home, copy: WorkingCopy, scope: Scope, last: Manifest) -> _Previews:
     """What a sync would do."""
+    links = copy.links()
+    scope, left_out = _without_links(scope, links)
     last = _without_new_folders(home, scope, last)
     own = _home_folders(home, scope)
-    claude_code = CLAUDE_CODE.name in scope.agents
-    projects, checkouts = (scope.projects, scope.checkouts) if claude_code else ({}, {})
     places = [folder.repo_home for folder in own]
-    places += [*map(repo_folder, projects), *map(project_folder, checkouts)]
+    places += [*map(repo_folder, scope.projects), *map(project_folder, scope.checkouts)]
     stored = copy.stored(places, trees=[tree.pair.repo for tree in _trees(home, scope)])
-    previews = _Previews([], {})
+    previews = _Previews([], left_out)
     for folder in own:
         root, whole = home.of(folder), _Group(None, "", folder.shown)
-        if folder.file:
+        if folder.file and link_at(folder.repo_home, links):
+            left_out[whole.file(folder.file)] = LINK
+        elif folder.file:
             there = sort_out(stored[folder.repo_home], "", partial(is_own_file, folder))
             previews.files.append((whole, preview_own_file(folder, root, there, last)))
-    trees, links = _trees_and_links(home, scope)
-    previews.left_out.update({File(None, tree.name, tree.folder.shown): LINK for tree in links})
+    trees, linked = _trees_and_links(home, scope, links)
+    left_out |= {File(None, tree.name, tree.folder.shown): LINK for tree in linked}
     for repo in dict.fromkeys(tree.pair.repo for tree in trees):
         together = [(tree, home.of(tree.folder)) for tree in trees if tree.pair.repo == repo]
         found_in = preview_together(together, stored[repo], last)
         previews.files.extend((_group(tree), preview) for tree, preview in found_in.items())
-    for project, folders in projects.items():
+    for project, folders in scope.projects.items():
         # The allowlist is the same for each of the folders
         notes = sort_out(stored[repo_folder(project)], memory_place(folders[0]))
         found = preview_project(home.claude_projects, notes, project, folders, last)
         previews.files.append((_Group(project, NOTES), found))
-    for project, paths in checkouts.items():
+    for project, paths in scope.checkouts.items():
         local = preview_checkouts(stored[project_folder(project)], project, paths, last)
         previews.files.append((_Group(project, ""), local.files))
-        previews.left_out.update({File(project, name): why for name, why in local.left_out.items()})
+        left_out |= {File(project, name): why for name, why in local.left_out.items()}
     for group, preview in previews.files:
-        previews.left_out.update({group.file(name): why for name, why in preview.left_out.items()})
+        left_out |= {group.file(name): why for name, why in preview.left_out.items()}
     return previews
 
 

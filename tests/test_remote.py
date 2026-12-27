@@ -45,6 +45,7 @@ def test_https_and_ssh_urls_are_taken(url: str, address: str) -> None:
         "me@example.com@github.com:you/memories",
         "@github.com:you/memories",
         "--upload-pack=x",
+        "git@[::1]:you/memories",
     ],
 )
 def test_other_urls_are_refused(url: str) -> None:
@@ -53,7 +54,15 @@ def test_other_urls_are_refused(url: str) -> None:
 
 @pytest.mark.parametrize(
     "url",
-    ["https://you:secret@github.com/you/m", "https://secret@github.com/you/m", "ssh://git:secret@github.com/you/m"],
+    [
+        "https://you:secret@github.com/you/m",
+        "https://secret@github.com/you/m",
+        "ssh://git:secret@github.com/you/m",
+        "you:secret@github.com:you/m",
+        "you:secret@github.com/you/m",
+        "you:sec/ret@github.com:you/m",
+        "me@example.com:secret@github.com:you/m",
+    ],
 )
 def test_a_url_with_a_secret_is_refused_without_showing_it(url: str) -> None:
     assert has_credentials(url)
@@ -61,7 +70,16 @@ def test_a_url_with_a_secret_is_refused_without_showing_it(url: str) -> None:
     assert problem and "secret" not in problem
 
 
-@pytest.mark.parametrize("url", [URL, "ssh://git@github.com/you/m", "https://github.com/you/m@2"])
+@pytest.mark.parametrize(
+    "url", ["[git@git.example.com:2222]:you/m.git", "[git.example.com:2222]:you/m.git", "git@[git.example.com]:you/m"]
+)
+def test_a_url_with_brackets_is_refused(url: str) -> None:
+    assert "ssh://" in (url_problem(url) or "")
+
+
+@pytest.mark.parametrize(
+    "url", [URL, "ssh://git@github.com/you/m", "https://github.com/you/m@2", "git@github.com:you/m@2"]
+)
 def test_a_url_without_a_secret_is_not_taken_for_one(url: str) -> None:
     assert not has_credentials(url)
 
@@ -112,5 +130,11 @@ def test_any_other_answer_doesnt_count_as_private(monkeypatch: pytest.MonkeyPatc
     assert "can't tell" in (why_not_private(URL) or "")
 
 
-def test_a_url_with_no_web_address_doesnt_count_as_private() -> None:
-    assert "can't tell" in (why_not_private("/srv/memories.git") or "")
+@pytest.mark.parametrize(
+    "url", ["/srv/memories.git", "[git@git.example.com:2222]:you/m.git", "you:secret@github.com:you/m"]
+)
+def test_a_url_with_no_web_address_doesnt_count_as_private(monkeypatch: pytest.MonkeyPatch, url: str) -> None:
+    asked = answer_with(monkeypatch, status(401))
+    problem = why_not_private(url)
+    assert problem and "can't tell" in problem and "secret" not in problem
+    assert not asked

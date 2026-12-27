@@ -147,7 +147,8 @@ This uploads memories, instructions, rules and skills as they are. To see first 
 
 `<repo-url>` is an HTTPS or SSH URL git can already clone and push to; memloft uses git's own sign-in. It refuses a
 URL with a password or token in it, since the URL is saved in the settings and shown by `memloft config`. That includes
-an HTTPS URL with only a user name, which can be a token.
+an HTTPS URL with only a user name, which can be a token. An SSH server on a port of its own needs the long form,
+`ssh://<user>@<host>:<port>/<path>`: memloft doesn't take git's `[<user>@<host>:<port>]:<path>`.
 
 When two checkouts of one project hold different versions of a note, the note is a conflict, and the first sync keeps
 both versions. A file memloft [doesn't sync](design.md#how-a-sync-compares), such as a link, stays on this machine, with

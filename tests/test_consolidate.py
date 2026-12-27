@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from conftest import LATER, URL
+from conftest import LATER, URL, push_link
 
 from memloft import manifest, setup
 from memloft.consolidate import LONGEST_TEXT, ConsolidateError, Done, name_of, read_files, run, text
@@ -145,6 +145,42 @@ def test_claude_sees_and_changes_files_with_linux_line_endings(remote: Path, tmp
     home = set_up(tmp_path, {NOTE: b"Run make.\r\nTwice.\n", SECOND: b"Run ninja.\r\n"})
     found = read_files(home.repo, ["claude-code"], instructions=True)
     assert found == {NOTE: b"Run make.\nTwice.\n", SECOND: b"Run ninja.\n"}
+
+
+OTHER_APP = "claude-code/repos/github.com/you/other"
+
+
+@pytest.mark.parametrize(
+    ("link", "written"),
+    [
+        (f"{MEMORY}/notes.md", f"{MEMORY}/notes.md"),
+        (f"{MEMORY}/Notes.md", f"{MEMORY}/notes.md"),
+        (f"{OTHER_APP}/memory", f"{OTHER_APP}/memory/notes.md"),
+    ],
+)
+def test_nothing_is_written_through_a_link(remote: Path, tmp_path: Path, link: str, written: str) -> None:
+    home = set_up(tmp_path, FILES | {f"{OTHER_APP}/CLAUDE.local.md": b"Port 8080.\n"})
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "file").write_bytes(b"theirs")
+    push_link(WorkingCopy(home.repo), link, outside / "file" if link.endswith(".md") else outside)
+    new = {"path": written, "content": "New.\n", "reason": "It is new."}
+    with pytest.raises(GitError, match="has a link at"):
+        consolidate(home, {"changes": [*SETTLED["changes"], new]})
+    assert [(path.name, path.read_bytes()) for path in outside.iterdir()] == [("file", b"theirs")]
+    assert branches(remote) == ["trunk"]
+
+
+@pytest.mark.parametrize("link", ["claude-code", SECOND])
+def test_nothing_is_read_through_a_link(remote: Path, tmp_path: Path, link: str) -> None:
+    home = set_up(tmp_path, FILES)
+    outside = tmp_path / "outside" / NOTE.removeprefix("claude-code/")
+    outside.parent.mkdir(parents=True)
+    for name in (NOTE, SECOND):
+        outside.with_name(Path(name).name).write_bytes(b"theirs")
+    push_link(WorkingCopy(home.repo), link, tmp_path / "outside" if link == "claude-code" else outside)
+    done, asked, _ = consolidate(home)
+    assert (done.tasks, asked) == (0, [])
 
 
 def test_nothing_to_consolidate_asks_nothing(remote: Path, tmp_path: Path) -> None:

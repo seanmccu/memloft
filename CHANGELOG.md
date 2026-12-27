@@ -4,6 +4,9 @@
 
 - Features
   - Every command and every hook leaves a log in `~/.memloft/logs`, without the text of your notes, and `--verbose` or `MEMLOFT_DEBUG=1` shows it as it happens ([#172](https://github.com/seanmccu/memloft/pull/172))
+- Bugfixes
+  - A link in the memory repo is left alone everywhere, also a folder that is one, and on Windows ([#194](https://github.com/seanmccu/memloft/pull/194))
+  - `memloft init` and `memloft join` refuse a short SSH URL that has a password or `[ ]` in it ([#194](https://github.com/seanmccu/memloft/pull/194))
 
 ## 0.2.0 - 2026-12-21
 

@@ -317,6 +317,9 @@ Some rules are there only so that nothing is lost:
 - **What isn't a note is reported too,** since the user could think it is backed up: a folder in a memory folder, a file
   that doesn't end in `.md`, and text that is only in `MEMORY.md`.
 - **A memory folder that is a link is left alone.** What it leads to can be anything, and something else manages it.
+- **What is a link in the memory repo is up to git's record,** not the files in the working copy, since git for Windows
+  checks a link out as a plain file. Nothing at a link, or in a folder that is one, is read, written or deleted, on any
+  system. A sync leaves it out, and `consolidate` stops with an error if the agent wants to change something there.
 
 ## The semantic pass
 
@@ -513,6 +516,8 @@ in too, so memloft would accept it. Who else has access is for the user to check
 
 - For an SSH URL, memloft asks the same host and path over HTTPS. A host that only serves SSH, or a host alias from
   `~/.ssh/config`, can't be checked, so it is refused.
+- A short SSH URL with brackets, `[<user>@<host>:<port>]:<path>`, or with a password in it is refused, since the address
+  to ask can't be told from it for sure. An `ssh://` URL carries a port.
 - It asks before `init`, `join` or `consolidate` changes anything, and again in the one function that pushes, about the URLs git will
   really push to. The user's git settings can make those differ from the one in memloft's settings.
 

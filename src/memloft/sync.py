@@ -9,7 +9,7 @@ Stopping at any point loses nothing. Until the manifest is saved, the next sync 
 again and finishes the work. Bringing back a folder that was deleted is the one case where that isn't enough: halfway,
 the files still missing look deleted. A marker in the folder says they aren't, until all of them are back."""
 
-from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence, Set
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence, Set
 from contextlib import suppress
 from dataclasses import dataclass, replace
 from enum import StrEnum
@@ -30,6 +30,7 @@ from memloft.notes import (
     folded,
     folders_of,
     is_own_file,
+    links_in,
     look_alikes,
     memory_place,
     not_notes,
@@ -108,11 +109,16 @@ class Result:
 
 
 def sync_project(
-    claude_projects: Path, repo: Path, project: str, folders: Sequence[str], manifest: Manifest
+    claude_projects: Path,
+    repo: Path,
+    project: str,
+    folders: Sequence[str],
+    manifest: Manifest,
+    links: Collection[str] = (),
 ) -> tuple[Manifest, Result]:
     """Sync one project's notes. claude_projects is ~/.claude/projects, repo is the working copy of the memory repo,
     project is the project's key, and folders are the project's folders in claude_projects: one per checkout on this
-    machine.
+    machine. links are the memory repo's, from WorkingCopy.links(). The project's folder there may not be behind one.
 
     Returns the manifest to save once the push went through."""
     writes: list[Write] = []
@@ -121,7 +127,8 @@ def sync_project(
     for folder in passes(without_links(claude_projects, folders)):
         pair = _pair(project, folder)
         places = {Side.MACHINE: claude_projects / folder / "memory", Side.REPO: repo / pair.repo}
-        machine, stored = (read(places[side], pair.machine) for side in (Side.MACHINE, Side.REPO))
+        machine = read(places[Side.MACHINE], pair.machine)
+        stored = read(places[Side.REPO], pair.machine, links=links_in(pair.repo, links))
         last = manifest.entries(pair)
         todo = plan(machine, stored, last)
         entries, done, skipped = apply(todo, places, last)
@@ -199,9 +206,11 @@ def passes[T](folders: Sequence[T]) -> list[T]:
     return [*folders, *folders[:-1]]
 
 
-def sync_own_file(folder: Folder, root: Path, repo: Path, manifest: Manifest) -> tuple[Manifest, Result]:
+def sync_own_file(
+    folder: Folder, root: Path, repo: Path, manifest: Manifest, links: Collection[str] = ()
+) -> tuple[Manifest, Result]:
     """Sync the user's own instructions, such as CLAUDE.md. root is where folder is on this machine, such as ~/.claude,
-    and repo is the working copy of the memory repo.
+    and repo is the working copy of the memory repo. links are as for sync_project.
 
     Run it before sync_project, which brings back the notes whose absence says that ~/.claude was started over. If it
     fails, don't go on to sync_project.
@@ -214,6 +223,7 @@ def sync_own_file(folder: Folder, root: Path, repo: Path, manifest: Manifest) ->
         manifest,
         permits=partial(is_own_file, folder),
         started_over=was_started_over(folder, root, manifest),
+        links=links,
     )
 
 
@@ -232,16 +242,18 @@ def sync_files(
     *,
     permits: Callable[[str], bool],
     started_over: bool = False,
+    links: Collection[str] = (),
 ) -> tuple[Manifest, Result]:
     """Sync files that are compared like notes but have no index. folder is the one on this machine, pair says which
     one in the memory repo it goes with, and permits says, by name, which files in them to sync: the second versions
-    that conflicts leave too.
+    that conflicts leave too. links are as for sync_project.
 
     A file missing here was deleted, unless the folder is gone or was started_over: then it comes back.
 
     Returns the manifest to save once the push went through."""
     places = {Side.MACHINE: folder, Side.REPO: repo / pair.repo}
-    here, there = _read_files(folder, permits, started_over), read(places[Side.REPO], "", permits)
+    here = _read_files(folder, permits, started_over)
+    there = read(places[Side.REPO], "", permits, links_in(pair.repo, links))
     return sync_snapshots(places, pair, here, there, manifest)
 
 

@@ -14,6 +14,7 @@ from memloft import lock, log, machine_sync, setup
 from memloft.home import Home
 from memloft.machine_sync import Outlook, Report, Scope, State
 from memloft.notes import gather
+from memloft.working_copy import WorkingCopy, git
 
 URL = "https://example.com/you/memories.git"
 APP = "github.com/you/app"
@@ -91,6 +92,18 @@ def silent() -> Iterator[str]:
         server.bind(("127.0.0.1", 0))
         server.listen()
         yield f"http://127.0.0.1:{server.getsockname()[1]}/memories.git"
+
+
+def push_link(copy: WorkingCopy, path: str, target: Path) -> None:
+    """Put a link in the memory repo, in place of what is at the path. git's index takes one on every system."""
+    text = copy.path.with_name("target")
+    text.write_text(target.as_posix(), encoding="utf-8", newline="")
+    blob = git(copy.path, "hash-object", "-w", "--no-filters", "--", str(text))
+    text.unlink()
+    git(copy.path, "update-index", "--add", "--replace", "--cacheinfo", f"120000,{blob},{path}")
+    identity = ("-c", "user.name=a", "-c", "user.email=a@b", "-c", "commit.gpgSign=false")
+    git(copy.path, *identity, "commit", "--quiet", "-m", "A link")
+    copy.push(private)
 
 
 def private(_: str) -> str | None:

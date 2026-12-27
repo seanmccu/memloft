@@ -14,6 +14,7 @@ from memloft.agents import AGENTS, folders_of
 from memloft.github import PullRequestError
 from memloft.home import Home
 from memloft.manifest import Manifest, Pair
+from memloft.notes import link_at
 from memloft.progress import CHECKING, CLONING, PUSHING, Step
 from memloft.proposals import MY_SKILLS, NAMES, Ask, Change, Files, Proposals, Task, consolidate, find_tasks, project_of
 from memloft.versions import digest, lf
@@ -86,7 +87,7 @@ def run(
         step("looking for an earlier consolidation")
         _refuse_a_second(copy, real, pull_requests)
         step("looking for conflicts and duplicates")
-        files = read_files(copy.files, agents, instructions=instructions, share_skills=share_skills)
+        files = read_files(copy.files, agents, instructions=instructions, share_skills=share_skills, links=copy.links())
         tasks = find_tasks(files, kept_notes(manifest.load(home.manifest, url)))
         if not tasks:
             return Done(None, 0, Proposals())
@@ -143,10 +144,16 @@ def _refuse_a_second(copy: WorkingCopy, url: str, pull_requests: PullRequests) -
 
 
 def read_files(
-    root: Path, agents: Collection[str], *, instructions: bool, share_skills: bool = False
+    root: Path,
+    agents: Collection[str],
+    *,
+    instructions: bool,
+    share_skills: bool = False,
+    links: Collection[str] = (),
 ) -> dict[str, bytes]:
     """The files in the memory repo that consolidation is about, by their path in it, with Linux line endings. Those of
-    an agent that is off aren't, nor are the skills Claude Code had to itself before this machine shared them."""
+    an agent that is off aren't, nor are the skills Claude Code had to itself before this machine shared them. links
+    are the memory repo's: nothing behind one is read."""
     found: dict[str, bytes] = {}
     skipped: set[str | None] = {None} if instructions else {None, *NAMES}
     if share_skills:
@@ -154,8 +161,7 @@ def read_files(
     for folder in folders_of([agent for agent in AGENTS if agent.name in agents], share_skills=share_skills):
         for path in (root / folder.name).rglob("*.md"):
             name = path.relative_to(root).as_posix()
-            # A link could lead to a file outside the repo
-            if project_of(name) not in skipped and path.is_file() and not path.is_symlink():
+            if project_of(name) not in skipped and link_at(name, links) is None and path.is_file():
                 found[name] = lf(path.read_bytes())
     return found
 
