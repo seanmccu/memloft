@@ -338,6 +338,9 @@ def check(answer: Any, files: Files, shown: Collection[str], *, claude_md: bool)
 
 def _problem(path: str, content: str | None, files: Files, shown: Collection[str], claude_md: bool) -> str | None:
     """Why the agent may not make a change, or None if it may."""
+    # Before the rest, which compares paths as text: memory//lint.md would be a new file, and overwrite memory/lint.md
+    if any(part in ("", ".", "..") for part in path.split("/")):
+        return "its path has an empty part, a '.' or a '..' in it"
     if content is None:
         if path not in shown:
             return "it can only delete a file it was shown"
