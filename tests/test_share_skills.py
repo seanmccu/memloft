@@ -314,8 +314,8 @@ def test_consolidation_sees_the_shared_skills_and_not_the_old_ones(tmp_path: Pat
     assert read_files(tmp_path, [], instructions=True, share_skills=True) == {}
 
 
-def test_the_mark_is_left_in_the_shared_folder_only(machines: tuple[Machine, Machine]) -> None:
+def test_the_mark_is_left_in_both_folders(machines: tuple[Machine, Machine]) -> None:
     _, second = machines
     write(second, CLAUDES, "release", b"tag it\n")
     second.sync()
-    assert {path.parent.name for path in second.home.user.glob(f"*/{MARK}")} == {".agents"}
+    assert {path.parent.name for path in second.home.user.glob(f"*/{MARK}")} == {".agents", ".claude"}

@@ -161,7 +161,8 @@ If something doesn't work, see [troubleshooting.md](https://github.com/seanmccu/
 - **Update** with `uv tool upgrade memloft`, on every machine.
 - **Stop using memloft on a machine:** run `memloft sync`, then `memloft hooks remove`, then delete the folder
   `~/.memloft` and run `uv tool uninstall memloft`. The agents' own files stay on the machine, and your private repo
-  stays on its host. The file `.memloft-synced` in `~/.copilot` and `~/.agents`, if it is there, can go too.
+  stays on its host. The file `.memloft-synced` in `~/.claude`, `~/.copilot` and `~/.agents`, if it is there, can go
+  too.
 
 ## What is synced
 
