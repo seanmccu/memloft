@@ -555,7 +555,8 @@ def afterwards(world: World, results: Results, model: str, first_request: int) -
         state = home / ".memloft/hooks.json"
         failure = json.loads(state.read_text(encoding="utf-8")).get("failure") if state.exists() else None
         results.check(f"no hook failed on {home.name}", not failure)
-        if world.memlofts[home].meets(LOGS):
+        # Where memloft never ran, as on the other machine in a scenario that uses one, there is no log to look in
+        if world.memlofts[home].meets(LOGS) and (home / ".memloft").exists():
             logs, texts = world.logs(home), [read(path) for path in home.rglob("*.md")]
             # Not the short ones: a heading can be a word that a path has too
             lines = {line.strip() for text in texts for line in text.splitlines() if len(line.strip()) > 10}

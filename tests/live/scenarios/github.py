@@ -15,11 +15,13 @@ PUBLIC = "https://github.com/octocat/Hello-World.git"
 
 
 def files(world: World, home: Path) -> dict[Path, bytes]:
-    """Every file in a machine's home folder but its clone of the project, and what it holds."""
+    """Every file in a machine's home folder but its clone of the project and memloft's logs, and what it holds. Every
+    command leaves a log, also one that is refused."""
+    apart = (world.clones[home], home / ".memloft/logs")
     return {
         path: path.read_bytes()
         for path in home.rglob("*")
-        if path.is_file() and not path.is_relative_to(world.clones[home])
+        if path.is_file() and not any(path.is_relative_to(folder) for folder in apart)
     }
 
 
