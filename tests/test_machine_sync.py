@@ -3,8 +3,11 @@
 import json
 import os
 import random
+import re
 import shutil
 import subprocess
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import replace
 from pathlib import Path
 
@@ -13,7 +16,7 @@ from conftest import APP, LATER, NOW, URL, Machine, private, push_link
 from test_cloud_memory import put_record
 from test_skills import contents, link, put
 
-from memloft import consolidate, files, machine_sync, setup, working_copy
+from memloft import consolidate, files, machine_sync, setup, sync, versions, working_copy
 from memloft.agents import CLAUDE, Folder
 from memloft.git import GitError, NoAnswer
 from memloft.github import PullRequestError
@@ -486,6 +489,73 @@ def test_windows_line_endings_in_the_memory_repo_are_converted_once(first: Machi
     second.sync()
     assert second.notes() == first.notes()
     assert first.sync().changes == second.sync().changes == first.state().waiting == ()
+
+
+@contextmanager
+def memloft_0_2() -> Iterator[None]:
+    """Line endings as memloft 0.2.0 made them: it took one CR from a line that ends in CR CR LF."""
+
+    def lf(text: bytes) -> bytes:
+        return text.replace(b"\r\n", b"\n")
+
+    with pytest.MonkeyPatch.context() as patch:
+        for module in (versions, sync, machine_sync):
+            patch.setattr(module, "lf", lf)
+        patch.setattr(sync, "recorded_by_0_2", lambda *_: False)
+        yield
+
+
+def test_a_note_whose_lines_end_in_cr_cr_lf_syncs_like_any_other(first: Machine, second: Machine) -> None:
+    first.put("build.md", "make\r\r\ntest\r\r\n")
+    first.sync()
+    assert first.state().waiting == first.sync().changes == ()
+    second.sync()
+    assert second.notes() == {"build.md": "make\ntest\n"}
+    first.put("build.md", "ninja\r\r\n")
+    assert first.sync().conflicts == ()
+    second.sync()
+    assert second.notes() == {"build.md": "ninja\n"}
+
+
+@pytest.mark.parametrize("ending", ["\r\r\n", "\r\r\r\n"])
+@pytest.mark.parametrize("syncs", [1, 2])
+@pytest.mark.parametrize("text", ["ninja\n", None])
+@pytest.mark.parametrize("changed_by", ["first", "second", "nobody"])
+def test_the_update_makes_no_conflict_of_a_note_whose_lines_end_in_cr_cr_lf(
+    first: Machine, second: Machine, ending: str, syncs: int, text: str | None, changed_by: str
+) -> None:
+    first.put("keep.md", "so that the folder isn't empty")
+    first.put("build.md", f"make{ending}")
+    with memloft_0_2():
+        for _ in range(syncs):
+            first.sync()
+    if changed_by == "first":
+        first.put("build.md", text)
+    if changed_by == "second":
+        second.sync()
+        second.put("build.md", text)
+        second.sync()
+    for machine in (first, second, first):
+        assert machine.sync().conflicts == ()
+    assert first.state().waiting == second.state().waiting == ()
+    expected = "make\n" if changed_by == "nobody" else text
+    for machine in (first, second):
+        found = machine.notes().get("build.md")
+        assert (found and re.sub("\r+\n", "\n", found)) == expected
+
+
+def test_a_machine_that_stays_on_0_2_shares_a_note_whose_lines_end_in_cr_cr_lf(first: Machine, second: Machine) -> None:
+    first.put("build.md", "make\r\r\n")
+    for _ in range(2):
+        with memloft_0_2():
+            assert first.sync().conflicts == ()
+        assert second.sync().conflicts == ()
+    assert first.notes() == second.notes() == {"build.md": "make\n"}
+    first.put("build.md", "ninja\n")
+    with memloft_0_2():
+        assert first.sync().conflicts == ()
+    assert second.sync().conflicts == ()
+    assert second.notes() == {"build.md": "ninja\n"}
 
 
 def test_state_knows_the_memory_repo_as_of_the_last_fetch(first: Machine, second: Machine) -> None:

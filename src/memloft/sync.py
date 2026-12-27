@@ -38,7 +38,7 @@ from memloft.notes import (
     repo_folder,
     without_links,
 )
-from memloft.versions import conflict_name, digest, lf, original_name
+from memloft.versions import conflict_name, digest, lf, original_name, recorded_by_0_2
 
 OWN_TEXT = "some of its text is in no note, and stays on this machine"
 
@@ -390,6 +390,9 @@ def waiting_conflicts(entries: Entries) -> set[str]:
 def _step(name: str, machine: Snapshot, repo: Snapshot, last: Entries, left_out: Mapping[str, str]) -> Step:
     mine, stored, entry = machine.notes.get(name), repo.notes.get(name), last.get(name)
     ours, theirs = (None if note is None else digest(note) for note in (mine, stored))
+    for note in (mine, stored):
+        if entry and note is not None and recorded_by_0_2(note, entry.digest):
+            entry = replace(entry, digest=digest(note))
     before = entry.digest if entry else None
     # Whatever is written has Linux line endings. A file here that is the same but for those stays as it is
     my_text, stored_text = (None if note is None else lf(note) for note in (mine, stored))

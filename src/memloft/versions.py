@@ -10,14 +10,22 @@ _CONFLICT = re.compile(r"\.conflict-[0-9a-f]{12,64}(?=\.md$)")
 
 
 def lf(text: bytes) -> bytes:
-    """The text with Linux line endings, the only ones memloft syncs."""
-    return text.replace(b"\r\n", b"\n")
+    """The text with Linux line endings, the only ones memloft syncs. A program on Windows can end lines in CR CR LF,
+    by writing Windows line endings as text. All of the CRs go, so that doing this again changes nothing."""
+    return re.sub(rb"\r+\n", b"\n", text)
 
 
 def digest(note: bytes) -> str:
     """What a note is compared by: equal for two copies that differ only in line endings or Claude Code's
     bookkeeping."""
-    return hashlib.sha256(_without_bookkeeping(lf(note))).hexdigest()
+    return _hash(lf(note))
+
+
+def recorded_by_0_2(note: bytes, recorded: str) -> bool:
+    """Whether a digest in the manifest is this note's as memloft 0.2 and older made it. They took only one CR from
+    a line that ends in CR CR LF. So their digest is of the file here with one CR less, and of the one that they
+    left in the memory repo as it is."""
+    return recorded in (_hash(note.replace(b"\r\n", b"\n")), _hash(note))
 
 
 def conflict_name(name: str, note: bytes, length: int = 12) -> str:
@@ -31,6 +39,10 @@ def conflict_name(name: str, note: bytes, length: int = 12) -> str:
 def original_name(name: str) -> str:
     """build.md for build.conflict-1f0c5a7e9b21.md, and for build.md itself."""
     return _CONFLICT.sub("", name)
+
+
+def _hash(note: bytes) -> str:
+    return hashlib.sha256(_without_bookkeeping(note)).hexdigest()
 
 
 def _without_bookkeeping(note: bytes) -> bytes:
