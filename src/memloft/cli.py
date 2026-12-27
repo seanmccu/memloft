@@ -253,7 +253,7 @@ def _run_command(args: argparse.Namespace, home: Home) -> int:
         OSError,
         setup.SetupError,
     ) as e:
-        _message(str(e), "error")
+        _message(str(e) or type(e).__name__, "error")
         return 1
 
 
@@ -790,7 +790,7 @@ def _hook_answer(argv: Sequence[str], run_log: RunLog) -> str:
             with suppress(RuntimeError):  # there is no home folder
                 _start(run_log, Home(Path.home()), HOOK, argv, verbose=verbose)
         _log.exception("the hook failed")
-        answer = hook_events.Answer(for_user=(f"{e or type(e).__name__}",))
+        answer = hook_events.Answer(for_user=(str(e) or type(e).__name__,))
     return hook_events.to_json(name, answer, agent)
 
 

@@ -1830,6 +1830,26 @@ def test_a_hook_that_nobody_expected_to_fail_leaves_its_traceback(
     assert " ERROR the hook failed\nTraceback" in log_text(home, HOOK) and "nonsense" not in log_text(home)
 
 
+def says_nothing(*_: object) -> int:
+    raise TimeoutError
+
+
+def test_a_hook_names_an_error_that_has_no_text(
+    home: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr("memloft.hook_events.handle", says_nothing)
+    assert run_hook("Stop", monkeypatch, home) == 0
+    assert json.loads(capsys.readouterr().out) == {"systemMessage": "memloft: TimeoutError"}
+
+
+def test_a_command_names_an_error_that_has_no_text(
+    home: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(cli, "run", says_nothing)
+    assert main(["config"]) == 1
+    assert capsys.readouterr().err == error(home, "TimeoutError")
+
+
 def test_hooks_at_the_same_time_each_leave_a_whole_log(home: Path, memory_repo: Path) -> None:
     add_checkout(home, "app", {"build.md": "use make"})
     assert main(["init", URL]) == 0
