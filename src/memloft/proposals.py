@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 from itertools import combinations
 from typing import Any
 
+from memloft import log
 from memloft.agents import CLAUDE, COPILOT, FOLDERS, SHARED
 from memloft.allowlist import allowed
 from memloft.frontmatter import body, fields
@@ -321,6 +322,8 @@ def check(answer: Any, files: Files, shown: Collection[str], *, claude_md: bool)
     for path, content, reason in wanted:
         if not (isinstance(path, str) and isinstance(reason, str) and isinstance(content, str | None)):
             raise AskError("the answer isn't a list of changes")
+        if path not in files:
+            _hide(path)
         problem = _problem(path, content, files, shown, claude_md)
         if path in changes:
             problem = problem or "it has two changes"
@@ -336,6 +339,13 @@ def check(answer: Any, files: Files, shown: Collection[str], *, claude_md: bool)
             "upper and lower case or in how accents are stored"
         )
     return tuple(change for change in changes.values() if change.after != change.before)
+
+
+def _hide(path: str) -> None:
+    """Keep a path the agent made up out of the log. A note it may write can still fail to be written, as with a name
+    that is too long, and Windows' error then has the path with two backslashes for each slash."""
+    log.hide(path)
+    log.hide(path.replace("/", r"\\"))
 
 
 def _problem(path: str, content: str | None, files: Files, shown: Collection[str], claude_md: bool) -> str | None:
