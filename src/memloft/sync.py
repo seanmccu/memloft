@@ -293,7 +293,8 @@ def was_started_over(folder: Folder, claude: Path, manifest: Manifest) -> bool:
     made it again: nobody chose to delete CLAUDE.md or the skills. Notes that a sync was still bringing back count as
     gone. Those that Claude Code moved to the user's account don't.
 
-    The other folders have no notes to tell it by. machine_sync.py leaves a mark in those."""
+    machine_sync.py leaves a mark in each folder, which also tells it once there are new notes. This is for a ~/.claude
+    that has none yet, as 0.2.0 left it, and for one where only the notes are gone."""
     if folder != CLAUDE:
         return False
     # The other folders in the manifest are checkouts, which say nothing about ~/.claude

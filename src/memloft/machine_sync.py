@@ -59,8 +59,8 @@ SHARED_SKILLS = replace(SKILLS, shared_with=SHARED)
 # the machine stops
 SHARING = f"{SHARED.name}/across-agents"
 
-# In a folder of an agent without notes, once its files have synced. If the folder was deleted and the agent made it
-# again, this is gone too. Then nobody deleted the files one by one, and they come back.
+# In a folder that agents read, such as ~/.claude, once files in it have synced. If the folder was deleted and the agent
+# made it again, this is gone too. Then nobody deleted the files one by one, and they come back.
 MARK = ".memloft-synced"
 ABOUT_MARK = (
     b"memloft synced the files in this folder. If this file is gone, memloft takes the folder for a new one, and "
@@ -221,8 +221,7 @@ def sync(
             new, held, report = _merge(home, copy, scope, last, machine)
             earlier = new = _keep_flags(earlier, new)
             # Before the push: if it fails, the next attempt or sync must not take what arrived for this machine's own
-            known = replace(_agreed(last, new, held), commit=base)
-            _save(home, scope, known)
+            known = _save(home, scope, replace(_agreed(last, new, held), commit=base))
             arrived |= {change for change in report.changes if change.origin is Side.REPO}
             try:
                 if copy.commit_changes(_message(report, sharing=_shares(home, scope)), machine):
@@ -267,10 +266,17 @@ def _agreed(last: Manifest, new: Manifest, held: Mapping[str, str | None]) -> Ma
     return replace(new, folders=folders)
 
 
-def _save(home: Home, scope: Scope, last: Manifest) -> None:
+def _save(home: Home, scope: Scope, last: Manifest) -> Manifest:
+    """Save the manifest, and leave the marks. The manifest says that ~/.claude has one only once it is there: where it
+    can't be left, every sync would otherwise take the folder for a new one. Returns the manifest as saved."""
+    if CLAUDE in _marked_folders(home, scope):
+        last = replace(last, marked=(home.claude / MARK).exists())
     manifest.save(home.manifest, last)
     # Second: with the mark there and an older manifest, a file that isn't back yet would look deleted
-    _leave_marks(home, scope, last)
+    if CLAUDE in _leave_marks(home, scope, last):
+        last = replace(last, marked=True)
+        manifest.save(home.manifest, last)
+    return last
 
 
 def _last_sync(saved: Manifest, copy: WorkingCopy) -> Manifest:
@@ -281,23 +287,32 @@ def _last_sync(saved: Manifest, copy: WorkingCopy) -> Manifest:
     return Manifest(saved.repo_url, last_sync=saved.last_sync, started_over=True)
 
 
+def _marked_folders(home: Home, scope: Scope) -> set[Folder]:
+    """The folders on this machine that get a mark: those that something is synced in. Claude Code's has the notes, also
+    if the user's own files aren't synced."""
+    return {*_home_folders(home, scope), *([CLAUDE] if CLAUDE_CODE.name in scope.agents else [])}
+
+
 def _without_new_folders(home: Home, scope: Scope, last: Manifest) -> Manifest:
-    """The last sync, without what it says of a folder that was made again since."""
-    for folder in _home_folders(home, scope):
-        if folder != CLAUDE and not (home.of(folder) / MARK).exists():
+    """The last sync, without what it says of a folder that was made again since. A ~/.claude that had no mark then says
+    nothing by having none now: sync.was_started_over tells it by the notes."""
+    for folder in _marked_folders(home, scope):
+        if (folder != CLAUDE or last.marked) and not (home.of(folder) / MARK).exists():
             last = last.without(folder)
     return last
 
 
-def _leave_marks(home: Home, scope: Scope, last: Manifest) -> None:
-    """Leave the mark where it is missing. Where that fails, the sync has still worked: without the mark, the next one
-    takes the folder for a new one, and deletes nothing."""
-    for folder in _home_folders(home, scope):
-        pairs = [home_pair(folder), *(tree.pair for tree in _trees(home, scope) if tree.folder == folder)]
+def _leave_marks(home: Home, scope: Scope, last: Manifest) -> set[Folder]:
+    """Leave the mark where it is missing, and return those folders. Where that fails, the sync has still worked: the
+    next one tries again."""
+    left = set()
+    for folder in _marked_folders(home, scope):
         root = home.of(folder)
-        if folder != CLAUDE and any(map(last.entries, pairs)) and root.is_dir() and not (root / MARK).exists():
+        if last.has(folder) and root.is_dir() and not (root / MARK).exists():
             with suppress(OSError):
                 files.replace(root / MARK, ABOUT_MARK)
+                left.add(folder)
+    return left
 
 
 def state(home: Home, copy: WorkingCopy, scope: Scope, *, machine: str) -> State:

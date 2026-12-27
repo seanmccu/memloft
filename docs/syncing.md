@@ -91,6 +91,16 @@ The setting [`sync.instructions`](cli.md#settings) turns the first three off tog
 A session that is open in Claude Code sees a skill that arrives, with one exception: if the machine had no `~/.claude/skills` folder
 when the session started, restart it.
 
+### If `~/.claude` is deleted
+
+Deleting one note, or your `CLAUDE.md`, deletes it on every machine. Deleting all of `~/.claude` doesn't: the next sync
+brings the files back, also if Claude Code has made the folder again and saved new notes by then.
+`~/.claude/settings.json` isn't synced, and memloft's hooks were in it, so run `memloft hooks install` and
+`memloft sync`.
+
+To tell the two apart, memloft leaves a file called `.memloft-synced` in `~/.claude`. Leave it there: without it, the
+next sync takes the folder for a new one, and files you had deleted since the last sync come back.
+
 ## GitHub Copilot CLI
 
 memloft can sync Copilot CLI's files too. If a machine has a `~/.copilot` folder, `memloft init` and `memloft join` ask
@@ -126,8 +136,8 @@ and has no way to export them, so memloft can't back them up either.
   skills can be [shared between agents](multiple-agents.md#sharing-skills), if you turn that on.
 - **Only where you use it.** If a machine has no `~/.copilot`, nothing is synced there, and memloft doesn't create it.
 - **`sync.instructions = false`** turns all of this off too.
-- **memloft leaves a file called `.memloft-synced`** in `~/.copilot` and `~/.agents`. By it, memloft can tell a file you
-  deleted from a folder that was deleted and made again, where the files come back. Leave it there.
+- **memloft leaves a file called `.memloft-synced`** in `~/.copilot` and `~/.agents`, as in
+  [`~/.claude`](#if-claude-is-deleted).
 
 ## Conflicts
 
