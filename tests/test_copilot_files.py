@@ -1,12 +1,11 @@
 """Whole syncs of Copilot CLI's files, and of the skills it shares with other agents, between two machines."""
 
 import shutil
-from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
 
 import pytest
-from conftest import URL, Machine, private
+from conftest import URL, Machine
 from test_machine_sync import last_message
 from test_skills import contents, link, put
 
@@ -181,22 +180,30 @@ def test_a_folder_that_was_made_again_gets_its_files_back(machines: tuple[Machin
     assert ".copilot/skills/release/SKILL.md" not in found(first)
 
 
-def test_a_folder_that_was_made_again_loses_nothing_if_the_push_fails(machines: tuple[Machine, Machine]) -> None:
+def test_a_folder_that_was_made_again_loses_nothing_if_the_sync_is_cut_off_or_the_push_fails(
+    machines: tuple[Machine, Machine], monkeypatch: pytest.MonkeyPatch
+) -> None:
     first, second = machines
     write(first, FILES)
     first.sync()
     second.sync()
     remove_all(second)
     put(second.home.user, ".copilot/skills/new/SKILL.md", b"new\n")
+    replace_file = files.replace
 
-    def refuse(_: str) -> str | None:
-        return "it is public"
+    def cut_off(path: Path, content: bytes) -> None:
+        if path.name == "style.instructions.md":
+            raise OSError("the disk is full")
+        replace_file(path, content)
 
-    check: Callable[[str], str | None] = refuse
+    with monkeypatch.context() as m:
+        m.setattr(files, "replace", cut_off)
+        with pytest.raises(OSError, match="the disk is full"):
+            second.sync()
+    assert not (second.home.user / ".copilot" / MARK).exists()
     with pytest.raises(GitError, match="it is public"):
-        second.sync(check)
-    (second.home.user / ".copilot/copilot-instructions.md").unlink()  # as if the sync had stopped before it
-    second.sync(private)
+        second.sync(lambda _: "it is public")
+    second.sync()
     first.sync()
     assert found(first) == found(second) == FILES | {".copilot/skills/new/SKILL.md": b"new\n"}
 

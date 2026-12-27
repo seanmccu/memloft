@@ -277,8 +277,11 @@ are conflicts, and a conflict loses nothing:
 
 Some rules are there only so that nothing is lost:
 
-- **The manifest is saved last,** after the push. If it were saved before a push that then fails, the next sync would
-  take this machine's new notes for notes deleted in the repo. A sync that stops at any point is finished by the next.
+- **The manifest is saved twice.** What this machine sends is only in it after the push. If it were saved before a push
+  that then fails, the next sync would take this machine's new notes for notes deleted in the repo. What came from the
+  repo is saved before the push. Otherwise, after a push that failed, a note that had arrived would look changed on this
+  machine, and be a conflict once another machine changes it again. A sync that stops at any point is finished by the
+  next.
 - **Each sync starts from what the memory repo holds.** It first makes the working copy match, which drops a commit
   whose push failed. That loses nothing: what was in it came from this machine's files, and is taken from there again.
 - **If another machine pushed first,** the push is refused, and the sync starts again from the new state, up to five
@@ -531,7 +534,7 @@ memloft keeps its own files on each machine in `~/.memloft`. None of them are sy
 | `repo/` | memloft's working copy of the memory repo |
 | `consolidation/` | a clone of the memory repo, there only while `memloft consolidate` runs |
 | `repo.new/` | the working copy while `init` or `join` sets it up; it becomes `repo/` as the last step, so a machine with `repo/` is set up |
-| `manifest.json` | what every synced file looked like at the last sync, as a hash, when that was, with which memory repo, and the repo's last commit then, and which notes it flagged because one side deleted them and the other changed them |
+| `manifest.json` | what every synced file looked like at the last sync, as a hash, when that was, with which memory repo, and the repo's last commit then, which notes it flagged because one side deleted them and the other changed them, and whether the user still has to be told that the memory repo was started over |
 | `hooks.json` | what the hooks remember between events: which conflicts and which failure the user was told about, whether they still have to be told that the memory repo was started over, and how the synced files looked when nothing waited to be pushed |
 | `logs/` | [what each run did](#the-log) |
 | `lock`, `hooks.lock` | empty files, held while memloft syncs and while it changes `hooks.json` |

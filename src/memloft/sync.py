@@ -2,8 +2,8 @@
 memory repo.
 
 Each file is compared three ways: this machine's copy, the repo's, and both as they were at the last sync (the
-manifest). plan() decides and touches nothing; apply() carries a plan out. Neither runs git: the caller pulls first,
-then commits and pushes, then saves the manifest.
+manifest). plan() decides and touches nothing; apply() carries a plan out. Neither runs git or saves the manifest:
+machine_sync.py pulls first, and then commits, pushes and saves.
 
 Stopping at any point loses nothing. Until the manifest is saved, the next sync compares with the same last sync
 again and finishes the work. Bringing back a folder that was deleted is the one case where that isn't enough: halfway,
