@@ -16,7 +16,7 @@ from test_remote import Answer, answer_with, status
 
 from memloft import asking, claude_code, copilot_cli, git, github, log, remote
 from memloft.agents import CLAUDE_CODE
-from memloft.proposals import ANSWER, AskError
+from memloft.proposals import ANSWER, AskError, check
 
 SECRET = "made-up-5ecret"
 NOTE = "The build needs\nthe blue key."
@@ -103,6 +103,37 @@ def test_copilot_clis_own_words_arent_logged_either(tmp_path: Path, logged: Logg
         copilot_cli.ask(fake(tmp_path, ""), NOTE, ANSWER)
     logging.getLogger("memloft.cli").info(str(error.value))
     assert "Copilot CLI failed: ***" in logged() and "blue key" not in logged()
+
+
+MEMORY = "claude-code/repos/github.com/you/app/memory"
+FILES = {f"{MEMORY}/build.md": b"Run make."}
+
+
+@pytest.mark.parametrize("path", [f"{MEMORY}/the blue key/a.md", "the blue key.md", f"{MEMORY}//the blue key.md"])
+def test_a_path_the_agent_made_up_is_told_and_not_logged(path: str, logged: Logged) -> None:
+    with pytest.raises(AskError) as error:
+        check({"changes": [{"path": path, "content": "x", "reason": "y"}]}, FILES, list(FILES), claude_md=True)
+    assert f"won't make, to {path}: " in str(error.value)
+    logging.getLogger("memloft.cli").info(str(error.value))
+    assert "won't make, to ***: " in logged() and "blue key" not in logged()
+
+
+def test_a_path_the_agent_made_up_isnt_logged_when_it_cant_be_written(tmp_path: Path, logged: Logged) -> None:
+    """As with a name that is too long. The error has the path as the system writes it."""
+    path = f"{MEMORY}/the blue key.md"
+    assert check({"changes": [{"path": path, "content": "x", "reason": "y"}]}, FILES, list(FILES), claude_md=True)
+    with pytest.raises(OSError, match="the blue key") as error:
+        (tmp_path / path).write_bytes(b"x")  # its folder isn't there
+    logging.getLogger("memloft.cli").info(str(error.value))
+    assert "***'" in logged() and "blue key" not in logged()
+
+
+def test_the_path_of_a_file_that_is_there_is_logged(logged: Logged) -> None:
+    (path,) = FILES
+    with pytest.raises(AskError) as error:
+        check({"changes": [{"path": path, "content": " ", "reason": "y"}]}, FILES, list(FILES), claude_md=True)
+    logging.getLogger("memloft.cli").info(str(error.value))
+    assert f"won't make, to {path}: it would be empty" in logged()
 
 
 def test_an_agent_that_doesnt_answer_gets_a_line(monkeypatch: pytest.MonkeyPatch, logged: Logged) -> None:
