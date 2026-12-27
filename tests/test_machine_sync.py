@@ -22,8 +22,9 @@ from memloft.git import GitError, NoAnswer
 from memloft.github import PullRequestError
 from memloft.home import Home
 from memloft.machine_sync import Change, File, Kind, NotReady, Report, Scope, State
-from memloft.notes import IN_A_FOLDER, LINK, NOT_MD, gather, project_folder, repo_folder
+from memloft.notes import IN_A_FOLDER, LINK, LOOK_ALIKE, NOT_MD, gather, project_folder, repo_folder
 from memloft.proposals import CLAUDE_MD
+from memloft.rules import IN_A_LINK
 from memloft.skills import MORE_FILES
 from memloft.sync import OWN_TEXT, Side
 from memloft.versions import conflict_name
@@ -401,8 +402,8 @@ LOCAL_LINK = {File(APP, "CLAUDE.local.md"): LINK}
         (f"claude-code/repos/{APP}/memory", NOTES_LINK),
         # Names that Windows and macOS take for the same
         (f"claude-code/repos/{APP}/Memory", NOTES_LINK),
-        ("claude-code/home/CLAUDE.md", {File(None, "CLAUDE.md"): "not a regular file"}),
-        (f"claude-code/repos/{APP}/CLAUDE.local.md", {File(APP, "CLAUDE.local.md"): "not a regular file"}),
+        ("claude-code/home/CLAUDE.md", HOME_LINK),
+        (f"claude-code/repos/{APP}/CLAUDE.local.md", LOCAL_LINK),
         ("claude-code/home/rules/work", None),
         ("claude-code/home/skills/release", None),
         ("claude-code/.gitattributes", {}),
@@ -451,6 +452,66 @@ def test_nothing_is_synced_through_a_link_in_the_memory_repo(
         assert any(path.endswith(file.path.split("/new")[0]) for file in report.left_out)
     else:
         assert report.left_out == left_out
+    assert second.sync().changes == second.state().waiting == ()
+
+
+@pytest.mark.parametrize("synced", [True, False])
+@pytest.mark.parametrize("leads_somewhere", [True, False])
+@pytest.mark.parametrize(
+    ("path", "name", "left_out"),
+    [
+        ("claude-code/home/claude.md", ".claude/CLAUDE.md", HOME_LINK),
+        ("claude-code/home/rules/Work", ".claude/rules/work/style.md", {File(None, "rules/work/style.md"): IN_A_LINK}),
+        (
+            "claude-code/home/skills/Release",
+            ".claude/skills/release/SKILL.md",
+            {File(None, "skills/release"): LOOK_ALIKE},
+        ),
+        (f"claude-code/repos/{APP}/claude.local.md", "app/CLAUDE.local.md", LOCAL_LINK),
+        (
+            f"claude-code/repos/{APP}/memory/Build.md",
+            ".claude/projects/app/memory/build.md",
+            {note("build.md"): LOOK_ALIKE},
+        ),
+    ],
+)
+def test_a_link_is_in_the_way_of_a_file_that_looks_alike(
+    first: Machine,
+    second: Machine,
+    remote: Path,
+    tmp_path: Path,
+    path: str,
+    name: str,
+    left_out: dict[File, str],
+    leads_somewhere: bool,
+    synced: bool,
+) -> None:
+    for machine in (first, second):
+        add_checkouts(machine, "app")
+    copy = machine_sync.open_repo(first.home, URL)
+    if synced:
+        put(first.home.user, name, b"mine")
+        first.sync()
+        second.sync()
+        held = next(line for line in git(copy.path, "ls-files").splitlines() if line.lower().startswith(path.lower()))
+        git(copy.path, "update-index", "--force-remove", held)
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    target = outside / "target"
+    if leads_somewhere:
+        put(outside, "target" if path.endswith(".md") else "target/theirs.md", b"theirs")
+    before = contents(outside)
+    push_link(copy, path, target)
+
+    put(second.home.user, name, b"mine")
+    outlook = second.look_ahead()
+    report = second.sync()
+    assert (second.home.user / name).read_bytes() == b"mine"
+    assert contents(outside) == before
+    assert is_link(remote, path)
+    assert report.busy == ()
+    assert left_out.items() <= report.left_out.items()
+    assert report.left_out == outlook.left_out
     assert second.sync().changes == second.state().waiting == ()
 
 
