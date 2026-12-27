@@ -20,8 +20,8 @@ repo](#adding-to-the-layout).
 
 Claude Code's auto memory is plain files in `~/.claude/projects/<folder>/memory/`:
 
-- one Markdown note per fact, with frontmatter: `name`, `description` and `type` (Claude Code 2.1.3xx asks for `type`
-  under `metadata:`, so memloft has to accept it in either place);
+- one Markdown note per fact, with frontmatter: `name`, `description` and `type`, which Claude Code 2.1.3xx asks for
+  under `metadata:` (memloft reads only the first two);
 - `MEMORY.md`, an index with one line per note, which loads into every session.
 
 Much of this isn't documented. [How Claude Code behaves](#how-claude-code-behaves) records what was checked and how.
@@ -290,8 +290,8 @@ Some rules are there only so that nothing is lost:
   next.
 - **Each sync starts from what the memory repo holds.** It first makes the working copy match, which drops a commit
   whose push failed. That loses nothing: what was in it came from this machine's files, and is taken from there again.
-- **If another machine pushed first,** the push is refused, and the sync starts again from the new state, up to five
-  times.
+- **If another machine pushed first,** the push is refused, and the sync starts again from the new state. It tries
+  five times in all.
 - **A fetch or push that gets no answer in 20 seconds is stopped,** with the programs git started for it, such as ssh.
   Without a limit, a memory repo that doesn't answer would hold up every session start until the agent gives up on the
   hook. The sync then fails without trying again, since that would only wait as long again, and the next sync finishes
@@ -322,8 +322,9 @@ Some rules are there only so that nothing is lost:
   The same holds for Copilot CLI's `instructions` and `skills` folders and `~/.agents/skills`.
   Deleting every file one by one leaves that folder, and memloft never deletes it, so the two can be told apart. When
   memloft deletes the last file of a folder in one of them, it deletes that folder too, if it is empty.
-- **A missing `CLAUDE.local.md` always comes back.** `git clean` and a new clone take it away too, and memloft can't
-  tell those from a deletion. To be rid of it everywhere, empty it, or delete it from the memory repo.
+- **A missing `CLAUDE.local.md` comes back.** `git clean` and a new clone take it away too, and memloft can't
+  tell those from a deletion. To be rid of it everywhere, empty it, or delete it from the memory repo. If a second
+  version of it from a conflict is still in the checkout, neither of those took it away, so it counts as deleted.
 - **Some files are left out,** on both sides, and reported: links, names Windows can't have, and names that differ only
   in upper and lower case or in how accents are stored, which would overwrite each other on Windows and macOS.
 - **What isn't a note is reported too,** since the user could think it is backed up: a folder in a memory folder, a file
@@ -331,8 +332,8 @@ Some rules are there only so that nothing is lost:
 - **A memory folder that is a link is left alone.** What it leads to can be anything, and something else manages it.
 - **What is a link in the memory repo is up to git's record,** not the files in the working copy, since git for Windows
   checks a link out as a plain file. Nothing at a link, or in a folder that is one, is read, written or deleted, on any
-  system. That goes for a name that differs from the link's only in upper and lower case too. A sync leaves it out, and
-  `consolidate` stops with an error if the agent wants to change something there.
+  system. That goes for a file too whose own name differs from the link's only in upper and lower case. A sync
+  leaves it out, and `consolidate` stops with an error if the agent wants to change something there.
 
 ## The semantic pass
 
@@ -382,9 +383,10 @@ can find it, and keeps it from being copied to the user's GitHub account (`--syn
 session either, since part of it is in a database that isn't memloft's to change.
 
 **memloft makes the changes,** after checking each one. The agent can change or delete only files it was shown, and add only
-notes to projects that are in the memory repo. It can't delete `CLAUDE.md` or `copilot-instructions.md`. If one change isn't allowed, none of that
-answer is used, since half of one could delete a note without writing the one it was merged into. The files it writes
-have Linux line endings, like everything in the memory repo.
+notes to projects that are in the memory repo, and a `CLAUDE.md` if there is none yet. It can't delete `CLAUDE.md`
+or `copilot-instructions.md`. If one change isn't allowed, none of that answer is used, since half of one could
+delete a note without writing the one it was merged into. The files it writes have Linux line endings, like everything in
+the memory repo.
 
 **Then it opens a pull request,** from a clone of its own, so a sync can run meanwhile. memloft never merges it. It
 doesn't start a second consolidation while one is open, since that would propose the same changes again.
@@ -430,8 +432,8 @@ description replace it, and a line for a note that isn't there goes.
 
 ## One private repo per user
 
-Each user syncs through a git repo of their own. It is never shared with other users, and memloft refuses to sync to
-a public repo.
+Each user syncs through a git repo of their own. It is never shared with other users, and memloft refuses to set up
+with a public repo or to push to one. A sync that has nothing to push doesn't check.
 
 **Whoever can write to the repo can change what the user's agents do on every machine,** since notes, `CLAUDE.md`,
 rules, skills and Copilot CLI's instructions are instructions they follow, and a sync brings them without asking.
@@ -552,8 +554,8 @@ memloft keeps its own files on each machine in `~/.memloft`. None of them are sy
 Settings are read in three layers, and a later one wins: the defaults that ship in the package, `config.toml`, then
 environment variables (`MEMLOFT_<TABLE>_<KEY>`).
 
-memloft only looks in `~/.claude` and `~/.copilot`. If `CLAUDE_CONFIG_DIR` or `COPILOT_HOME` points an agent elsewhere,
-memloft warns that it doesn't support that yet.
+memloft looks for the agents' files only in `~/.claude`, `~/.copilot` and `~/.agents`. If `CLAUDE_CONFIG_DIR` or
+`COPILOT_HOME` points an agent elsewhere, memloft warns that it doesn't support that yet.
 
 ### The log
 
@@ -564,7 +566,8 @@ kept, is in [cli.md](cli.md#the-log).
 two processes that write to one file.
 
 **Never the text of a note.** The notes are private, and a log is made to be sent with a bug report. So memloft logs which
-file changed and not what changed in it, and which program ran and not what it was given or what it printed. An agent's own
+file changed and not what changed in it, and which program ran, with its arguments, and not what it was given on standard
+input or in its environment, or what it printed. Only the error of a git or gh command that failed is in it. An agent's own
 words can quote a note. They are shown to the user when a consolidation fails, and the log has `***` in their place. The
 same stands for what signs in to a host in a URL. One formatter does that for every line, also in a traceback
 (`src/memloft/log.py`).
@@ -614,8 +617,8 @@ event it is](#2-what-a-hook-gets-and-can-say).
   before the hook is done.
 - **The user hears of errors and conflicts through the model.** A hook's answer has no field that Copilot CLI shows to
   the user, so memloft asks the model to tell them when a session starts.
-  The model can leave it out, so memloft doesn't take it as said: every session that starts says it again, until Claude
-  Code or `memloft sync` has shown it.
+  The model can leave it out, so memloft doesn't take it as said: every session that starts says a conflict again,
+  until Claude Code or `memloft sync` has shown it, and an error for as long as the sync fails.
 - **Nothing is said after a turn.** An answer could make Copilot CLI go on working. The next session that starts says it.
 - **Nothing is pulled when a session is compacted,** since Copilot CLI has no event for after that.
 

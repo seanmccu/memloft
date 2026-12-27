@@ -73,7 +73,7 @@ STARTED_OVER = (
     "one side had is on both now"
 )
 
-# How often to start again because another machine pushed in the meantime
+# How often to try in all, when another machine pushes in the meantime
 ATTEMPTS = 5
 
 

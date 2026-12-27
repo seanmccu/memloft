@@ -13,13 +13,16 @@ It proposes to:
 - move a note to the project it is about;
 - move a rule that is true in every project to your `~/.claude/CLAUDE.md`.
 
+It only looks at a project that has a conflict or notes that look like duplicates. So a fact that is out of date, or a
+note in the wrong project, doesn't make it ask about that project: correct or move that one yourself, or ask your
+agent to.
+
 ## When to run it
 
 It never runs by itself. Run it when:
 
 - memloft reports a conflict that you don't want to settle [by hand](syncing.md#conflicts);
-- you have used your agent on several machines for a few weeks, since duplicates cause no warning;
-- a note keeps turning up in the wrong project.
+- you have used your agent on several machines for a few weeks, since duplicates cause no warning.
 
 It uses your account with the agent it asks, with one question for each project, and for each group of your own files
 such as your skills, that has something to settle. Copilot CLI may be asked a question up to three times. If nothing
@@ -77,6 +80,8 @@ Then:
   merge the rest.
 - **To take all of it,** merge the pull request. Each machine gets the result at its next sync.
 - **To take none of it,** close the pull request. Conflicts stay as they are, and the next run asks about them again.
+  One is settled either way: a note that one machine deleted and another changed, if the agent left it as it is. It stays,
+  and `consolidate` said so.
 
 Merge or close it before you run `memloft consolidate` again: it doesn't start a second one while one is open. Without
 `gh`, it can't see pull requests, so delete the branch as well.
