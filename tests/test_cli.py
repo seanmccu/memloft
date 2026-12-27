@@ -27,6 +27,7 @@ from memloft.machine_sync import STARTED_OVER
 from memloft.projects import Reason, folder_name, full_folder_name
 from memloft.proposals import CLAUDE_MD, Proposals, Task
 from memloft.report import REASONS
+from memloft.settings import PREFIX
 from memloft.skills import MORE_FILES
 
 
@@ -35,11 +36,8 @@ def home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """An empty home folder, with none of this machine's own memloft settings."""
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv("USERPROFILE", str(tmp_path))
-    monkeypatch.delenv("MEMLOFT_DEBUG", raising=False)
-    monkeypatch.delenv("MEMLOFT_REPO_URL", raising=False)
-    monkeypatch.delenv("MEMLOFT_MACHINE_NAME", raising=False)
-    monkeypatch.delenv("MEMLOFT_CHECKOUTS_FOLDERS", raising=False)
-    monkeypatch.delenv("MEMLOFT_SYNC_AGENTS", raising=False)
+    for name in [name for name in os.environ if name.startswith(PREFIX)]:
+        monkeypatch.delenv(name)
     monkeypatch.delenv("CLAUDE_PROJECT_DIR", raising=False)
     monkeypatch.delenv("CLAUDE_CONFIG_DIR", raising=False)
     monkeypatch.setattr(cli, "which", lambda command: command)  # memloft is on the PATH
@@ -1830,6 +1828,26 @@ def test_a_hook_that_nobody_expected_to_fail_leaves_its_traceback(
     assert main(["hooks", "run"]) == 0
     assert capsys.readouterr().err == ""
     assert " ERROR the hook failed\nTraceback" in log_text(home, HOOK) and "nonsense" not in log_text(home)
+
+
+def says_nothing(*_: object) -> int:
+    raise TimeoutError
+
+
+def test_a_hook_names_an_error_that_has_no_text(
+    home: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr("memloft.hook_events.handle", says_nothing)
+    assert run_hook("Stop", monkeypatch, home) == 0
+    assert json.loads(capsys.readouterr().out) == {"systemMessage": "memloft: TimeoutError"}
+
+
+def test_a_command_names_an_error_that_has_no_text(
+    home: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(cli, "run", says_nothing)
+    assert main(["config"]) == 1
+    assert capsys.readouterr().err == error(home, "TimeoutError")
 
 
 def test_hooks_at_the_same_time_each_leave_a_whole_log(home: Path, memory_repo: Path) -> None:

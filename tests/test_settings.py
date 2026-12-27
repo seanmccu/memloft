@@ -11,6 +11,7 @@ from memloft.settings import (
     Settings,
     SettingsError,
     Source,
+    debug_wanted,
     env_name,
     load,
     resolve,
@@ -103,6 +104,17 @@ def test_only_true_and_false_are_either_in_the_file(value: object) -> None:
 def test_only_true_and_false_are_either_in_a_variable(text: str) -> None:
     with pytest.raises(SettingsError, match="^MEMLOFT_SYNC_INSTRUCTIONS must be true or false$"):
         settled(environ={"MEMLOFT_SYNC_INSTRUCTIONS": text})
+
+
+@pytest.mark.parametrize("text", ["", "0", "false", "no", "off", "False", "NO", "Off"])
+def test_a_word_for_no_leaves_the_trace_off(text: str) -> None:
+    assert not debug_wanted({"MEMLOFT_DEBUG": text})
+
+
+@pytest.mark.parametrize("text", ["1", "true", "yes", "on", "2", "00", "none", "offline"])
+def test_anything_else_turns_the_trace_on(text: str) -> None:
+    assert debug_wanted({"MEMLOFT_DEBUG": text})
+    assert not debug_wanted({})
 
 
 def test_a_list_in_a_variable_is_split_like_path() -> None:
@@ -250,6 +262,8 @@ def test_a_command_that_writes_the_file_can_name_a_new_one(tmp_path: Path) -> No
         ("# mine\n[checkouts]\nfolders = []", '# mine\n[checkouts]\nfolders = []\n\n[repo]\nurl = "URL"\n'),
         ("[repo]  # mine\n\n[machine]\n", '[repo]  # mine\nurl = "URL"\n\n[machine]\n'),
         ("\ufeff[machine]\r\n", '\ufeff[machine]\r\n\r\n[repo]\r\nurl = "URL"\r\n'),
+        ("\ufeff[repo]\r\n", '\ufeff[repo]\r\nurl = "URL"\r\n'),
+        ("\ufeff", '\ufeff[repo]\nurl = "URL"\n'),
         ('repo.url = "URL"', 'repo.url = "URL"'),
     ],
 )
@@ -282,6 +296,11 @@ AGENTS_LINE = 'agents = ["claude-code", "copilot-cli"]\n'
         (
             "[sync]  # mine\ninstructions = true\n",
             f'[sync]  # mine\n{AGENTS_LINE}instructions = true\n\n[repo]\nurl = "URL"\n',
+        ),
+        # The README's two lines, as Windows PowerShell 5.1 saves them
+        (
+            "\ufeff[sync]\r\ninstructions = false\r\n",
+            f'\ufeff[sync]\r\n{AGENTS_LINE.strip()}\r\ninstructions = false\r\n\r\n[repo]\r\nurl = "URL"\r\n',
         ),
         # Already there, in another order
         ('repo.url = "URL"\nsync.agents = ["copilot-cli", "claude-code"]', None),

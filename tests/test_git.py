@@ -4,6 +4,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 import pytest
+from conftest import locked
 
 from memloft.git import Finder, GitError, NoAnswer, hide, look, run, tracked
 from memloft.projects import Checkout, Location, Reason
@@ -80,6 +81,11 @@ def test_a_deleted_worktree_still_says_where_the_checkout_around_it_is(app: Path
 def test_a_folder_outside_any_checkout(tmp_path: Path) -> None:
     assert look(str(tmp_path)) == Location(True, None)
     assert look(str(tmp_path / "gone")) == Location(False, None)
+
+
+def test_a_path_in_a_folder_that_isnt_ours_to_read_belongs_to_no_checkout(app: Path) -> None:
+    with locked(app):
+        assert look(str(app / ".git" / "gone")) == Location(False, None)
 
 
 def test_the_only_remote_is_used_whatever_its_name(app: Path) -> None:

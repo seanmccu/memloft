@@ -5,6 +5,7 @@ A session is never blocked: whatever goes wrong is said to the user, and the ses
 import hashlib
 import json
 import logging
+import re
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -23,6 +24,9 @@ from memloft.trees import walk
 MOST_NAMES = 50
 
 FAILURES = (GitError, ManifestError, NotReady, OSError)
+
+# How long an attempt took, as in curl's "after 2057 ms". Any other number, such as a port, is part of the reason
+TIME = re.compile(r"\b[\d.]+ (?:ms|milliseconds?|seconds?)\b")
 
 _log = logging.getLogger(__name__)
 
@@ -135,7 +139,7 @@ def _push(home: Home, work: Work, agent: Agent) -> tuple[str, ...]:
     except FAILURES as e:
         # The change still waits, so every turn tries again. The same failure is only worth saying once.
         said = _failed(home, e, agent)
-        return () if last.failure == str(e) else said
+        return () if last.failure is not None and _reason(last.failure) == _reason(str(e)) else said
     hook_state.update(home, lambda state: (replace(state, checked=mark), None))
     return said
 
@@ -167,6 +171,11 @@ def _worth_saying(home: Home, done: Report, agent: Agent) -> tuple[str, ...]:
     news = hook_state.record(home, done, said=agent.shows_messages)
     found = tuple(f"conflict: {file} waits for consolidation" for file in _most(news.conflicts))
     return (STARTED_OVER, *found) if news.started_over else found
+
+
+def _reason(failure: str) -> str:
+    """Why a sync failed: the same for every attempt that fails for one reason."""
+    return TIME.sub("", failure)
 
 
 def _failed(home: Home, problem: Exception, agent: Agent) -> tuple[str, ...]:
