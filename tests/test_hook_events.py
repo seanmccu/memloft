@@ -152,6 +152,51 @@ def test_a_failed_push_is_tried_every_turn_but_said_once(machine: Machine) -> No
     assert "refused" in machine.event("Stop").for_user[0]
 
 
+REFUSED = "git fetch failed: Failed to connect to example.com port 443 after {} ms: Could not connect to server"
+
+
+@pytest.mark.parametrize(
+    ("first", "then"),
+    [
+        (REFUSED.format(2057), REFUSED.format(21)),
+        ("Connection timed out after 300123 milliseconds", "Connection timed out after 300004 milliseconds"),
+    ],
+)
+def test_a_failure_that_took_another_time_is_the_same_one(machine: Machine, first: str, then: str) -> None:
+    machine.changed, machine.result = True, GitError(first)
+    assert first in machine.event("Stop").for_user[0]  # with its numbers
+    machine.result = GitError(then)
+    assert machine.event("Stop") == Answer()
+    assert machine.event("Stop") == Answer()
+
+
+@pytest.mark.parametrize(
+    ("first", "then"),
+    [
+        ("The requested URL returned error: 502", "The requested URL returned error: 403"),
+        (REFUSED.format(21), REFUSED.format(21).replace("443", "8443")),
+        ("Connection timed out after 21 ms", "Connection reset after 21 ms"),
+    ],
+)
+def test_a_failure_with_another_number_in_it_is_another_one(machine: Machine, first: str, then: str) -> None:
+    machine.changed, machine.result = True, GitError(first)
+    machine.event("Stop")
+    machine.result = GitError(then)
+    assert then in machine.event("Stop").for_user[0]
+
+
+def test_a_failure_an_older_memloft_saved_isnt_said_again(machine: Machine) -> None:
+    saved: dict[str, object] = {
+        "conflicts": [],
+        "checked": None,
+        "failure": REFUSED.format(2057),
+        "started_over": False,
+    }
+    machine.home.hook_state.write_text(json.dumps(saved))
+    machine.changed, machine.result = True, GitError(REFUSED.format(21))
+    assert machine.event("Stop") == Answer()
+
+
 def test_the_log_has_every_failed_sync(machine: Machine, logged: Callable[[], str]) -> None:
     machine.changed, machine.result = True, GitError("no network")
     machine.event("Stop")
