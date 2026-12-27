@@ -5,6 +5,7 @@
 3. environment variables: MEMLOFT_<TABLE>_<KEY>.
 """
 
+import codecs
 import json
 import os
 import re
@@ -255,13 +256,16 @@ def with_repo_url(path: Path, url: str, chosen: Chosen = NOTHING_CHOSEN) -> byte
 
 def _with_setting(data: bytes, table: str, name: str, value: Value, by_hand: str) -> bytes:
     """A settings file's contents with one more setting. by_hand is the error if it can't be added."""
-    before = tomllib.loads(data.decode("utf-8-sig"))
+    # A byte order mark, which some Windows editors write, stays, but isn't part of the first line
+    mark = codecs.BOM_UTF8 if data.startswith(codecs.BOM_UTF8) else b""
+    content = data.removeprefix(mark).decode("utf-8")
+    before = tomllib.loads(content)
     old = before.get(table, {})
     if not isinstance(old, dict) or name in old:
         raise SettingsError([by_hand])  # an empty url, say: a second one wouldn't be valid
     newline = "\r\n" if b"\r\n" in data else "\n"
     line = f"{name} = {json.dumps(value, ensure_ascii=False)}{newline}"
-    lines = data.decode("utf-8").splitlines(keepends=True)
+    lines = content.splitlines(keepends=True)
     if lines and not lines[-1].endswith("\n"):
         lines[-1] += newline
     header = next(
@@ -274,12 +278,12 @@ def _with_setting(data: bytes, table: str, name: str, value: Value, by_hand: str
     new = "".join(lines)
     # Read it back: the file can be written in ways this doesn't expect, and then it stays as it is
     try:
-        result = tomllib.loads(new.removeprefix("\ufeff"))
+        result = tomllib.loads(new)
     except tomllib.TOMLDecodeError as e:
         raise SettingsError([by_hand]) from e
     if result != {**before, table: {**old, name: value}}:
         raise SettingsError([by_hand])
-    return new.encode("utf-8")
+    return mark + new.encode("utf-8")
 
 
 def _read(path: Path) -> dict[str, Any] | None:

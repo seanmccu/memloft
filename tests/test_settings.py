@@ -262,6 +262,8 @@ def test_a_command_that_writes_the_file_can_name_a_new_one(tmp_path: Path) -> No
         ("# mine\n[checkouts]\nfolders = []", '# mine\n[checkouts]\nfolders = []\n\n[repo]\nurl = "URL"\n'),
         ("[repo]  # mine\n\n[machine]\n", '[repo]  # mine\nurl = "URL"\n\n[machine]\n'),
         ("\ufeff[machine]\r\n", '\ufeff[machine]\r\n\r\n[repo]\r\nurl = "URL"\r\n'),
+        ("\ufeff[repo]\r\n", '\ufeff[repo]\r\nurl = "URL"\r\n'),
+        ("\ufeff", '\ufeff[repo]\nurl = "URL"\n'),
         ('repo.url = "URL"', 'repo.url = "URL"'),
     ],
 )
@@ -294,6 +296,11 @@ AGENTS_LINE = 'agents = ["claude-code", "copilot-cli"]\n'
         (
             "[sync]  # mine\ninstructions = true\n",
             f'[sync]  # mine\n{AGENTS_LINE}instructions = true\n\n[repo]\nurl = "URL"\n',
+        ),
+        # The README's two lines, as Windows PowerShell 5.1 saves them
+        (
+            "\ufeff[sync]\r\ninstructions = false\r\n",
+            f'\ufeff[sync]\r\n{AGENTS_LINE.strip()}\r\ninstructions = false\r\n\r\n[repo]\r\nurl = "URL"\r\n',
         ),
         # Already there, in another order
         ('repo.url = "URL"\nsync.agents = ["copilot-cli", "claude-code"]', None),
