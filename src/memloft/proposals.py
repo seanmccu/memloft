@@ -329,10 +329,12 @@ def check(answer: Any, files: Files, shown: Collection[str], *, claude_md: bool)
         before = files.get(path)
         after = None if content is None else _as_a_file(content)
         changes[path] = Change(path, before, after, " ".join(reason.split()))
-    names = files.keys() | {path for path, change in changes.items() if change.after is not None}
-    names -= {path for path, change in changes.items() if change.after is None}
-    if look_alikes(names) - look_alikes(files):
-        raise AskError("the answer has a file whose name differs from another's only in upper and lower case")
+    # With the files it deletes: where the new name is the same file as the old one, deleting that deletes both
+    if look_alikes(files.keys() | changes.keys()) - look_alikes(files):
+        raise AskError(
+            "the answer has a new file whose name differs from another's, or from that of one it deletes, only in "
+            "upper and lower case or in how accents are stored"
+        )
     return tuple(change for change in changes.values() if change.after != change.before)
 
 
