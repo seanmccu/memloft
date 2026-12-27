@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 from itertools import combinations
 from typing import Any
 
+from memloft import log
 from memloft.agents import CLAUDE, COPILOT, FOLDERS, SHARED
 from memloft.allowlist import allowed
 from memloft.frontmatter import body, fields
@@ -321,6 +322,8 @@ def check(answer: Any, files: Files, shown: Collection[str], *, claude_md: bool)
     for path, content, reason in wanted:
         if not (isinstance(path, str) and isinstance(reason, str) and isinstance(content, str | None)):
             raise AskError("the answer isn't a list of changes")
+        if path not in files:
+            _hide(path)
         problem = _problem(path, content, files, shown, claude_md)
         if path in changes:
             problem = problem or "it has two changes"
@@ -329,15 +332,27 @@ def check(answer: Any, files: Files, shown: Collection[str], *, claude_md: bool)
         before = files.get(path)
         after = None if content is None else _as_a_file(content)
         changes[path] = Change(path, before, after, " ".join(reason.split()))
-    names = files.keys() | {path for path, change in changes.items() if change.after is not None}
-    names -= {path for path, change in changes.items() if change.after is None}
-    if look_alikes(names) - look_alikes(files):
-        raise AskError("the answer has a file whose name differs from another's only in upper and lower case")
+    # With the files it deletes: where the new name is the same file as the old one, deleting that deletes both
+    if look_alikes(files.keys() | changes.keys()) - look_alikes(files):
+        raise AskError(
+            "the answer has a new file whose name differs from another's, or from that of one it deletes, only in "
+            "upper and lower case or in how accents are stored"
+        )
     return tuple(change for change in changes.values() if change.after != change.before)
+
+
+def _hide(path: str) -> None:
+    """Keep a path the agent made up out of the log. A note it may write can still fail to be written, as with a name
+    that is too long, and Windows' error then has the path with two backslashes for each slash."""
+    log.hide(path)
+    log.hide(path.replace("/", r"\\"))
 
 
 def _problem(path: str, content: str | None, files: Files, shown: Collection[str], claude_md: bool) -> str | None:
     """Why the agent may not make a change, or None if it may."""
+    # Before the rest, which compares paths as text: memory//lint.md would be a new file, and overwrite memory/lint.md
+    if any(part in ("", ".", "..") for part in path.split("/")):
+        return "its path has an empty part, a '.' or a '..' in it"
     if content is None:
         if path not in shown:
             return "it can only delete a file it was shown"

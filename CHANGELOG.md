@@ -5,6 +5,15 @@
 - Features
   - Every command and every hook leaves a log in `~/.memloft/logs`, without the text of your notes, and `--verbose` or `MEMLOFT_DEBUG=1` shows it as it happens ([#172](https://github.com/seanmccu/memloft/pull/172))
 - Bugfixes
+  - Deleting `~/.claude` no longer deletes its files on other machines once there is a new note ([#199](https://github.com/seanmccu/memloft/pull/199))
+  - A note that arrived before a push failed no longer becomes a conflict later ([#197](https://github.com/seanmccu/memloft/pull/197))
+  - A file whose lines end in CR CR LF no longer gets a conflict nobody caused ([#197](https://github.com/seanmccu/memloft/pull/197))
+  - A sync that keeps failing for one reason is shown once, however long each try took ([#196](https://github.com/seanmccu/memloft/pull/196))
+  - On Python 3.12 and 3.13, a folder memloft may not read no longer stops every command ([#196](https://github.com/seanmccu/memloft/pull/196))
+  - `memloft init` and `memloft join` take a settings file that starts with a byte order mark ([#196](https://github.com/seanmccu/memloft/pull/196))
+  - An error that has no text is shown by its name ([#196](https://github.com/seanmccu/memloft/pull/196))
+  - `memloft consolidate` changes no note the agent wasn't shown, however its path is written ([#195](https://github.com/seanmccu/memloft/pull/195))
+  - `memloft consolidate` refuses a rename only in case or accents, which could delete the note ([#195](https://github.com/seanmccu/memloft/pull/195))
   - A link in the memory repo is left alone everywhere, also a folder that is one, and on Windows ([#194](https://github.com/seanmccu/memloft/pull/194))
   - `memloft init` and `memloft join` refuse a short SSH URL that has a password or `[ ]` in it ([#194](https://github.com/seanmccu/memloft/pull/194))
 

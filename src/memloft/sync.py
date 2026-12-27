@@ -2,8 +2,8 @@
 memory repo.
 
 Each file is compared three ways: this machine's copy, the repo's, and both as they were at the last sync (the
-manifest). plan() decides and touches nothing; apply() carries a plan out. Neither runs git: the caller pulls first,
-then commits and pushes, then saves the manifest.
+manifest). plan() decides and touches nothing; apply() carries a plan out. Neither runs git or saves the manifest:
+machine_sync.py pulls first, and then commits, pushes and saves.
 
 Stopping at any point loses nothing. Until the manifest is saved, the next sync compares with the same last sync
 again and finishes the work. Bringing back a folder that was deleted is the one case where that isn't enough: halfway,
@@ -38,7 +38,7 @@ from memloft.notes import (
     repo_folder,
     without_links,
 )
-from memloft.versions import conflict_name, digest, lf, original_name
+from memloft.versions import conflict_name, digest, lf, original_name, recorded_by_0_2
 
 OWN_TEXT = "some of its text is in no note, and stays on this machine"
 
@@ -293,7 +293,8 @@ def was_started_over(folder: Folder, claude: Path, manifest: Manifest) -> bool:
     made it again: nobody chose to delete CLAUDE.md or the skills. Notes that a sync was still bringing back count as
     gone. Those that Claude Code moved to the user's account don't.
 
-    The other folders have no notes to tell it by. machine_sync.py leaves a mark in those."""
+    machine_sync.py leaves a mark in each folder, which also tells it once there are new notes. This is for a ~/.claude
+    that has none yet, as 0.2.0 left it, and for one where only the notes are gone."""
     if folder != CLAUDE:
         return False
     # The other folders in the manifest are checkouts, which say nothing about ~/.claude
@@ -390,6 +391,9 @@ def waiting_conflicts(entries: Entries) -> set[str]:
 def _step(name: str, machine: Snapshot, repo: Snapshot, last: Entries, left_out: Mapping[str, str]) -> Step:
     mine, stored, entry = machine.notes.get(name), repo.notes.get(name), last.get(name)
     ours, theirs = (None if note is None else digest(note) for note in (mine, stored))
+    for note in (mine, stored):
+        if entry and note is not None and recorded_by_0_2(note, entry.digest):
+            entry = replace(entry, digest=digest(note))
     before = entry.digest if entry else None
     # Whatever is written has Linux line endings. A file here that is the same but for those stays as it is
     my_text, stored_text = (None if note is None else lf(note) for note in (mine, stored))

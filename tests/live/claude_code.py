@@ -13,7 +13,7 @@ from pathlib import Path
 from machines import ModelLog, Session, Turn, World, hooks_said
 
 # The files of the user's own that the test would change first if it used the wrong home folder
-OWN_FILES = (".claude/settings.json", ".memloft/config.toml")
+OWN_FILES = (".claude/settings.json", ".claude/.memloft-synced", ".memloft/config.toml")
 
 
 def agent_env(log: ModelLog, model: str) -> dict[str, str]:

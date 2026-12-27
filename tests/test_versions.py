@@ -1,4 +1,4 @@
-from memloft.versions import conflict_name, digest, original_name
+from memloft.versions import conflict_name, digest, lf, original_name
 
 NOTE = b"""---
 name: build
@@ -22,6 +22,13 @@ def test_line_endings_are_not_a_difference() -> None:
     mixed = NOTE.replace(b"\n", b"\r\n", 3)
     assert digest(windows) == digest(mixed) == digest(NOTE)
     assert conflict_name("build.md", windows) == conflict_name("build.md", mixed) == conflict_name("build.md", NOTE)
+
+
+def test_linux_line_endings_are_made_only_once() -> None:
+    twice = NOTE.replace(b"\n", b"\r\r\n")
+    assert lf(twice) == lf(NOTE) == NOTE
+    assert digest(twice) == digest(NOTE)
+    assert lf(b"one\rtwo\r") == b"one\rtwo\r"
 
 
 def test_anything_else_is() -> None:

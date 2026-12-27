@@ -1,8 +1,9 @@
 """What every synced file looked like at the last sync: ~/.memloft/manifest.json.
 
-Comparing against it is how a sync tells a file one side added from a file the other side deleted. Save a changed
-manifest only once the memory repo has accepted the push. Saved earlier, a push that then fails would make the next
-sync take this machine's new notes for notes deleted in the repo."""
+Comparing against it is how a sync tells a file one side added from a file the other side deleted. So a file may only
+be in it as this machine and the memory repo both have it. What this machine sends goes in once the repo has accepted
+the push. Saved earlier, a push that then fails would make the next sync take this machine's new notes for notes deleted
+in the repo. What arrived goes in before the push, or the next sync would take it for this machine's own change."""
 
 import json
 from collections.abc import Mapping
@@ -22,7 +23,7 @@ class ManifestError(Exception):
 
 @dataclass(frozen=True)
 class Entry:
-    """One file as both sides had it after the last sync."""
+    """One file as both sides last had it."""
 
     digest: str
     # One side deleted the file while the other changed it, so it was kept. Since then nobody has touched it, and
@@ -52,23 +53,38 @@ def home_pair(folder: Folder, name: str = "") -> Pair:
 class Manifest:
     repo_url: str
     folders: Mapping[Pair, Entries] = field(default_factory=dict)
-    commit: str | None = None  # the memory repo's last one, after that sync
+    commit: str | None = None  # the memory repo's last one when this was saved
     last_sync: str | None = None  # when the last sync that finished did, in UTC: 2026-12-14T18:30:00Z
+    # The memory repo was, and no sync has finished since, so the user wasn't told yet
+    started_over: bool = False
+    # Whether ~/.claude had memloft's mark. Only then does a missing one say that the folder was made again: 0.2.0 left
+    # none there
+    marked: bool = False
 
     def entries(self, pair: Pair) -> Entries:
         """Empty if these two folders never synced with each other. A checkout whose git remote changed syncs with
         another folder in the repo, where its notes are new, not deleted."""
         return self.folders.get(pair, {})
 
+    def has(self, folder: Folder) -> bool:
+        """Whether any file in this folder has synced."""
+        return any(entries and _is_in(pair, folder) for pair, entries in self.folders.items())
+
     def without(self, folder: Folder) -> "Manifest":
-        """As if nothing in this folder had ever synced. It is another agent's than Claude Code. What other folders on
-        this machine synced with the same place in the memory repo stays."""
-        inside = f"{home_pair(folder).machine}/"
-        return replace(self, folders={p: e for p, e in self.folders.items() if not f"{p.machine}/".startswith(inside)})
+        """As if nothing in this folder had ever synced. What other folders on this machine synced with the same place
+        in the memory repo stays."""
+        return replace(self, folders={p: e for p, e in self.folders.items() if not _is_in(p, folder)})
 
     def updated(self, pair: Pair, entries: Entries) -> "Manifest":
         others = {p: e for p, e in self.folders.items() if p.machine != pair.machine}
         return replace(self, folders={**others, pair: entries})
+
+
+def _is_in(pair: Pair, folder: Folder) -> bool:
+    if folder == CLAUDE:
+        # Another agent's starts with ~/, and a checkout's is a full path
+        return not pair.machine.startswith("~/") and not Path(pair.machine).is_absolute()
+    return f"{pair.machine}/".startswith(f"{home_pair(folder).machine}/")
 
 
 def load(path: Path, repo_url: str) -> Manifest:
@@ -100,6 +116,8 @@ def _to_json(manifest: Manifest) -> dict[str, Any]:
         "repo": manifest.repo_url,
         "commit": manifest.commit,
         "last_sync": manifest.last_sync,
+        "started_over": manifest.started_over,
+        "marked": manifest.marked,
         "folders": [
             {
                 "machine": pair.machine,
@@ -122,6 +140,8 @@ def _from_json(data: Any) -> Manifest:
         },
         commit=None if data.get("commit") is None else _typed(data["commit"], str),
         last_sync=None if data["last_sync"] is None else _typed(data["last_sync"], str),
+        started_over=_typed(data.get("started_over", False), bool),
+        marked=_typed(data.get("marked", False), bool),
     )
 
 

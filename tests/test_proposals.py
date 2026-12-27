@@ -212,7 +212,15 @@ def test_a_note_moves_to_another_project_and_a_rule_to_claude_md() -> None:
         (change(f"{APP}/build.md", " \n"), "would be empty"),
         (change(CONFLICT, "kept"), "can only be deleted"),
         (change("claude-code/repos/github.com/you/other/memory/a.md", "x"), "a project in the memory repo"),
-        (change(f"{APP}/../../../../../../a.md", "x"), "a project in the memory repo"),
+        # Other ways to write the path of a file, one that Claude wasn't shown or one that it was
+        (change(f"{SITE}//lint.md", "x"), "an empty part"),
+        (change(f"{SITE}/./lint.md", "x"), "an empty part"),
+        (change(f"{APP}/../../site/memory/lint.md", "x"), "an empty part"),
+        (change(f"{APP}//build.md", "x"), "an empty part"),
+        (change(f"{APP}//build.md", None), "an empty part"),
+        (change(f"{APP}/build.md/", "x"), "an empty part"),
+        (change(f"./{APP}/build.md", "x"), "an empty part"),
+        (change(f"/{APP}/build.md", "x"), "an empty part"),
         (change(f"{APP}/MEMORY.md", "x"), "a project in the memory repo"),
         (change("claude-code/home/settings.json", "{}"), "a project in the memory repo"),
         (change("claude-code/repos/github.com/you/app/CLAUDE.local.md", "x"), "a project in the memory repo"),
@@ -225,6 +233,26 @@ def test_a_note_moves_to_another_project_and_a_rule_to_claude_md() -> None:
 def test_a_change_claude_may_not_make_drops_its_whole_answer(proposed: dict[str, Any], expected: str) -> None:
     files = {**FILES, CLAUDE_MD: b"Be brief.\n"}
     assert expected in problem(files, change(CONFLICT, None), proposed)
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [("Build-Drive.md", "build-drive.md"), ("caf\u00e9.md", "cafe\u0301.md"), ("cafe\u0301.md", "caf\u00e9.md")],
+    ids=["case", "accent", "accent back"],
+)
+def test_a_new_name_that_is_the_same_file_on_some_systems_is_refused(old: str, new: str) -> None:
+    """There, deleting the old name after the new one was written would leave neither."""
+    files = {**FILES, f"{APP}/{old}": LINT}
+    write, delete = change(f"{APP}/{new}", LINT.decode()), change(f"{APP}/{old}", None)
+    for changes in ((write, delete), (delete, write)):
+        assert "one it deletes, only in upper and lower case or in how accents" in problem(files, *changes)
+
+
+def test_two_files_that_look_alike_already_are_settled_by_deleting_one() -> None:
+    one, other = f"{APP}/Build.md", f"{APP}/build.md"
+    files = {**FILES, one: LINT}
+    assert settle(files, change(one, None)).files() == {one: None}
+    assert settle(files, change(other, "Both."), change(one, None)).files() == {other: b"Both.\n", one: None}
 
 
 def test_two_changes_to_one_file_drop_the_answer() -> None:

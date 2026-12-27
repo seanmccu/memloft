@@ -16,9 +16,6 @@ concurrency:
   group: release
   cancel-in-progress: false
 
-env:
-  UV_VERSION: 0.13.10
-
 jobs:
   publish:
     name: Build and publish
@@ -53,7 +50,7 @@ jobs:
           fi
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
-          version: ${{ env.UV_VERSION }}
+          version: 0.13.10
           enable-cache: false
       - name: Build the package
         run: |

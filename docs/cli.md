@@ -243,6 +243,9 @@ It prints each file it moved and in which direction, and names every conflict th
 If the memory repo was [started over](design.md#how-a-sync-compares) since the last sync, it compares as on a first one,
 which deletes nothing, and says so. If the repo is empty again, it exits with 1 and says how to set it up.
 
+It leaves a file called `.memloft-synced` in `~/.claude`, `~/.copilot` and `~/.agents`, where it syncs files in them. If
+that file is gone, the folder was [deleted and made again](syncing.md#if-claude-is-deleted), and its files come back.
+
 If the memory repo can't be reached, it exits with 1 and the changes wait for the next sync. A fetch or a push that gets
 no answer within 20 seconds counts as not reached, and isn't tried again. If another memloft is
 syncing on this machine, it waits for that one to finish first. If another machine pushes at the same moment, it merges
@@ -519,7 +522,8 @@ folders = ["~/git", "~/work"]
 - **Environment variables** are named `MEMLOFT_<TABLE>_<KEY>`. Table names are one word, so each variable names exactly
   one setting. A list is separated the way `PATH` is: `;` on Windows, `:` elsewhere. `true` and `false` are written
   that way. An empty variable counts as not set.
-- **`MEMLOFT_DEBUG`** isn't a setting: any value but `0` shows [the log](#the-log) as it happens.
+- **`MEMLOFT_DEBUG`** isn't a setting: any value but `0`, `false`, `no` and `off`, in upper or lower case, shows
+  [the log](#the-log) as it happens.
 - **Paths** are full paths, or start with `~`. Any other path in `checkouts.folders` is an error.
 - **A key memloft doesn't know,** an agent it doesn't know in `sync.agents` or `consolidate.agent`, something it can't share in
   `sync.across_agents`, or a folder in `checkouts.folders` that
@@ -546,4 +550,4 @@ There is no command to leave a memory repo. If this machine shares its skills, s
 and run `memloft sync`, so the other machines stop counting it. Run `memloft sync` so nothing is left waiting, then
 `memloft hooks remove`,
 then delete `~/.memloft`. Claude Code's own files stay where they are, and so do Copilot CLI's. The file
-`.memloft-synced` in `~/.copilot` and `~/.agents` can go too.
+`.memloft-synced` in `~/.claude`, `~/.copilot` and `~/.agents` can go too.

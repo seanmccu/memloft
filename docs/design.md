@@ -145,13 +145,19 @@ note](#how-a-sync-compares).
 - **`settings.json` and `providers.json` aren't synced,** for the same reasons as [Claude Code's
   settings](#settings-files). The second keeps API keys as plain text.
 
-**A folder that was made again gets its files back.** If somebody deletes `~/.copilot` and Copilot CLI makes it again, it
-must not look as if the user had deleted their instructions, or they would go on every machine. In `~/.claude`, memloft
-sees that by the notes, which are gone too. Copilot CLI has none, so memloft leaves a small file called
-`.memloft-synced` in `~/.copilot` and `~/.agents` once files there have synced. If that file is gone, the folder is
-compared as on a first sync, which deletes nothing. The other ways to tell were worse: the folder's number on the disk,
-since Linux can give it to the next folder, and bringing everything back whenever all of it is gone, since a user with
-one file could then never delete it.
+**A folder that was made again gets its files back.** If somebody deletes `~/.copilot` and Copilot CLI makes it again,
+it must not look as if the user had deleted their instructions, or they would go on every machine. So memloft leaves a
+small file called `.memloft-synced` in `~/.copilot` and `~/.agents`, and in `~/.claude` too, once files there have
+synced. If that file is gone, the folder is compared as on a first sync, which deletes nothing. The other ways to tell
+were worse: the folder's number on the disk, since Linux can give it to the next folder, and bringing everything back
+whenever all of it is gone, since a user with one file could then never delete it.
+
+**In `~/.claude`, a missing `.memloft-synced` counts only once there was one.** memloft 0.2.0 left none there, and told
+a folder that was made again only by its notes, which were all gone. But one new note, saved before the next sync, was
+enough to hide that, and the old files were deleted on every machine. Now the manifest records that the file is there.
+Until it does, on the first sync after an update or where the file can't be written, the old rule holds. Taking every
+`~/.claude` without the file for a new one was the alternative, but then the update would have made a conflict of each
+change that waited for that sync.
 
 ### Sharing skills between agents
 
@@ -277,8 +283,11 @@ are conflicts, and a conflict loses nothing:
 
 Some rules are there only so that nothing is lost:
 
-- **The manifest is saved last,** after the push. If it were saved before a push that then fails, the next sync would
-  take this machine's new notes for notes deleted in the repo. A sync that stops at any point is finished by the next.
+- **The manifest is saved twice.** What this machine sends is only in it after the push. If it were saved before a push
+  that then fails, the next sync would take this machine's new notes for notes deleted in the repo. What came from the
+  repo is saved before the push. Otherwise, after a push that failed, a note that had arrived would look changed on this
+  machine, and be a conflict once another machine changes it again. A sync that stops at any point is finished by the
+  next.
 - **Each sync starts from what the memory repo holds.** It first makes the working copy match, which drops a commit
   whose push failed. That loses nothing: what was in it came from this machine's files, and is taken from there again.
 - **If another machine pushed first,** the push is refused, and the sync starts again from the new state, up to five
@@ -302,12 +311,15 @@ Some rules are there only so that nothing is lost:
   it brings back whatever is missing, and where the two sides differ it keeps both versions. So a note deleted in that
   short time comes back too. The same goes for `~/.claude`, `~/.copilot`, their `rules`, `instructions` and `skills` folders,
   `~/.agents/skills` and checkouts, where each of the files in them can have second versions.
-- **A missing `~/.claude/CLAUDE.md` comes back** if `~/.claude` is gone, or if every note ever synced is gone from it
-  too: then the folder was deleted, and Claude Code may have made it again. Otherwise the user deleted the file, and it
-  is deleted everywhere; the memory repo's history still has it.
-- **Missing rules and skills come back** in the same two cases, and if `~/.claude/rules` or `~/.claude/skills` is gone.
-  The same holds for Copilot CLI's `instructions` and `skills` folders and `~/.agents/skills`. If `~/.copilot` or
-  `~/.agents` was made again, `.memloft-synced` tells (see [Copilot CLI](#copilot-cli)).
+- **`~/.claude`, `~/.copilot` and `~/.agents` without their `.memloft-synced`** were deleted, and maybe made again (see
+  [Copilot CLI](#copilot-cli)). They are compared as on a first sync, with all the notes in `~/.claude/projects`: what
+  is missing comes back, and where the two sides differ, both versions are kept. A checkout's `CLAUDE.local.md` isn't in
+  them, and goes on from the last sync.
+- **A missing `~/.claude/CLAUDE.md` comes back** also if every note ever synced is gone from `~/.claude`, which is how
+  memloft tells a folder that has had no `.memloft-synced` yet. Otherwise the user deleted the file, and it is deleted
+  everywhere; the memory repo's history still has it.
+- **Missing rules and skills come back** in the same cases, and if `~/.claude/rules` or `~/.claude/skills` is gone.
+  The same holds for Copilot CLI's `instructions` and `skills` folders and `~/.agents/skills`.
   Deleting every file one by one leaves that folder, and memloft never deletes it, so the two can be told apart. When
   memloft deletes the last file of a folder in one of them, it deletes that folder too, if it is empty.
 - **A missing `CLAUDE.local.md` always comes back.** `git clean` and a new clone take it away too, and memloft can't
@@ -531,7 +543,7 @@ memloft keeps its own files on each machine in `~/.memloft`. None of them are sy
 | `repo/` | memloft's working copy of the memory repo |
 | `consolidation/` | a clone of the memory repo, there only while `memloft consolidate` runs |
 | `repo.new/` | the working copy while `init` or `join` sets it up; it becomes `repo/` as the last step, so a machine with `repo/` is set up |
-| `manifest.json` | what every synced file looked like at the last sync, as a hash, when that was, with which memory repo, and the repo's last commit then, and which notes it flagged because one side deleted them and the other changed them |
+| `manifest.json` | what every synced file looked like at the last sync, as a hash, when that was, with which memory repo, and the repo's last commit then, which notes it flagged because one side deleted them and the other changed them, whether the user still has to be told that the memory repo was started over, and whether `~/.claude` had its `.memloft-synced` |
 | `hooks.json` | what the hooks remember between events: which conflicts and which failure the user was told about, whether they still have to be told that the memory repo was started over, and how the synced files looked when nothing waited to be pushed |
 | `logs/` | [what each run did](#the-log) |
 | `lock`, `hooks.lock` | empty files, held while memloft syncs and while it changes `hooks.json` |
