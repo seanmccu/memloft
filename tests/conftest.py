@@ -99,25 +99,24 @@ def silent() -> Iterator[str]:
 
 @contextmanager
 def locked(folder: Path) -> Iterator[None]:
-    """Make this a folder that the user may not look into, for as long as the test needs it."""
+    """Make this a folder that the user may not look into, for as long as the test needs it. It can't be empty. Skips
+    the test for a user who can look into every folder, such as root."""
+    inside = next(folder.iterdir())
+    _lock(folder, on=True)
+    try:
+        if os.path.exists(inside):
+            pytest.skip("this user can look into every folder")
+        yield
+    finally:
+        _lock(folder, on=False)
+
+
+def _lock(folder: Path, *, on: bool) -> None:
     if sys.platform == "win32":  # everyone is denied its list of files, and the size and times of what is in it
-
-        def icacls(*arguments: str) -> None:
-            subprocess.run(["icacls", str(folder), *arguments], check=True, capture_output=True)
-
-        icacls("/deny", "*S-1-1-0:(OI)(CI)(RD,RA)")
-        try:
-            yield
-        finally:
-            icacls("/remove:d", "*S-1-1-0")
+        change = ("/deny", "*S-1-1-0:(OI)(CI)(RD,RA)") if on else ("/remove:d", "*S-1-1-0")
+        subprocess.run(["icacls", str(folder), *change], check=True, capture_output=True)
     else:
-        if os.geteuid() == 0:
-            pytest.skip("root can look into every folder")
-        folder.chmod(0)
-        try:
-            yield
-        finally:
-            folder.chmod(0o700)
+        folder.chmod(0 if on else 0o700)
 
 
 def push_link(copy: WorkingCopy, path: str, target: Path) -> None:
