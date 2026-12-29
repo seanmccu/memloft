@@ -52,7 +52,7 @@ jobs:
           persist-credentials: false
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
-          version: 0.13.10
+          version: 0.13.15
           enable-cache: false
       # uv installs the Python in .python-version (or UV_PYTHON) and the tools in uv.lock; --locked fails if uv.lock
       # is out of date
@@ -116,7 +116,7 @@ jobs:
           persist-credentials: false
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
-          version: 0.13.10
+          version: 0.13.15
           enable-cache: false
       # Claude Code's npm package needs Node.js 22 or later, which a runner may not have
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
