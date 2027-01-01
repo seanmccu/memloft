@@ -6,10 +6,9 @@ from dataclasses import replace
 from pathlib import Path
 
 import pytest
-from conftest import APP, URL, Machine
+from conftest import APP, URL, Machine, contents, put
 from test_failed_push import fail, send
 from test_machine_sync import add_checkouts
-from test_skills import contents, put
 
 from memloft import files, manifest
 from memloft.agents import CLAUDE
