@@ -1,12 +1,11 @@
 """Syncing a checkout's CLAUDE.local.md, with real git checkouts. How it merges is covered in test_sync.py."""
 
-import itertools
 import subprocess
 from pathlib import Path
 
 import pytest
+from conftest import crash_on_write
 
-from memloft import files
 from memloft.manifest import Manifest, Pair
 from memloft.personal import COMMITTED, LOCAL, Result, sync_checkouts
 from memloft.versions import conflict_name
@@ -17,14 +16,6 @@ SETTINGS = ".claude/settings.local.json"
 
 def git(folder: Path, *arguments: str) -> str:
     return subprocess.run(["git", "-C", str(folder), *arguments], check=True, capture_output=True, text=True).stdout
-
-
-@pytest.fixture(autouse=True)
-def only_the_tests_git_settings(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(tmp_path / "gitconfig"))
-    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
-    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
-    monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path.resolve()))
 
 
 class Machine:
@@ -236,15 +227,8 @@ def test_both_versions_come_back_to_a_new_clone_though_the_first_try_was_cut_sho
     one.sync()
     one.app.rename(one.app.with_name("old"))
     make_checkout(one.app)
-    real, calls = files.replace, itertools.count(1)
-
-    def failing(path: Path, content: bytes) -> None:
-        if next(calls) == crash_at:
-            raise OSError("the disk is full")
-        real(path, content)
-
     with monkeypatch.context() as m:
-        m.setattr(files, "replace", failing)
+        crash_on_write(m, crash_at)
         with pytest.raises(OSError, match="the disk is full"):
             one.sync()
     assert git(one.app, "status", "--porcelain", "--untracked-files=all") == ""

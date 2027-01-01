@@ -12,9 +12,8 @@ from dataclasses import replace
 from pathlib import Path
 
 import pytest
-from conftest import APP, LATER, NOW, URL, Machine, private, push_link
+from conftest import APP, LATER, NOW, URL, Machine, contents, link, private, push_link, put
 from test_cloud_memory import put_record
-from test_skills import contents, link, put
 
 from memloft import consolidate, files, machine_sync, setup, sync, versions, working_copy
 from memloft.agents import CLAUDE, Folder

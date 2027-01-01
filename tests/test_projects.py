@@ -123,6 +123,55 @@ def test_a_session_that_started_elsewhere_doesnt_decide_the_project() -> None:
     assert found({"-git-app": ["/git/other", "/git/app"]}, {"/git/app": location}).found == {KEY: ["-git-app"]}
 
 
+def test_a_folder_that_two_projects_checkouts_give_one_name_is_left_alone() -> None:
+    locations = {
+        "/git/my-app": Location(True, Checkout("/git/my-app", APP)),
+        "/git/my_app": Location(True, Checkout("/git/my_app", "git@github.com:you/other.git")),
+    }
+    projects = found({"-git-my-app": ["/git/my_app", "/git/my-app"]}, locations)
+    assert projects == Projects({}, {"-git-my-app": Reason.SHARED})
+
+
+@pytest.mark.parametrize("part", [Reason.SUBFOLDER, Reason.WORKTREE])
+@pytest.mark.parametrize("reverse", [True, False])
+def test_a_folder_shared_with_another_projects_subfolder_or_worktree_is_left_alone(part: Reason, reverse: bool) -> None:
+    locations = {
+        "/git/my_app": Location(True, Checkout("/git/my_app", APP)),
+        "/git/my-app": Location(True, Checkout("/git/other", "git@github.com:you/other.git"), part),
+    }
+    paths = ["/git/my_app", "/git/my-app"]
+    assert found({"-git-my-app": paths[::-1] if reverse else paths}, locations) == Projects(
+        {}, {"-git-my-app": Reason.SHARED}
+    )
+
+
+def test_a_folder_shared_with_a_checkout_that_cant_sync_is_left_alone() -> None:
+    locations = {
+        "/git/my_app": Location(True, Checkout("/git/my_app", APP)),
+        "/git/my-app": Location(True, Checkout("/git/my-app", None)),
+    }
+    for paths in (["/git/my_app", "/git/my-app"], ["/git/my-app", "/git/my_app"]):
+        assert found({"-git-my-app": paths}, locations) == Projects({}, {"-git-my-app": Reason.SHARED})
+
+
+def test_a_path_whose_checkout_is_gone_doesnt_share_the_folder_with_another_projects() -> None:
+    # The old path of a session that moved is no longer a checkout, so only the app claims the folder
+    locations = {
+        "/git/my-app": Location(True, Checkout("/git/my-app", APP)),
+        "/git/my_app": Location(False, Checkout("/git/other", "git@github.com:you/other.git")),
+    }
+    projects = found({"-git-my-app": ["/git/my-app", "/git/my_app"]}, locations)
+    assert projects == Projects({KEY: ["-git-my-app"]}, {}, {"-git-my-app": "/git/my-app"})
+
+
+def test_a_folder_that_two_checkouts_of_one_project_give_one_name_stays() -> None:
+    locations = {
+        "/git/my-app": Location(True, Checkout("/git/my-app", APP)),
+        "/git/my_app": Location(True, Checkout("/git/my_app", "git@github.com:you/app.git")),
+    }
+    assert found({"-git-my-app": ["/git/my-app", "/git/my_app"]}, locations).found == {KEY: ["-git-my-app"]}
+
+
 def test_two_clones_of_a_project_share_its_key() -> None:
     locations = {
         "/a/app": Location(True, Checkout("/a/app", APP)),

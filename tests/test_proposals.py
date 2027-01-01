@@ -124,7 +124,10 @@ def test_a_question_about_rules_has_claude_md_and_only_the_rules_in_conflict() -
     (question,) = asked
     assert all(text in question for text in ("Use tabs.", "Use spaces.", "Be brief.", "rules for every project, like"))
     assert "Rebase." not in question and "Run make" not in question
-    assert "a new file has to be a note" in problem(files, change(f"{rules}/new.md", "Run make."))
+    assert (
+        "a new file has to be a note of a project in the memory repo, or the first version of a second version shown"
+        in problem(files, change(f"{rules}/new.md", "Run make."))
+    )
 
 
 def test_copilot_clis_files_are_settled_by_themselves() -> None:
@@ -159,7 +162,10 @@ def test_copilot_clis_own_instructions_cant_be_deleted() -> None:
 def test_a_note_cant_become_a_skill() -> None:
     files = {**FILES, SKILL: b"Tag it.\n"}
     new = "claude-code/home/skills/build/SKILL.md"
-    assert "a new file has to be a note" in problem(files, change(new, "Run make."))
+    assert (
+        "a new file has to be a note of a project in the memory repo, or the first version of a second version shown"
+        in problem(files, change(new, "Run make."))
+    )
     assert "it wasn't shown this file" in problem(files, change(SKILL, "Run make."))
 
 
@@ -194,6 +200,44 @@ def test_a_conflict_is_settled() -> None:
     done = settle(FILES, change(f"{APP}/build.md", merged, "Ninja\nis newer."), change(CONFLICT, None))
     assert done.files() == {f"{APP}/build.md": merged.encode(), CONFLICT: None}
     assert done.changes["github.com/you/app"][0] == Change(f"{APP}/build.md", BUILD, merged.encode(), "Ninja is newer.")
+
+
+@pytest.mark.parametrize(
+    ("second", "first", "other"),
+    [
+        (
+            "claude-code/home/rules/style.conflict-0123456789ab.md",
+            "claude-code/home/rules/style.md",
+            "claude-code/home/rules/other.md",
+        ),
+        (SKILL_CONFLICT, SKILL, "claude-code/home/skills/other/SKILL.md"),
+        (
+            "claude-code/repos/github.com/you/app/CLAUDE.local.conflict-0123456789ab.md",
+            "claude-code/repos/github.com/you/app/CLAUDE.local.md",
+            "claude-code/repos/github.com/you/app/other.md",
+        ),
+        (
+            "copilot-cli/home/instructions/style.instructions.conflict-0123456789ab.md",
+            "copilot-cli/home/instructions/style.instructions.md",
+            "copilot-cli/home/instructions/other.instructions.md",
+        ),
+        (
+            "copilot-cli/home/copilot-instructions.conflict-0123456789ab.md",
+            "copilot-cli/home/copilot-instructions.md",
+            "copilot-cli/home/instructions/other.instructions.md",
+        ),
+    ],
+    ids=["rule", "skill", "CLAUDE.local.md", "Copilot CLI instructions", "Copilot CLI's own instructions"],
+)
+def test_a_second_version_whose_first_is_gone_is_settled(second: str, first: str, other: str) -> None:
+    files = {second: b"Use spaces.\n"}
+    done = settle(files, change(first, "Use tabs."), change(second, None))
+    assert done.failed == {} and done.files() == {first: b"Use tabs.\n", second: None}
+    assert settle(files, change(first, "Use tabs.")).files() == {first: b"Use tabs.\n"}
+    assert (
+        "a new file has to be a note of a project in the memory repo, or the first version of a second version shown"
+        in problem(files, change(second, None), change(other, "Use tabs."))
+    )
 
 
 def test_a_note_moves_to_another_project_and_a_rule_to_claude_md() -> None:

@@ -4,7 +4,7 @@ import random
 from pathlib import Path
 
 import pytest
-from test_skills import link
+from conftest import crash_on_write, link
 
 from memloft import files
 from memloft.manifest import Entry, Manifest, Pair
@@ -291,17 +291,6 @@ def test_a_memory_folder_that_is_gone_or_made_again_gets_its_notes_back(machine:
 def wipe(folder: Path) -> None:
     for path in folder.iterdir():
         path.unlink()
-
-
-def crash_on_write(monkeypatch: pytest.MonkeyPatch, number: int) -> None:
-    real, calls = files.replace, itertools.count(1)
-
-    def failing(path: Path, content: bytes) -> None:
-        if next(calls) == number:
-            raise OSError("the disk is full")
-        real(path, content)
-
-    monkeypatch.setattr(files, "replace", failing)
 
 
 # The marker, a.md, b.md, c.md and MEMORY.md

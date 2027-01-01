@@ -2,15 +2,14 @@
 
 import os
 import re
-import signal
 import subprocess
-import sys
 import time
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from memloft import files, log
+from memloft.process import stop
 from memloft.projects import Checkout, Location, Reason
 
 # Set inside a git hook, where they would point git at the hook's repo instead of the folder asked about
@@ -181,26 +180,10 @@ def run(
             stdout, stderr = process.communicate(stdin, timeout=timeout)
         except subprocess.TimeoutExpired:
             log.ran(command, "no answer", started)
-            _stop(process)
+            stop(process)
             raise NoAnswer(f"git {arguments[0]} got no answer within {timeout:g} seconds") from None
     log.ran(command, f"exit {process.returncode}", started)
     return subprocess.CompletedProcess(command, process.returncode, stdout, stderr)
-
-
-def _stop(process: "subprocess.Popen[bytes]") -> None:
-    """Stop a git command and the programs it started, such as git-remote-https or ssh, which would otherwise keep
-    running, and keep its output open."""
-    if sys.platform == "win32":
-        command = ["taskkill", "/F", "/T", "/PID", str(process.pid)]
-        started = time.monotonic()
-        done = subprocess.run(command, capture_output=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-        log.ran(command, f"exit {done.returncode}", started)
-    else:
-        os.killpg(process.pid, signal.SIGKILL)
-    try:
-        process.communicate(timeout=5)
-    except subprocess.TimeoutExpired:
-        process.kill()
 
 
 def _git(folder: Path, *arguments: str) -> str | None:

@@ -405,6 +405,45 @@ def test_init_exits_with_3_when_two_checkouts_notes_differ(
         assert sorted(notes) == ["one", "two"]
 
 
+def test_a_session_in_either_checkout_doesnt_move_a_shared_folder_to_the_other_project(
+    home: Path, memory_repo: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    first, second = home / "git" / "my-app", home / "git" / "my_app"
+    for checkout, remote in ((first, "git@github.com:you/my-app.git"), (second, "git@github.com:you/my_app.git")):
+        subprocess.run(["git", "init", "--quiet", str(checkout)], check=True)
+        subprocess.run(["git", "-C", str(checkout), "remote", "add", "origin", remote], check=True)
+    folder = Home(home).claude_projects / folder_name(str(first))
+    (folder / "memory").mkdir(parents=True)
+    (folder / "memory" / "deploy.md").write_text("how to deploy", encoding="utf-8")
+    transcript = folder / "first.jsonl"
+    transcript.write_text(json.dumps({"cwd": str(first)}) + "\n", encoding="utf-8")
+    os.utime(transcript, (1_000_000, 1_000_000))
+    assert main(["init", URL, "--no-hooks"]) == 0
+    assert "github.com/you/my-app/memory/deploy.md" in git_files(memory_repo)
+
+    transcript = folder / "second.jsonl"
+    transcript.write_text(json.dumps({"cwd": str(second)}) + "\n", encoding="utf-8")
+    os.utime(transcript, (1_000_010, 1_000_010))
+    capsys.readouterr()
+
+    assert main(["status"]) == 0
+    out = capsys.readouterr().out
+    assert f"Not synced:\n  {folder.name}  two projects' checkouts share it\n" in out
+    assert main(["status", "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)["skipped"] == [{"folder": folder.name, "reason": "shared"}]
+    assert main(["sync"]) == 0
+    assert capsys.readouterr().out == "Nothing to sync.\n"
+    third = folder / "third.jsonl"
+    third.write_text(json.dumps({"cwd": str(first)}) + "\n", encoding="utf-8")
+    os.utime(third, (1_000_020, 1_000_020))
+    assert main(["sync"]) == 0
+    assert capsys.readouterr().out == "Nothing to sync.\n"
+    files = git_files(memory_repo)
+    assert "github.com/you/my-app/memory/deploy.md" in files
+    assert "github.com/you/my_app/memory/deploy.md" not in files
+    assert (folder / "memory" / "deploy.md").read_text(encoding="utf-8") == "how to deploy"
+
+
 def test_a_note_changed_between_init_and_the_first_sync_is_no_conflict(home: Path, memory_repo: Path) -> None:
     add_checkout(home, "app", {"build.md": "one"})
     assert main(["init", URL]) == 0
@@ -929,6 +968,78 @@ def test_a_sync_shows_what_a_hook_couldnt_and_then_it_is_said(
     assert STARTED_OVER in capsys.readouterr().err
     assert main(["sync"]) == 0
     assert capsys.readouterr().err == ""
+
+
+HOLD_OPEN = """\
+import pathlib, sys, time
+with pathlib.Path(sys.argv[1]).open("rb"):
+    print("open", flush=True)
+    sys.stdin.readline()
+    time.sleep(0.2)
+"""
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="only Windows refuses to replace an open file")
+@pytest.mark.parametrize("action", ["hook", "sync"])
+def test_a_hook_or_a_sync_finishes_when_hooks_json_is_open_elsewhere(
+    home: Path,
+    memory_repo: Path,
+    action: str,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    add_checkout(home, "app", {"build.md": "use make"})
+    assert main(["init", URL, "--no-hooks"]) == 0
+    state_path = Home(home).hook_state
+    if action == "hook":
+        hook_state.update(Home(home), lambda state: (replace(state, checked="earlier"), None))
+    else:
+        hook_state.update(Home(home), lambda state: (replace(state, failure="earlier"), None))
+    (memory(home, "app") / "new.md").write_text("use pytest")
+    capsys.readouterr()
+
+    holder = subprocess.Popen(
+        [sys.executable, "-c", HOLD_OPEN, str(state_path)],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        text=True,
+    )
+    attempts = 0
+    real_replace = os.replace
+
+    def replace_while_held(temporary: Path, target: Path) -> None:
+        nonlocal attempts
+        if target == state_path:
+            attempts += 1
+            if attempts == 1:
+                try:
+                    real_replace(temporary, target)
+                except PermissionError:
+                    assert holder.stdin
+                    holder.stdin.write("done\n")
+                    holder.stdin.flush()
+                    raise
+                pytest.fail("Windows replaced a file that another process had open")
+        real_replace(temporary, target)
+
+    monkeypatch.setattr("memloft.files.os.replace", replace_while_held)
+    try:
+        assert holder.stdout and holder.stdout.readline() == "open\n"
+        if action == "hook":
+            assert run_hook("Stop", monkeypatch, home) == 0
+            assert capsys.readouterr() == ("", "")
+        else:
+            assert main(["sync"]) == 0
+            out, err = capsys.readouterr()
+            assert out.startswith(f"To {URL}:\n") and "  added  github.com/you/app  memory/new.md" in out
+            assert err == ""
+    finally:
+        if holder.stdin:
+            holder.stdin.close()
+        assert holder.wait(10) == 0
+    assert attempts > 1
+    state = hook_state.load(state_path)
+    assert (state.checked != "earlier") if action == "hook" else (state.failure is None)
 
 
 def test_a_later_memlofts_hook_for_another_agent_does_nothing(

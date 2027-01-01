@@ -33,6 +33,8 @@ uv run --locked mypy                  # types
 The tests fail if they cover less than 95% of the lines and branches. To run only some of them, add `--no-cov`:
 `uv run pytest tests/test_sync.py --no-cov`.
 
+A helper or fixture that more than one test file needs goes in `tests/conftest.py`.
+
 `uv run python tests/live run` tests memloft in the real Copilot CLI and Claude Code, with a model of your own: a set of
 scenarios in `tests/live/scenarios`, which `uv run python tests/live list` describes. By default it expects an
 OpenAI-style API at `http://localhost:8000/v1`; `--model-url` and `--model` change that. `--agent` picks one agent,
