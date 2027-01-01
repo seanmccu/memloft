@@ -8,6 +8,7 @@
   - On Windows, a hook or `memloft sync` no longer fails when another memloft has `hooks.json` open for a moment ([#218](https://github.com/seanmccu/memloft/pull/218))
   - `memloft consolidate` stops an agent that runs past its time limit on Windows, and everything the agent started ([#216](https://github.com/seanmccu/memloft/pull/216))
   - Turning on the sharing of skills no longer deletes a skill that was removed from `~/.agents/skills` while sharing was off ([#219](https://github.com/seanmccu/memloft/pull/219))
+  - A file whose name isn't UTF-8 is left out of the sync and reported, instead of stopping every sync from then on ([#220](https://github.com/seanmccu/memloft/pull/220))
   - `memloft init`, `memloft join` and `memloft consolidate` no longer fail in a folder whose `.git` isn't a git file ([#213](https://github.com/seanmccu/memloft/pull/213))
 
 ## 0.3.0 - 2026-12-27

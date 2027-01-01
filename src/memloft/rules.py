@@ -6,7 +6,7 @@ from collections.abc import Iterable
 from pathlib import Path
 
 from memloft.agents import CLAUDE
-from memloft.notes import LINK, folded, folders_of, portable_path
+from memloft.notes import LINK, NOT_UTF8, folded, folders_of, is_utf8, portable_path
 from memloft.trees import Listing, Synced, Tree, walk
 
 IN_A_LINK = "a folder it is in is a link, so something else manages it"
@@ -41,6 +41,8 @@ def _left_out(here: Listing, stored: Listing, last: Iterable[str], synced: Synce
             return IN_A_FILE
         if folded(name) in folders:
             return A_FOLDER
+        if not is_utf8(name):
+            return NOT_UTF8
         if not portable_path(name):
             return "Windows doesn't allow this name"
         return None

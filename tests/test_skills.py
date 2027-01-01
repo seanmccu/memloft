@@ -10,7 +10,7 @@ import pytest
 from conftest import Claude, contents, crash_on_write, link, put
 
 from memloft.files import is_a_link
-from memloft.notes import LINK
+from memloft.notes import LINK, NOT_UTF8
 from memloft.skills import MORE_FILES, SKILLS
 from memloft.sync import Result
 from memloft.trees import Tree
@@ -167,6 +167,15 @@ def test_a_folder_windows_cant_have_is_left_out(one: Claude, name: str) -> None:
         pytest.skip("it can't be made here")
     one.put(f"{name}/SKILL.md", b"release")
     assert one.sync().left_out == {name: "Windows doesn't allow this name"}
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="only Linux can have a file name that isn't UTF-8")
+def test_a_skill_whose_folder_name_isnt_utf8_is_left_out(one: Claude, stored: Path) -> None:
+    name = os.fsdecode(b"caf\xe9")
+    one.put(f"{name}/SKILL.md", b"release")
+    assert one.sync().left_out == {name: NOT_UTF8}
+    assert contents(one.folder) == {f"{name}/SKILL.md": b"release"}
+    assert contents(stored) == {}
 
 
 def note(machine: Claude) -> Path:

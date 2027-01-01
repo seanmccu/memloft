@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 from conftest import Claude, contents, link, put
 
-from memloft.notes import LINK, LOOK_ALIKE
+from memloft.notes import LINK, LOOK_ALIKE, NOT_UTF8
 from memloft.rules import A_FOLDER, IN_A_FILE, IN_A_LINK, RULES
 from memloft.sync import Result
 from memloft.trees import Tree
@@ -140,6 +140,15 @@ def test_a_path_windows_cant_have_is_left_out(one: Claude, name: str) -> None:
         pytest.skip("it can't be made here")
     one.put(name, b"one")
     assert one.sync().left_out == {name: "Windows doesn't allow this name"}
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="only Linux can have a file name that isn't UTF-8")
+def test_a_rule_whose_name_isnt_utf8_is_left_out(one: Claude, stored: Path) -> None:
+    name = os.fsdecode(b"caf\xe9.md")
+    one.put(name, b"one")
+    assert one.sync().left_out == {name: NOT_UTF8}
+    assert contents(one.folder) == {name: b"one"}
+    assert contents(stored) == {}
 
 
 def test_a_folder_renamed_to_other_upper_and_lower_case_reaches_the_other_machine(

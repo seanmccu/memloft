@@ -11,7 +11,7 @@ from pathlib import Path
 
 from memloft.agents import CLAUDE
 from memloft.files import is_a_link
-from memloft.notes import LINK, LITTER, portable_path
+from memloft.notes import LINK, LITTER, NOT_UTF8, is_utf8, portable_path
 from memloft.trees import Listing, Synced, Tree
 
 NAME = "SKILL.md"
@@ -51,6 +51,8 @@ def _problems(found: Listing, synced: Synced) -> dict[str, str]:
 def _problem(skill: str, files: Listing, synced: Synced) -> str | None:
     if "" in files:
         return LINK if files[""] is None else "a file has the name of its folder"
+    if not is_utf8(skill):
+        return NOT_UTF8
     if not portable_path(skill):
         return "Windows doesn't allow this name"
     if any(not synced(f"{skill}/{name}") and not LITTER.fullmatch(name) for name in files):
