@@ -5,6 +5,7 @@ import signal
 import subprocess
 import sys
 import time
+from contextlib import suppress
 
 from memloft import log
 
@@ -18,7 +19,10 @@ def stop(process: "subprocess.Popen[bytes]") -> None:
         done = subprocess.run(command, capture_output=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         log.ran(command, f"exit {done.returncode}", started)
     else:
-        os.killpg(process.pid, signal.SIGKILL)
+        # The group can be gone already, if the program ended or its exit was collected just before this, and that is
+        # no reason to hide why it was stopped
+        with suppress(ProcessLookupError):
+            os.killpg(process.pid, signal.SIGKILL)
     try:
         process.communicate(timeout=5)
     except subprocess.TimeoutExpired:

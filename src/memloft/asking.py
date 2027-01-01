@@ -69,6 +69,12 @@ def run(
                 log.ran(command, "no answer", started)
                 stop(process)
                 raise AskError(f"{agent.title} didn't answer within {TIMEOUT_SECONDS // 60} minutes") from None
+            except KeyboardInterrupt:
+                # Ctrl-C reaches memloft alone, since the agent is in a session of its own: stop the agent too, or it
+                # outlives the command the user stopped
+                log.ran(command, "stopped", started)
+                stop(process)
+                raise
         log.ran(command, f"exit {process.returncode}", started)
         return subprocess.CompletedProcess(command, process.returncode, stdout, stderr)
 
