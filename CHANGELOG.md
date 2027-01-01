@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Bugfixes
+  - On Windows, a hook or `memloft sync` no longer fails when another memloft has `hooks.json` open for a moment ([#218](https://github.com/seanmccu/memloft/pull/218))
   - `memloft init`, `memloft join` and `memloft consolidate` no longer fail in a folder whose `.git` isn't a git file ([#213](https://github.com/seanmccu/memloft/pull/213))
 
 ## 0.3.0 - 2026-12-27
