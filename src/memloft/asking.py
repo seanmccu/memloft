@@ -10,6 +10,7 @@ from pathlib import Path
 
 from memloft import log
 from memloft.agents import Agent
+from memloft.process import stop
 from memloft.proposals import AskError
 
 TIMEOUT_SECONDS = 30 * 60
@@ -46,23 +47,30 @@ def run(
             path.write_text(text, encoding="utf-8")
         started = time.monotonic()
         try:
-            done = subprocess.run(
+            process = subprocess.Popen(
                 command,
-                input=prompt.encode(),
-                capture_output=True,
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
                 cwd=folder,
                 env={name: value for name, value in os.environ.items() if name not in without},
-                timeout=TIMEOUT_SECONDS,
+                # In a group of its own, so that the limit stops what it started: on Windows npm installs the agent as
+                # a .cmd file, and the program memloft starts is cmd.exe
+                start_new_session=True,
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
             )
-        except subprocess.TimeoutExpired as e:
-            log.ran(command, "no answer", started)
-            raise AskError(f"{agent.title} didn't answer within {TIMEOUT_SECONDS // 60} minutes") from e
         except OSError as e:
             log.ran(command, "can't be run", started)
             raise AskError(f"can't run {command[0]}: {e.strerror or e}") from e
-        log.ran(command, f"exit {done.returncode}", started)
-        return done
+        with process:
+            try:
+                stdout, stderr = process.communicate(prompt.encode(), timeout=TIMEOUT_SECONDS)
+            except subprocess.TimeoutExpired:
+                log.ran(command, "no answer", started)
+                stop(process)
+                raise AskError(f"{agent.title} didn't answer within {TIMEOUT_SECONDS // 60} minutes") from None
+        log.ran(command, f"exit {process.returncode}", started)
+        return subprocess.CompletedProcess(command, process.returncode, stdout, stderr)
 
 
 def why(done: subprocess.CompletedProcess[bytes]) -> str:

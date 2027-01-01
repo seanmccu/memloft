@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Bugfixes
+  - `memloft consolidate` stops an agent that runs past its time limit on Windows, and everything the agent started ([#216](https://github.com/seanmccu/memloft/pull/216))
   - `memloft init`, `memloft join` and `memloft consolidate` no longer fail in a folder whose `.git` isn't a git file ([#213](https://github.com/seanmccu/memloft/pull/213))
 
 ## 0.3.0 - 2026-12-27
