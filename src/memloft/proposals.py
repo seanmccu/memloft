@@ -367,7 +367,10 @@ def _problem(path: str, content: str | None, files: Files, shown: Collection[str
     if path in files:
         return "it wasn't shown this file"
     if not (_is_note(path) and project_of(path) in _projects(files)) and not _is_first_version(path, shown):
-        return "a new file has to be a note of a project in the memory repo"
+        return (
+            "a new file has to be a note of a project in the memory repo, or the first version of a second version "
+            "shown"
+        )
     return None if portable(posixpath.basename(path)) else "Windows doesn't allow this name"
 
 

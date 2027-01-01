@@ -124,7 +124,10 @@ def test_a_question_about_rules_has_claude_md_and_only_the_rules_in_conflict() -
     (question,) = asked
     assert all(text in question for text in ("Use tabs.", "Use spaces.", "Be brief.", "rules for every project, like"))
     assert "Rebase." not in question and "Run make" not in question
-    assert "a new file has to be a note" in problem(files, change(f"{rules}/new.md", "Run make."))
+    assert (
+        "a new file has to be a note of a project in the memory repo, or the first version of a second version shown"
+        in problem(files, change(f"{rules}/new.md", "Run make."))
+    )
 
 
 def test_copilot_clis_files_are_settled_by_themselves() -> None:
@@ -159,7 +162,10 @@ def test_copilot_clis_own_instructions_cant_be_deleted() -> None:
 def test_a_note_cant_become_a_skill() -> None:
     files = {**FILES, SKILL: b"Tag it.\n"}
     new = "claude-code/home/skills/build/SKILL.md"
-    assert "a new file has to be a note" in problem(files, change(new, "Run make."))
+    assert (
+        "a new file has to be a note of a project in the memory repo, or the first version of a second version shown"
+        in problem(files, change(new, "Run make."))
+    )
     assert "it wasn't shown this file" in problem(files, change(SKILL, "Run make."))
 
 
@@ -228,7 +234,10 @@ def test_a_second_version_whose_first_is_gone_is_settled(second: str, first: str
     done = settle(files, change(first, "Use tabs."), change(second, None))
     assert done.failed == {} and done.files() == {first: b"Use tabs.\n", second: None}
     assert settle(files, change(first, "Use tabs.")).files() == {first: b"Use tabs.\n"}
-    assert "a new file has to be a note" in problem(files, change(second, None), change(other, "Use tabs."))
+    assert (
+        "a new file has to be a note of a project in the memory repo, or the first version of a second version shown"
+        in problem(files, change(second, None), change(other, "Use tabs."))
+    )
 
 
 def test_a_note_moves_to_another_project_and_a_rule_to_claude_md() -> None:
