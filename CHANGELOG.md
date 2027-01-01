@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Bugfixes
+  - `memloft consolidate` can settle a second version whose first was deleted, for rules, skills, `CLAUDE.local.md` and Copilot CLI's files ([#214](https://github.com/seanmccu/memloft/pull/214))
   - `memloft init`, `memloft join` and `memloft consolidate` no longer fail in a folder whose `.git` isn't a git file ([#213](https://github.com/seanmccu/memloft/pull/213))
 
 ## 0.3.0 - 2026-12-27

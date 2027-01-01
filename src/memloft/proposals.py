@@ -266,7 +266,8 @@ Rules:
 Your answer is a list of changes. Each has the file's path as it is written below, its whole new content, or null to
 delete the file, and the reason, in one or two plain sentences the user can judge the change by. To move a note, give
 two changes: the new file and the deletion of the old one. A new file has to be a note in the memory folder of a listed
-project, with a name that isn't taken. Give each file at most one change.
+project, or the first version of a second version listed below, with a name that isn't taken. Give each file at most one
+change.
 """
 
 PROMOTE = f"""\
@@ -365,9 +366,14 @@ def _problem(path: str, content: str | None, files: Files, shown: Collection[str
         return None
     if path in files:
         return "it wasn't shown this file"
-    if not _is_note(path) or project_of(path) not in _projects(files):
+    if not (_is_note(path) and project_of(path) in _projects(files)) and not _is_first_version(path, shown):
         return "a new file has to be a note of a project in the memory repo"
     return None if portable(posixpath.basename(path)) else "Windows doesn't allow this name"
+
+
+def _is_first_version(path: str, shown: Collection[str]) -> bool:
+    """Whether path is the first version of a second version the agent was shown."""
+    return any(seen != path and original_name(seen) == path for seen in shown)
 
 
 def _projects(files: Files) -> set[str]:

@@ -196,6 +196,41 @@ def test_a_conflict_is_settled() -> None:
     assert done.changes["github.com/you/app"][0] == Change(f"{APP}/build.md", BUILD, merged.encode(), "Ninja is newer.")
 
 
+@pytest.mark.parametrize(
+    ("second", "first", "other"),
+    [
+        (
+            "claude-code/home/rules/style.conflict-0123456789ab.md",
+            "claude-code/home/rules/style.md",
+            "claude-code/home/rules/other.md",
+        ),
+        (SKILL_CONFLICT, SKILL, "claude-code/home/skills/other/SKILL.md"),
+        (
+            "claude-code/repos/github.com/you/app/CLAUDE.local.conflict-0123456789ab.md",
+            "claude-code/repos/github.com/you/app/CLAUDE.local.md",
+            "claude-code/repos/github.com/you/app/other.md",
+        ),
+        (
+            "copilot-cli/home/instructions/style.instructions.conflict-0123456789ab.md",
+            "copilot-cli/home/instructions/style.instructions.md",
+            "copilot-cli/home/instructions/other.instructions.md",
+        ),
+        (
+            "copilot-cli/home/copilot-instructions.conflict-0123456789ab.md",
+            "copilot-cli/home/copilot-instructions.md",
+            "copilot-cli/home/instructions/other.instructions.md",
+        ),
+    ],
+    ids=["rule", "skill", "CLAUDE.local.md", "Copilot CLI instructions", "Copilot CLI's own instructions"],
+)
+def test_a_second_version_whose_first_is_gone_is_settled(second: str, first: str, other: str) -> None:
+    files = {second: b"Use spaces.\n"}
+    done = settle(files, change(first, "Use tabs."), change(second, None))
+    assert done.failed == {} and done.files() == {first: b"Use tabs.\n", second: None}
+    assert settle(files, change(first, "Use tabs.")).files() == {first: b"Use tabs.\n"}
+    assert "a new file has to be a note" in problem(files, change(second, None), change(other, "Use tabs."))
+
+
 def test_a_note_moves_to_another_project_and_a_rule_to_claude_md() -> None:
     moved = note("build", "x").decode()
     done = settle(FILES, change(f"{SITE}/build.md", moved), change(f"{APP}/build.md", None), change(CLAUDE_MD, "Rule"))
