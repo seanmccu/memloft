@@ -1,5 +1,6 @@
 """Whole syncs with sync.across_agents: ~/.claude/skills and ~/.agents/skills are the same, wherever it is on."""
 
+import json
 import shutil
 from dataclasses import replace
 from pathlib import Path
@@ -246,6 +247,42 @@ def test_the_memory_repo_says_so_even_if_no_skill_moved(machines: tuple[Machine,
     last = copy.upstream()
     first.sync()
     assert copy.upstream() == last
+
+
+def as_older_memloft_left_it(machine: Machine) -> None:
+    """The manifest as an earlier memloft wrote it, without the field that says whether skills were shared."""
+    saved = json.loads(machine.home.manifest.read_bytes())
+    del saved["sharing"]
+    machine.home.manifest.write_text(json.dumps(saved), encoding="utf-8")
+
+
+def test_an_older_manifest_still_tells_that_skills_were_shared(first: Machine) -> None:
+    first.scope = replace(first.scope, share_skills=True)
+    write(first, CLAUDES, "release", b"tag it\n")
+    first.sync()
+    as_older_memloft_left_it(first)
+    shutil.rmtree(first.home.user / EVERYONES / "release")
+
+    assert shown(first.sync().changes) == {
+        ("~/.agents/skills/release/SKILL.md", "deleted", "machine"),
+        ("~/.claude/skills/release/SKILL.md", "deleted", "repo"),
+    }
+    assert skills(first, CLAUDES) == skills(first, EVERYONES) == {}
+    assert stored(first) == set()
+
+
+def test_an_older_manifest_still_tells_that_skills_were_not_shared(first: Machine) -> None:
+    first.scope = replace(first.scope, share_skills=True)
+    write(first, CLAUDES, "release", b"tag it\n")
+    first.sync()
+    on, first.scope = first.scope, replace(first.scope, share_skills=False)
+    first.sync()
+    as_older_memloft_left_it(first)
+    shutil.rmtree(first.home.user / EVERYONES / "release")
+    first.scope = on
+
+    assert shown(first.sync().changes) == {("~/.agents/skills/release/SKILL.md", "added", "repo")}
+    assert skills(first, CLAUDES) == skills(first, EVERYONES) == {"release": b"tag it\n"}
 
 
 def test_turning_sharing_back_on_deletes_no_skill_deleted_in_agents_while_it_was_off(
