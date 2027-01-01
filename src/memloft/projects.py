@@ -25,6 +25,7 @@ class Reason(StrEnum):
 
     CHECKOUT_GONE = "checkout-gone"
     CHECKOUT_UNKNOWN = "checkout-unknown"
+    SHARED = "shared"
     NO_REMOTE = "no-remote"
     INVALID_NAME = "invalid-name"
     SUBFOLDER = "subfolder"
@@ -68,17 +69,22 @@ def find_projects(
     places: dict[str, Checkout] = {}
     unplaced: list[str] = []
     checkouts: list[Checkout] = []
-    started_in: dict[str, str] = {}
+    started_in: dict[str, list[str]] = {}
     for folder, paths in folders.items():
-        path = next((p for p in paths if is_folder_of(folder, p, ignore_case=ignore_case)), None)
-        if path is None:
-            unplaced.append(folder)
+        fits = [path for path in paths if is_folder_of(folder, path, ignore_case=ignore_case)]
+        if fits:
+            started_in[folder] = fits
         else:
-            started_in[folder] = path
-    locations = look(started_in.values())
-    for folder, path in started_in.items():
-        location = locations[path]
-        results[folder] = _result(location)
+            unplaced.append(folder)
+    locations = look(list(dict.fromkeys(path for fits in started_in.values() for path in fits)))
+    for folder, fits in started_in.items():
+        claims = [_result(locations[path]) for path in fits]
+        # Two projects' checkouts can give a folder one name (my-app and my_app), and then its notes are neither's
+        if len({claim for claim in claims if not isinstance(claim, Reason)}) > 1:
+            results[folder] = Reason.SHARED
+            continue
+        location = locations[fits[0]]
+        results[folder] = claims[0]
         if location.checkout:
             checkouts.append(location.checkout)
             places[folder] = location.checkout

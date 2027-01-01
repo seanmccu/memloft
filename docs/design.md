@@ -223,6 +223,13 @@ directories its session transcripts record, and takes the one that gives the fol
 be wrong: a session that was moved from another folder starts with the old path. A checkout used only through worktrees
 or subfolders has no transcripts in its own folder, so memloft finds it from theirs.
 
+Two projects' checkouts can give one folder its name, when their paths differ only in what Claude Code turns into `-`:
+`~/git/my-app` and `~/git/my_app`, or `acme/api` and `acme-api`. A session in either then writes into the same folder,
+and nothing says which project its notes are for. If the paths recorded for a folder that give its name belong to two
+projects' checkouts, memloft leaves the folder alone, on this machine and in the memory repo, and `memloft status`
+lists it with the reason. Notes that already reached the memory repo under both projects stay there until the user
+deletes them.
+
 Claude Code deletes old transcripts (after 30 days by default). A folder whose transcripts are all gone can't be
 placed this way, and `memloft status` lists it as unknown, unless its checkout turns up in the search below.
 

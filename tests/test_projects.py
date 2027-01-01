@@ -123,6 +123,23 @@ def test_a_session_that_started_elsewhere_doesnt_decide_the_project() -> None:
     assert found({"-git-app": ["/git/other", "/git/app"]}, {"/git/app": location}).found == {KEY: ["-git-app"]}
 
 
+def test_a_folder_that_two_projects_checkouts_give_one_name_is_left_alone() -> None:
+    locations = {
+        "/git/my-app": Location(True, Checkout("/git/my-app", APP)),
+        "/git/my_app": Location(True, Checkout("/git/my_app", "git@github.com:you/other.git")),
+    }
+    projects = found({"-git-my-app": ["/git/my_app", "/git/my-app"]}, locations)
+    assert projects == Projects({}, {"-git-my-app": Reason.SHARED})
+
+
+def test_a_folder_that_two_checkouts_of_one_project_give_one_name_stays() -> None:
+    locations = {
+        "/git/my-app": Location(True, Checkout("/git/my-app", APP)),
+        "/git/my_app": Location(True, Checkout("/git/my_app", "git@github.com:you/app.git")),
+    }
+    assert found({"-git-my-app": ["/git/my-app", "/git/my_app"]}, locations).found == {KEY: ["-git-my-app"]}
+
+
 def test_two_clones_of_a_project_share_its_key() -> None:
     locations = {
         "/a/app": Location(True, Checkout("/a/app", APP)),

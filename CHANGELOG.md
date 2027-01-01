@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Bugfixes
+  - A memory folder that two projects' checkouts share, such as one named after `my-app` and `my_app`, is left alone instead of moving between the projects ([#217](https://github.com/seanmccu/memloft/pull/217))
   - `memloft init`, `memloft join` and `memloft consolidate` no longer fail in a folder whose `.git` isn't a git file ([#213](https://github.com/seanmccu/memloft/pull/213))
 
 ## 0.3.0 - 2026-12-27

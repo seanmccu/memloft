@@ -405,6 +405,45 @@ def test_init_exits_with_3_when_two_checkouts_notes_differ(
         assert sorted(notes) == ["one", "two"]
 
 
+def test_a_session_in_either_checkout_doesnt_move_a_shared_folder_to_the_other_project(
+    home: Path, memory_repo: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    first, second = home / "git" / "my-app", home / "git" / "my_app"
+    for checkout, remote in ((first, "git@github.com:you/my-app.git"), (second, "git@github.com:you/my_app.git")):
+        subprocess.run(["git", "init", "--quiet", str(checkout)], check=True)
+        subprocess.run(["git", "-C", str(checkout), "remote", "add", "origin", remote], check=True)
+    folder = Home(home).claude_projects / folder_name(str(first))
+    (folder / "memory").mkdir(parents=True)
+    (folder / "memory" / "deploy.md").write_text("how to deploy", encoding="utf-8")
+    transcript = folder / "first.jsonl"
+    transcript.write_text(json.dumps({"cwd": str(first)}) + "\n", encoding="utf-8")
+    os.utime(transcript, (1_000_000, 1_000_000))
+    assert main(["init", URL, "--no-hooks"]) == 0
+    assert "github.com/you/my-app/memory/deploy.md" in git_files(memory_repo)
+
+    transcript = folder / "second.jsonl"
+    transcript.write_text(json.dumps({"cwd": str(second)}) + "\n", encoding="utf-8")
+    os.utime(transcript, (1_000_010, 1_000_010))
+    capsys.readouterr()
+
+    assert main(["status"]) == 0
+    out = capsys.readouterr().out
+    assert f"Not synced:\n  {folder.name}  two projects' checkouts share it\n" in out
+    assert main(["status", "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)["skipped"] == [{"folder": folder.name, "reason": "shared"}]
+    assert main(["sync"]) == 0
+    assert capsys.readouterr().out == "Nothing to sync.\n"
+    third = folder / "third.jsonl"
+    third.write_text(json.dumps({"cwd": str(first)}) + "\n", encoding="utf-8")
+    os.utime(third, (1_000_020, 1_000_020))
+    assert main(["sync"]) == 0
+    assert capsys.readouterr().out == "Nothing to sync.\n"
+    files = git_files(memory_repo)
+    assert "github.com/you/my-app/memory/deploy.md" in files
+    assert "github.com/you/my_app/memory/deploy.md" not in files
+    assert (folder / "memory" / "deploy.md").read_text(encoding="utf-8") == "how to deploy"
+
+
 def test_a_note_changed_between_init_and_the_first_sync_is_no_conflict(home: Path, memory_repo: Path) -> None:
     add_checkout(home, "app", {"build.md": "one"})
     assert main(["init", URL]) == 0
