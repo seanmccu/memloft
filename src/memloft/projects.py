@@ -78,13 +78,13 @@ def find_projects(
             unplaced.append(folder)
     locations = look(list(dict.fromkeys(path for fits in started_in.values() for path in fits)))
     for folder, fits in started_in.items():
-        claims = [_result(locations[path]) for path in fits]
+        claims = {claim for path in fits if (claim := _claim(locations[path])) is not None}
         # Two projects' checkouts can give a folder one name (my-app and my_app), and then its notes are neither's
-        if len({claim for claim in claims if not isinstance(claim, Reason)}) > 1:
+        if len(claims) > 1:
             results[folder] = Reason.SHARED
             continue
         location = locations[fits[0]]
-        results[folder] = claims[0]
+        results[folder] = _result(location)
         if location.checkout:
             checkouts.append(location.checkout)
             places[folder] = location.checkout
@@ -149,6 +149,16 @@ def _folder_for(path: str, existing: Iterable[str], *, ignore_case: bool) -> str
     name = full_folder_name(path)
     matches = [folder for folder in existing if is_folder_of(folder, path, ignore_case=ignore_case)]
     return name if name in matches or not matches else matches[0]
+
+
+def _claim(location: Location) -> str | Checkout | None:
+    """Which checkout claims a path a session started in, for deciding whether two projects share a folder: the
+    project's key, or the checkout itself when its remote gives no key. None for a path that is gone or isn't in a
+    checkout."""
+    if not location.exists or location.checkout is None:
+        return None
+    remote = location.checkout.remote
+    return (project_key(remote) if remote else None) or location.checkout
 
 
 def _result(location: Location) -> str | Reason:
