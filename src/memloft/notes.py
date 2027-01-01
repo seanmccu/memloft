@@ -22,6 +22,7 @@ REPO_HOME = CLAUDE.repo_home
 LINK = "it is a link, so something else manages it"
 IN_A_FOLDER = "only the notes directly in the memory folder are"
 NOT_MD = "its name doesn't end in .md"
+NOT_UTF8 = "its name isn't UTF-8"
 LOOK_ALIKE = "another file's name differs only in upper and lower case or in how accents are stored"
 
 # Files nobody put there: what macOS and Windows make by themselves, and what a memloft that was cut off left
@@ -169,6 +170,8 @@ def sort_out(
             continue
         if text is None:
             left_out[name] = "not a regular file"  # a link could lead to a file that isn't on the allowlist
+        elif not is_utf8(name):
+            left_out[name] = NOT_UTF8
         elif not portable(name):
             left_out[name] = "Windows doesn't allow this name"
         else:
@@ -208,6 +211,16 @@ def folders_of(name: str) -> list[str]:
 def folded(name: str) -> str:
     """The same for two names that Windows or macOS doesn't tell apart."""
     return unicodedata.normalize("NFC", unicodedata.normalize("NFC", name).casefold())
+
+
+def is_utf8(name: str) -> bool:
+    """Whether a name is UTF-8 text. On Linux a file's name can be any bytes, and Python reads those that aren't UTF-8
+    with surrogateescape. Such a name is left out: the manifest is saved as UTF-8, and Windows can't have it."""
+    try:
+        name.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return True
 
 
 def portable(name: str) -> bool:

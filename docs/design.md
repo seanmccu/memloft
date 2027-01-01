@@ -325,8 +325,9 @@ Some rules are there only so that nothing is lost:
 - **A missing `CLAUDE.local.md` comes back.** `git clean` and a new clone take it away too, and memloft can't
   tell those from a deletion. To be rid of it everywhere, empty it, or delete it from the memory repo. If a second
   version of it from a conflict is still in the checkout, neither of those took it away, so it counts as deleted.
-- **Some files are left out,** on both sides, and reported: links, names Windows can't have, and names that differ only
-  in upper and lower case or in how accents are stored, which would overwrite each other on Windows and macOS.
+- **Some files are left out,** on both sides, and reported: links, names Windows can't have, names that aren't UTF-8,
+  and names that differ only in upper and lower case or in how accents are stored, which would overwrite each other on
+  Windows and macOS.
 - **What isn't a note is reported too,** since the user could think it is backed up: a folder in a memory folder, a file
   that doesn't end in `.md`, and text that is only in `MEMORY.md`.
 - **A memory folder that is a link is left alone.** What it leads to can be anything, and something else manages it.

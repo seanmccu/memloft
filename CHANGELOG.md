@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Bugfixes
+  - A file whose name isn't UTF-8 is left out of the sync and reported, instead of stopping every sync from then on ([#220](https://github.com/seanmccu/memloft/pull/220))
   - `memloft init`, `memloft join` and `memloft consolidate` no longer fail in a folder whose `.git` isn't a git file ([#213](https://github.com/seanmccu/memloft/pull/213))
 
 ## 0.3.0 - 2026-12-27

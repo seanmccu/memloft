@@ -6,6 +6,7 @@ import random
 import re
 import shutil
 import subprocess
+import sys
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import replace
@@ -22,7 +23,7 @@ from memloft.git import GitError, NoAnswer
 from memloft.github import PullRequestError
 from memloft.home import Home
 from memloft.machine_sync import Change, File, Kind, NotReady, Report, Scope, State
-from memloft.notes import IN_A_FOLDER, LINK, LOOK_ALIKE, NOT_MD, gather, project_folder, repo_folder
+from memloft.notes import IN_A_FOLDER, LINK, LOOK_ALIKE, NOT_MD, NOT_UTF8, gather, project_folder, repo_folder
 from memloft.proposals import CLAUDE_MD
 from memloft.rules import IN_A_LINK
 from memloft.skills import MORE_FILES
@@ -119,6 +120,43 @@ def test_paths_over_260_characters_sync(first: Machine, second: Machine) -> None
     second.sync()
     assert [change.kind for change in first.sync().changes] == [Kind.DELETED]
     assert first.notes() == {}
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="only Linux can have a file name that isn't UTF-8")
+def test_a_note_whose_name_isnt_utf8_is_left_out_and_stops_no_sync(first: Machine, second: Machine) -> None:
+    name = os.fsdecode(b"caf\xe9.md")
+    put(first.memory(), name, b"one\n")
+    first.put("build.md", "make")
+    left_out = {note(name): NOT_UTF8}
+    report = first.sync()
+    assert (report.changes, report.left_out) == ((Change(note("build.md"), Kind.ADDED, Side.MACHINE),), left_out)
+    assert (first.memory() / name).read_bytes() == b"one\n"
+    assert not (first.home.repo / f"claude-code/repos/{APP}/memory/{name}").exists()
+    # The manifest saves without it, and the next sync takes it for neither a new note nor a deleted one
+    assert first.state().left_out == first.look_ahead().left_out == left_out
+    assert first.state().waiting == ()
+    assert first.sync() == Report((), (), left_out, ())
+    assert second.sync().changes == (Change(note("build.md"), Kind.ADDED, Side.REPO),)
+    assert second.notes() == {"build.md": "make"}
+    assert second.sync() == Report((), (), {}, ())
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="only Linux can have a file name that isn't UTF-8")
+def test_a_note_in_the_memory_repo_whose_name_isnt_utf8_is_left_out(first: Machine, second: Machine) -> None:
+    name = os.fsdecode(b"caf\xe9.md")
+    copy = machine_sync.open_repo(first.home, URL)
+    folder = f"claude-code/repos/{APP}/memory"
+    copy.commit({f"{folder}/{name}": b"old\n", f"{folder}/build.md": b"make"}, "An earlier sync", "pc")
+    copy.push(private)
+    left_out = {note(name): NOT_UTF8}
+    report = first.sync()
+    assert (report.changes, report.left_out) == ((Change(note("build.md"), Kind.ADDED, Side.REPO),), left_out)
+    assert not (first.memory() / name).exists()
+    assert first.notes() == {"build.md": "make"}
+    assert (first.home.repo / folder / name).exists()
+    assert second.sync().left_out == left_out
+    assert first.state().waiting == second.state().waiting == ()
+    assert first.sync() == second.sync() == Report((), (), left_out, ())
 
 
 def test_memory_md_lists_the_notes_after_a_sync(first: Machine, second: Machine) -> None:
