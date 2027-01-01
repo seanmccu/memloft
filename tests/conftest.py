@@ -1,4 +1,5 @@
 import io
+import itertools
 import logging
 import os
 import re
@@ -13,10 +14,14 @@ from pathlib import Path
 
 import pytest
 
-from memloft import lock, log, machine_sync, setup
+from memloft import files, lock, log, machine_sync, setup
+from memloft.agents import CLAUDE
 from memloft.home import Home
 from memloft.machine_sync import Outlook, Report, Scope, State
+from memloft.manifest import Manifest
 from memloft.notes import gather
+from memloft.sync import Result, sync_own_file, sync_project
+from memloft.trees import Tree
 from memloft.working_copy import WorkingCopy, git
 
 URL = "https://example.com/you/memories.git"
@@ -71,6 +76,15 @@ class Terminal(io.StringIO):
 def nothing_hidden(monkeypatch: pytest.MonkeyPatch) -> None:
     """What one test keeps out of the log is nothing to the next."""
     monkeypatch.setattr(log, "_hidden", [])
+
+
+@pytest.fixture(autouse=True)
+def only_the_tests_git_settings(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """git reads none of the user's own settings, and stops looking for a checkout at the test's folder."""
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(tmp_path / "gitconfig"))
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))  # where the user's own git/ignore is, with Claude Code's line
+    monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path.resolve()))
 
 
 @pytest.fixture
@@ -135,6 +149,37 @@ def private(_: str) -> str | None:
     return None
 
 
+def put(folder: Path, name: str, text: bytes = b"") -> None:
+    """Write a file at a path in a folder, making the folders in the path."""
+    (folder / name).parent.mkdir(parents=True, exist_ok=True)
+    (folder / name).write_bytes(text)
+
+
+def contents(folder: Path) -> dict[str, bytes]:
+    """Every file in a folder, by its path in it."""
+    return {p.relative_to(folder).as_posix(): p.read_bytes() for p in folder.rglob("*") if p.is_file()}
+
+
+def link(path: Path, target: Path) -> None:
+    """A link to a folder: a junction on Windows, where not every user can make symbolic links."""
+    if sys.platform == "win32":
+        subprocess.run(["cmd", "/c", "mklink", "/J", str(path), str(target)], check=True, capture_output=True)
+    else:
+        path.symlink_to(target)
+
+
+def crash_on_write(monkeypatch: pytest.MonkeyPatch, number: int) -> None:
+    """Make the nth write of a file fail, as if the disk were full."""
+    real, calls = files.replace, itertools.count(1)
+
+    def failing(path: Path, content: bytes) -> None:
+        if next(calls) == number:
+            raise OSError("the disk is full")
+        real(path, content)
+
+    monkeypatch.setattr(files, "replace", failing)
+
+
 class Machine:
     """A user's home folder, set up with the memory repo, with one or more checkouts of one project."""
 
@@ -187,6 +232,83 @@ class Machine:
 
     def notes(self, folder: str = "app") -> dict[str, str]:
         return {name: text for name, text in self.files(folder).items() if name != "MEMORY.md"}
+
+
+class Claude:
+    """A user's ~/.claude, with one checkout's notes, that syncs with a working copy of the memory repo.
+
+    tree is the folder of the user's own files that it syncs with them: ~/.claude/rules or ~/.claude/skills. None is
+    ~/.claude/CLAUDE.md alone."""
+
+    def __init__(self, root: Path, repo: Path, tree: Tree | None = None) -> None:
+        self.claude, self.repo, self.tree = root / ".claude", repo, tree
+        self.claude.mkdir(parents=True)
+        if tree is not None:
+            self.folder.mkdir(parents=True)
+        self.manifest = Manifest("url")
+
+    @property
+    def folder(self) -> Path:
+        assert self.tree is not None
+        return self.claude / self.tree.name
+
+    @property
+    def file(self) -> Path:
+        """~/.claude/CLAUDE.md."""
+        return self.claude / "CLAUDE.md"
+
+    @property
+    def memory(self) -> Path:
+        return self.claude / "projects" / "app" / "memory"
+
+    def put(self, name: str, text: bytes = b"") -> None:
+        (self.folder / name).parent.mkdir(parents=True, exist_ok=True)
+        (self.folder / name).write_bytes(text)
+
+    def sync(self) -> Result:
+        if self.tree is None:
+            manifest, result = sync_own_file(CLAUDE, self.claude, self.repo, self.manifest)
+        else:
+            manifest, result = self.tree.sync(self.claude, self.repo, self.manifest)
+        self.manifest, _ = sync_project(self.claude / "projects", self.repo, APP, ["app"], manifest)
+        return result
+
+    def files(self) -> dict[str, bytes]:
+        """The files directly in ~/.claude."""
+        return {path.name: path.read_bytes() for path in self.claude.glob("*") if path.is_file()}
+
+    def own(self) -> dict[str, bytes]:
+        """The files in the folder of the user's own files, by their path in it."""
+        return {p.relative_to(self.folder).as_posix(): p.read_bytes() for p in self.folder.rglob("*") if p.is_file()}
+
+
+@pytest.fixture
+def tree() -> Tree | None:
+    """The folder of the user's own files that this test file's machines sync: RULES or SKILLS, in the test files of
+    those. None is ~/.claude/CLAUDE.md alone."""
+    return None
+
+
+@pytest.fixture
+def repo(tmp_path: Path) -> Path:
+    return tmp_path / "repo"
+
+
+@pytest.fixture
+def stored(repo: Path, tree: Tree | None) -> Path:
+    """The folder of the user's own files in the memory repo's working copy."""
+    assert tree is not None
+    return repo / tree.pair.repo
+
+
+@pytest.fixture
+def one(tmp_path: Path, repo: Path, tree: Tree | None) -> Claude:
+    return Claude(tmp_path / "one", repo, tree)
+
+
+@pytest.fixture
+def two(tmp_path: Path, repo: Path, tree: Tree | None) -> Claude:
+    return Claude(tmp_path / "two", repo, tree)
 
 
 def memory_repo(folder: Path, monkeypatch: pytest.MonkeyPatch) -> Path:

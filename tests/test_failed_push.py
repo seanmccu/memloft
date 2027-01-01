@@ -7,9 +7,8 @@ from dataclasses import replace
 from pathlib import Path
 
 import pytest
-from conftest import APP, NOW, URL, Machine, private
+from conftest import APP, NOW, URL, Machine, private, put
 from test_machine_sync import init_again, note, start_over
-from test_skills import put
 
 from memloft import files, machine_sync, manifest
 from memloft.git import GitError
