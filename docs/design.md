@@ -383,10 +383,10 @@ can find it, and keeps it from being copied to the user's GitHub account (`--syn
 session either, since part of it is in a database that isn't memloft's to change.
 
 **memloft makes the changes,** after checking each one. The agent can change or delete only files it was shown, and add only
-notes to projects that are in the memory repo, and a `CLAUDE.md` if there is none yet. It can't delete `CLAUDE.md`
-or `copilot-instructions.md`. If one change isn't allowed, none of that answer is used, since half of one could
-delete a note without writing the one it was merged into. The files it writes have Linux line endings, like everything in
-the memory repo.
+notes to projects that are in the memory repo, the first version of a second version it was shown, and a `CLAUDE.md` if
+there is none yet. It can't delete `CLAUDE.md` or `copilot-instructions.md`. If one change isn't allowed, none of that
+answer is used, since half of one could delete a note without writing the one it was merged into. The files it writes
+have Linux line endings, like everything in the memory repo.
 
 **Then it opens a pull request,** from a clone of its own, so a sync can run meanwhile. memloft never merges it. It
 doesn't start a second consolidation while one is open, since that would propose the same changes again.
