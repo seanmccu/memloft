@@ -5,9 +5,8 @@ from dataclasses import replace
 from pathlib import Path
 
 import pytest
-from conftest import URL, Machine
+from conftest import URL, Machine, contents, link, put
 from test_machine_sync import last_message
-from test_skills import contents, link, put
 
 from memloft import files, machine_sync
 from memloft.git import GitError

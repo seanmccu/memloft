@@ -64,6 +64,7 @@ If it says that the repo **is public,** make it private. Assume that others have
 | Reason | What to do |
 |---|---|
 | its checkout has no git remote that another machine could match | add a remote. If it has several, one has to be called `origin` |
+| two projects' checkouts share it, such as one for `my-app` and one for `my_app` | rename one checkout, so their memory folders differ. Its notes stay on this machine until then, and notes already in the memory repo under both projects stay there until you delete them |
 | nothing in it says which checkout it belongs to | start a Claude Code session in the checkout, or add the folder around it to [`checkouts.folders`](cli.md#settings) |
 | its checkout was deleted or moved | nothing, if you deleted it. If you moved it, start a session in its new place |
 | it is a worktree, or it is inside a checkout | nothing: it uses the main checkout's notes |

@@ -7,7 +7,7 @@ from dataclasses import replace
 from pathlib import Path
 
 import pytest
-from test_skills import link
+from conftest import link
 
 from memloft import hook_state
 from memloft.agents import CLAUDE, CLAUDE_CODE, COPILOT_CLI, Agent, Folder

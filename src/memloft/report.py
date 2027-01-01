@@ -14,6 +14,7 @@ from memloft.sync import Side
 REASONS = {
     Reason.CHECKOUT_GONE: "its checkout was deleted or moved",
     Reason.CHECKOUT_UNKNOWN: "nothing in it says which checkout it belongs to",
+    Reason.SHARED: "two projects' checkouts share it",
     Reason.NO_REMOTE: "its checkout has no git remote that another machine could match",
     Reason.INVALID_NAME: "its git remote has a name in it that Windows doesn't allow, such as aux or con",
     Reason.SUBFOLDER: "it is inside a checkout, and uses that checkout's memory",
