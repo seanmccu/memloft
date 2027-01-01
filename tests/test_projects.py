@@ -158,9 +158,10 @@ def test_a_path_whose_checkout_is_gone_doesnt_share_the_folder_with_another_proj
     # The old path of a session that moved is no longer a checkout, so only the app claims the folder
     locations = {
         "/git/my-app": Location(True, Checkout("/git/my-app", APP)),
-        "/git/gone": Location(False, None),
+        "/git/my_app": Location(False, Checkout("/git/other", "git@github.com:you/other.git")),
     }
-    assert found({"-git-my-app": ["/git/gone", "/git/my-app"]}, locations).found == {KEY: ["-git-my-app"]}
+    projects = found({"-git-my-app": ["/git/my-app", "/git/my_app"]}, locations)
+    assert projects == Projects({KEY: ["-git-my-app"]}, {}, {"-git-my-app": "/git/my-app"})
 
 
 def test_a_folder_that_two_checkouts_of_one_project_give_one_name_stays() -> None:
