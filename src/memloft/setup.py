@@ -83,7 +83,7 @@ def _check(home: Home, url: str, config: Path, chosen: Chosen, why_not_private: 
     if home.repo.exists():
         raise SetupError(f"this machine is already set up, with {WorkingCopy(home.repo).url()}")
     new_config = with_repo_url(config, url, chosen)
-    problem = why_not_private(real_url(url))
+    problem = why_not_private(real_url(home.root, url))
     if problem:
         raise SetupError(problem)
     return new_config

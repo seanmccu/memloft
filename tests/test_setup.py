@@ -95,8 +95,25 @@ def test_a_public_repo_is_refused_before_anything_changes(remote: Path, tmp_path
     home = machine(tmp_path, "first")
     with pytest.raises(SetupError, match="it is public"):
         init(home, check=public) if command is init else join(home, check=public)
-    assert list(home.user.iterdir()) == []
+    assert [path.name for path in home.user.iterdir()] == [".memloft"]
+    assert list(home.root.iterdir()) == []
     assert commits(remote) == 0
+
+
+@pytest.mark.parametrize("command", [init, join])
+def test_setup_asks_git_from_memlofts_own_folder(
+    remote: Path, tmp_path: Path, command: object, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    home = machine(tmp_path, "first")
+    if command is join:
+        init(machine(tmp_path, "other"))
+    broken = tmp_path / "checkout"
+    broken.mkdir()
+    (broken / ".git").write_text("garbage\n", encoding="utf-8")
+    monkeypatch.chdir(broken)
+    init(home) if command is init else join(home)
+    assert commits(remote) == 1
+    assert (home.repo / NOTE).read_bytes() == NOTES.files[NOTE]
 
 
 def test_the_push_checks_again_and_asks_about_the_url_git_uses(remote: Path, tmp_path: Path) -> None:
