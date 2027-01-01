@@ -1,5 +1,5 @@
 """Syncing ~/.claude/rules. The cases themselves are sync.plan's, which test_sync.py covers for notes, and what is the
-same for every folder of the user's own files is in test_skills.py."""
+same for every folder of the user's own files is in conftest.py."""
 
 import os
 import random
