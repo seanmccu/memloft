@@ -248,6 +248,46 @@ def test_the_memory_repo_says_so_even_if_no_skill_moved(machines: tuple[Machine,
     assert copy.upstream() == last
 
 
+def test_turning_sharing_back_on_deletes_no_skill_deleted_in_agents_while_it_was_off(
+    machines: tuple[Machine, Machine],
+) -> None:
+    first, _ = machines
+    write(first, CLAUDES, "release", b"tag it\n")
+    first.sync()
+    off, first.scope = first.scope, replace(first.scope, share_skills=False)
+    first.sync()
+    shutil.rmtree(first.home.user / EVERYONES / "release")
+    first.scope = off
+
+    assert shown(first.sync().changes) == {("~/.agents/skills/release/SKILL.md", "added", "repo")}
+    assert skills(first, CLAUDES) == skills(first, EVERYONES) == {"release": b"tag it\n"}
+    assert stored(first) == {
+        "claude-code/home/skills/release/SKILL.md",
+        "shared/home/skills/release/SKILL.md",
+    }
+
+
+def test_turning_sharing_on_for_the_first_time_after_copilot_synced_agents_deletes_no_skill(
+    first: Machine,
+) -> None:
+    (first.home.user / ".copilot").mkdir()
+    first.scope = replace(first.scope, agents=("claude-code", "copilot-cli"), share_skills=False)
+    write(first, EVERYONES, "review", b"read it\n")
+    first.sync()
+    assert stored(first) == {"shared/home/skills/review/SKILL.md"}
+    first.scope = replace(first.scope, agents=("claude-code",))
+    first.sync()
+    shutil.rmtree(first.home.user / EVERYONES / "review")
+    first.scope = replace(first.scope, share_skills=True)
+
+    assert shown(first.sync().changes) == {
+        ("~/.agents/skills/review/SKILL.md", "added", "repo"),
+        ("~/.claude/skills/review/SKILL.md", "added", "repo"),
+    }
+    assert skills(first, CLAUDES) == skills(first, EVERYONES) == {"review": b"read it\n"}
+    assert stored(first) == {"shared/home/skills/review/SKILL.md"}
+
+
 def test_a_machine_that_stops_sharing_takes_its_record_away(machines: tuple[Machine, Machine]) -> None:
     first, second = machines
     write(first, CLAUDES, "release", b"tag it\n")

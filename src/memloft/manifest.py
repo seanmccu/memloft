@@ -60,6 +60,8 @@ class Manifest:
     # Whether ~/.claude had memloft's mark. Only then does a missing one say that the folder was made again: 0.2.0 left
     # none there
     marked: bool = False
+    # Whether the last sync shared skills between agents. None when an older memloft wrote the manifest and didn't say
+    sharing: bool | None = None
 
     def entries(self, pair: Pair) -> Entries:
         """Empty if these two folders never synced with each other. A checkout whose git remote changed syncs with
@@ -118,6 +120,7 @@ def _to_json(manifest: Manifest) -> dict[str, Any]:
         "last_sync": manifest.last_sync,
         "started_over": manifest.started_over,
         "marked": manifest.marked,
+        "sharing": manifest.sharing,
         "folders": [
             {
                 "machine": pair.machine,
@@ -142,6 +145,7 @@ def _from_json(data: Any) -> Manifest:
         last_sync=None if data["last_sync"] is None else _typed(data["last_sync"], str),
         started_over=_typed(data.get("started_over", False), bool),
         marked=_typed(data.get("marked", False), bool),
+        sharing=None if data.get("sharing") is None else _typed(data["sharing"], bool),
     )
 
 

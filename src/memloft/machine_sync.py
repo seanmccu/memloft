@@ -216,12 +216,12 @@ def sync(
         for attempt in range(1, ATTEMPTS + 1):
             step(FETCHING)
             base = copy.pull()
-            last = _without_new_folders(home, scope, _last_sync(known, copy))
+            last = _forget_agents_skills(home, scope, _without_new_folders(home, scope, _last_sync(known, copy)))
             step("merging")
             new, held, report = _merge(home, copy, scope, last, machine)
             earlier = new = _keep_flags(earlier, new)
             # Before the push: if it fails, the next attempt or sync must not take what arrived for this machine's own
-            known = _save(home, scope, replace(_agreed(last, new, held), commit=base))
+            known = _save(home, scope, replace(_agreed(last, new, held), commit=base, sharing=_shares(home, scope)))
             arrived |= {change for change in report.changes if change.origin is Side.REPO}
             try:
                 if copy.commit_changes(_message(report, sharing=_shares(home, scope)), machine):
@@ -236,7 +236,11 @@ def sync(
                     raise
                 # Another machine pushed in the meantime: merge with that too
         last_sync = now().strftime("%Y-%m-%dT%H:%M:%SZ")
-        _save(home, scope, replace(new, commit=copy.upstream(), last_sync=last_sync, started_over=False))
+        _save(
+            home,
+            scope,
+            replace(new, commit=copy.upstream(), last_sync=last_sync, started_over=False, sharing=_shares(home, scope)),
+        )
     sent = {change for change in report.changes if change.origin is Side.MACHINE}
     changes = _in_order(arrived | sent)
     for change in changes:
@@ -302,6 +306,15 @@ def _without_new_folders(home: Home, scope: Scope, last: Manifest) -> Manifest:
     return last
 
 
+def _forget_agents_skills(home: Home, scope: Scope, last: Manifest) -> Manifest:
+    """The last sync, without what it says of ~/.agents/skills, when sharing was turned on. Both folders then start as
+    on a first sync, which deletes nothing."""
+    if not _shares(home, scope):
+        return last
+    sharing = last.sharing if last.sharing is not None else SHARED_SKILLS.pair in last.folders
+    return last if sharing else last.without(SHARED)
+
+
 def _leave_marks(home: Home, scope: Scope, last: Manifest) -> set[Folder]:
     """Leave the mark where it is missing, and return those folders. Where that fails, the sync has still worked: the
     next one tries again."""
@@ -317,7 +330,7 @@ def _leave_marks(home: Home, scope: Scope, last: Manifest) -> set[Folder]:
 
 def state(home: Home, copy: WorkingCopy, scope: Scope, *, machine: str) -> State:
     """What waits to sync and what is in conflict. machine is this one's name. Uses no network and changes nothing."""
-    last = _last_sync(manifest.load(home.manifest, copy.url()), copy)
+    last = _forget_agents_skills(home, scope, _last_sync(manifest.load(home.manifest, copy.url()), copy))
     previews = _previews(home, copy, scope, last)
     waiting = {change for preview in previews.files for change in _waiting(*preview)}
     return State(
@@ -515,7 +528,7 @@ def _previews(home: Home, copy: WorkingCopy, scope: Scope, last: Manifest) -> _P
     """What a sync would do."""
     links = copy.links()
     scope, left_out = _without_links(scope, links)
-    last = _without_new_folders(home, scope, last)
+    last = _forget_agents_skills(home, scope, _without_new_folders(home, scope, last))
     own = _home_folders(home, scope)
     places = [folder.repo_home for folder in own]
     places += [*map(repo_folder, scope.projects), *map(project_folder, scope.checkouts)]

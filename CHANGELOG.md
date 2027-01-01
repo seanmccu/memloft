@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Bugfixes
+  - Turning on the sharing of skills no longer deletes a skill that was removed from `~/.agents/skills` while sharing was off ([#219](https://github.com/seanmccu/memloft/pull/219))
   - `memloft init`, `memloft join` and `memloft consolidate` no longer fail in a folder whose `.git` isn't a git file ([#213](https://github.com/seanmccu/memloft/pull/213))
 
 ## 0.3.0 - 2026-12-27
