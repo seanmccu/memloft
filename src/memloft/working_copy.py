@@ -252,9 +252,11 @@ class WorkingCopy:
             shutil.rmtree(self.files, onexc=make_writable)
 
 
-def real_url(url: str) -> str:
-    """The URL git uses for url, after the user's url.<base>.insteadOf settings."""
-    return git(Path.cwd(), "ls-remote", "--get-url", "--", url)
+def real_url(folder: Path, url: str) -> str:
+    """The URL git uses for url, after the user's url.<base>.insteadOf settings. git is asked from folder, memloft's
+    own, so that whatever checkout the user started memloft in decides nothing."""
+    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+    return git(folder, "ls-remote", "--get-url", "--", url)
 
 
 def git(folder: Path, *arguments: str, **environ: str) -> str:

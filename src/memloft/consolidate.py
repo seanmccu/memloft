@@ -72,7 +72,7 @@ def run(
     the user is told; ask gives what asks it, once there is something to ask; starting is told what it is about to be
     asked; keeping is told which notes stay though one side had deleted them; step is told what is done next."""
     step(CHECKING)
-    real = real_url(url)
+    real = real_url(home.root, url)
     problem = why_not_private(real)
     if problem:
         raise ConsolidateError(problem)

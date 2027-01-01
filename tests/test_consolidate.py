@@ -377,6 +377,17 @@ def test_a_public_repo_is_refused_before_claude_is_asked(remote: Path, home: Hom
         consolidate(home, AssertionError("asked"), public=True)
 
 
+def test_consolidate_asks_git_from_memlofts_own_folder(
+    remote: Path, home: Home, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    broken = tmp_path / "checkout"
+    broken.mkdir()
+    (broken / ".git").write_text("garbage\n", encoding="utf-8")
+    monkeypatch.chdir(broken)
+    done, _, _ = consolidate(home)
+    assert done.link == "https://example.com/pull/1"
+
+
 def test_a_failure_for_every_project_is_an_error(remote: Path, home: Home) -> None:
     with pytest.raises(ConsolidateError, match="^not signed in$"):
         consolidate(home, AskError("not signed in"))
