@@ -3,7 +3,12 @@
 import os
 import sys
 import tempfile
+import time
 from pathlib import Path
+
+# On Windows, replacing a file that another process has open fails for a moment. Try again until the reader closes it.
+REPLACE_SECONDS = 2.0
+REPLACE_WAIT_SECONDS = 0.05
 
 
 def any_length(path: Path) -> Path:
@@ -33,10 +38,24 @@ def replace(path: Path, content: bytes) -> None:
             f.write(content)
             f.flush()
             os.fsync(f.fileno())
-        os.replace(temporary, path)
+        _replace(temporary, path)
     except BaseException:
         temporary.unlink(missing_ok=True)
         raise
+
+
+def _replace(temporary: Path, path: Path) -> None:
+    """Replace path. On Windows another process can have it open for a moment, which refuses the replace, so try again
+    until it closes it."""
+    deadline = time.monotonic() + REPLACE_SECONDS
+    while True:
+        try:
+            os.replace(temporary, path)
+            return
+        except PermissionError:
+            if sys.platform != "win32" or time.monotonic() >= deadline:
+                raise
+            time.sleep(REPLACE_WAIT_SECONDS)
 
 
 def replace_unchanged(path: Path, before: bytes | None, after: bytes | None) -> bool:

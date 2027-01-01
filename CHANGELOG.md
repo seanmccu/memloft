@@ -4,6 +4,9 @@
 
 - Bugfixes
   - A memory folder that two projects' checkouts share, such as one named after `my-app` and `my_app`, is left alone instead of moving between the projects ([#217](https://github.com/seanmccu/memloft/pull/217))
+  - `memloft consolidate` can settle a second version whose first was deleted, for rules, skills, `CLAUDE.local.md` and Copilot CLI's files ([#214](https://github.com/seanmccu/memloft/pull/214))
+  - On Windows, a hook or `memloft sync` no longer fails when another memloft has `hooks.json` open for a moment ([#218](https://github.com/seanmccu/memloft/pull/218))
+  - `memloft consolidate` stops an agent that runs past its time limit on Windows, and everything the agent started ([#216](https://github.com/seanmccu/memloft/pull/216))
   - `memloft init`, `memloft join` and `memloft consolidate` no longer fail in a folder whose `.git` isn't a git file ([#213](https://github.com/seanmccu/memloft/pull/213))
 
 ## 0.3.0 - 2026-12-27
