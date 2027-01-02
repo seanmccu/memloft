@@ -68,7 +68,7 @@ CLAUDE = Folder(
     name="claude-code",
     path=".claude",
     patterns=(
-        "projects/*/memory/*.md",
+        "projects/*/memory/**/*.md",
         "CLAUDE.md",
         f"CLAUDE{SECOND}",
         *SKILLS,

@@ -22,7 +22,7 @@ from memloft.git import GitError, NoAnswer
 from memloft.github import PullRequestError
 from memloft.home import Home
 from memloft.machine_sync import Change, File, Kind, NotReady, Report, Scope, State
-from memloft.notes import IN_A_FOLDER, LINK, LOOK_ALIKE, NOT_MD, NOT_UTF8, gather, project_folder, repo_folder
+from memloft.notes import LINK, LOOK_ALIKE, NOT_MD, NOT_UTF8, gather, project_folder, repo_folder
 from memloft.proposals import CLAUDE_MD
 from memloft.rules import IN_A_LINK
 from memloft.skills import MORE_FILES
@@ -1073,13 +1073,26 @@ def test_what_isnt_synced_is_named_before_and_by_the_sync(first: Machine) -> Non
     first.put("MEMORY.md", "Always use tabs.\n")
     left_out = first.look_ahead().left_out
     assert {file: why for file, why in left_out.items() if file.path.startswith("memory/")} == {
-        File(APP, "memory/deeper/"): IN_A_FOLDER,
         File(APP, "memory/data.json"): NOT_MD,
         File(APP, "memory/MEMORY.md"): OWN_TEXT,
     }
     assert {File(None, "skills/deploy"), LOCAL} < left_out.keys()
     assert first.sync().left_out == left_out
     assert first.state().waiting == ()
+
+
+def test_a_note_in_a_folder_inside_the_memory_folder_reaches_the_other_machine(first: Machine, second: Machine) -> None:
+    first.put("deeper/notes/build.md", "make")
+    added = Change(note("deeper/notes/build.md"), Kind.ADDED, Side.MACHINE)
+    assert first.state().waiting == (added,)
+    assert first.sync().changes == (added,)
+    assert [(edit.file, edit.before, edit.after) for edit in second.look_ahead().edits] == [
+        (note("deeper/notes/build.md"), None, b"make")
+    ]
+    assert second.state().waiting == (replace(added, origin=Side.REPO),)
+    assert second.sync().changes == (replace(added, origin=Side.REPO),)
+    assert (second.memory() / "deeper/notes/build.md").read_bytes() == b"make"
+    assert second.state().waiting == ()
 
 
 @pytest.mark.parametrize("seed", range(6))

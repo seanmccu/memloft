@@ -134,3 +134,12 @@ def test_preview_says_what_rebuild_will_do_and_writes_nothing(tmp_path: Path) ->
     (tmp_path / "c.md").write_bytes(b"c")
     rebuild(tmp_path)
     assert (tmp_path / "MEMORY.md").read_bytes() == new
+
+
+def test_a_note_in_a_folder_gets_no_line_in_the_index(tmp_path: Path) -> None:
+    (tmp_path / "build.md").write_bytes(BUILD)
+    (tmp_path / "deeper").mkdir()
+    (tmp_path / "deeper" / "note.md").write_bytes(BUILD)
+    assert preview(tmp_path, {}, {"build.md": BUILD, "deeper/note.md": BUILD})[1] == contents({"build.md": BUILD})
+    assert rebuild(tmp_path)
+    assert (tmp_path / "MEMORY.md").read_bytes() == contents({"build.md": BUILD})

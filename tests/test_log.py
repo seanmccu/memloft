@@ -109,7 +109,7 @@ MEMORY = "claude-code/repos/github.com/you/app/memory"
 FILES = {f"{MEMORY}/build.md": b"Run make."}
 
 
-@pytest.mark.parametrize("path", [f"{MEMORY}/the blue key/a.md", "the blue key.md", f"{MEMORY}//the blue key.md"])
+@pytest.mark.parametrize("path", [f"{MEMORY}/the blue key/a.txt", "the blue key.md", f"{MEMORY}//the blue key.md"])
 def test_a_path_the_agent_made_up_is_told_and_not_logged(path: str, logged: Logged) -> None:
     with pytest.raises(AskError) as error:
         check({"changes": [{"path": path, "content": "x", "reason": "y"}]}, FILES, list(FILES), claude_md=True)

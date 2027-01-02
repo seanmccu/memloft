@@ -20,7 +20,6 @@ REPOS = CLAUDE.repo_projects
 REPO_HOME = CLAUDE.repo_home
 
 LINK = "it is a link, so something else manages it"
-IN_A_FOLDER = "only the notes directly in the memory folder are"
 NOT_MD = "its name doesn't end in .md"
 NOT_UTF8 = "its name isn't UTF-8"
 LOOK_ALIKE = "another file's name differs only in upper and lower case or in how accents are stored"
@@ -90,7 +89,7 @@ def gather(claude_projects: Path, projects: Mapping[str, Iterable[str]]) -> Note
     for project, folders in projects.items():
         names: set[str] = set()
         for folder in without_links(claude_projects, folders):
-            found = read(claude_projects / folder / "memory", memory_place(folder))
+            found = read(claude_projects / folder / "memory", memory_place(folder), nested=True)
             names |= found.notes.keys()
             left_out |= {repo_path(project, name) for name in found.left_out}
             for name, text in found.notes.items():
@@ -107,17 +106,28 @@ def without_links(claude_projects: Path, folders: Iterable[str]) -> list[str]:
 
 
 def not_notes(memory: Path) -> dict[str, str]:
-    """What is in a project's memory folder but isn't a note, and why it isn't synced. MEMORY.md isn't one of them, and
-    neither is what a program leaves there."""
+    """What is in a project's memory folder or its folders but isn't a note, and why it isn't synced. MEMORY.md isn't
+    one of them, and neither is what a program leaves there."""
     if not memory.is_dir():
         return {}
-    with os.scandir(memory) as entries:
-        found = {entry.name: entry.is_dir() for entry in entries}
-    return {
-        f"{name}/" if is_folder else name: IN_A_FOLDER if is_folder else NOT_MD
-        for name, is_folder in sorted(found.items())
-        if not name.startswith(".") and not LITTER.fullmatch(name) and not name.endswith(".md")
-    }
+    from memloft.trees import walk
+
+    found: dict[str, str] = {}
+    for name, entry in walk(memory):
+        if any(part.startswith(".") or LITTER.fullmatch(part) for part in name.split("/")):
+            continue
+        path = Path(entry.path)
+        if is_a_link(path):
+            found[name] = LINK
+        elif not entry.is_file(follow_symlinks=False):
+            found[name] = "not a regular file"
+        elif not is_utf8(name):
+            found[name] = NOT_UTF8
+        elif not portable_path(name):
+            found[name] = "Windows doesn't allow this name"
+        elif not name.endswith(".md"):
+            found[name] = NOT_MD
+    return found
 
 
 def with_claude_md(notes: Notes, claude: Path) -> Notes:
@@ -136,25 +146,35 @@ def is_own_file(folder: Folder, path: str) -> bool:
     return original_name(path) == folder.file and allowed(path, folder)
 
 
-def read(folder: Path, place: str, permits: Callable[[str], bool] = allowed, links: Collection[str] = ()) -> Snapshot:
+def read(
+    folder: Path,
+    place: str,
+    permits: Callable[[str], bool] = allowed,
+    links: Collection[str] = (),
+    *,
+    nested: bool = False,
+) -> Snapshot:
     """The notes in a folder, or other files that sync like them. place is where they belong in ~/.claude: only files
     that permits accepts there, by default those on the allowlist, are opened. links names those that git has as links
-    though they can look like files here.
+    though they can look like files here. With nested, the files in folders inside it too, by their path in it.
 
     A note that can't be read is an error, since leaving it out would look like a deletion."""
     try:
-        with os.scandir(folder) as found:
-            entries = sorted(found, key=lambda entry: entry.name)
+        if nested:
+            from memloft.trees import walk
+
+            found: list[tuple[str, os.DirEntry[str]]] = list(walk(folder, folders=True))
+        else:
+            with os.scandir(folder) as entries:
+                found = [(entry.name, entry) for entry in sorted(entries, key=lambda entry: entry.name)]
     except FileNotFoundError:
         return Snapshot({}, new=True)
     texts = {
-        entry.name: Path(entry.path).read_bytes()
-        if entry.is_file(follow_symlinks=False) and entry.name not in links
-        else None
-        for entry in entries
-        if permits(posixpath.join(place, entry.name))
+        name: Path(entry.path).read_bytes() if entry.is_file(follow_symlinks=False) and name not in links else None
+        for name, entry in found
+        if permits(posixpath.join(place, name))
     }
-    names = {entry.name for entry in entries}
+    names = {name for name, _ in found}
     snapshot = sort_out(texts, place, permits, new=not texts and INDEX not in names)
     return replace(snapshot, restoring=RESTORING in names)
 
@@ -172,7 +192,7 @@ def sort_out(
             left_out[name] = "not a regular file"  # a link could lead to a file that isn't on the allowlist
         elif not is_utf8(name):
             left_out[name] = NOT_UTF8
-        elif not portable(name):
+        elif not portable_path(name):
             left_out[name] = "Windows doesn't allow this name"
         else:
             notes[name] = text

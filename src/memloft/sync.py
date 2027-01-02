@@ -127,8 +127,8 @@ def sync_project(
     for folder in passes(without_links(claude_projects, folders)):
         pair = _pair(project, folder)
         places = {Side.MACHINE: claude_projects / folder / "memory", Side.REPO: repo / pair.repo}
-        machine = read(places[Side.MACHINE], pair.machine)
-        stored = read(places[Side.REPO], pair.machine, links=links_in(pair.repo, links))
+        machine = read(places[Side.MACHINE], pair.machine, nested=True)
+        stored = read(places[Side.REPO], pair.machine, links=links_in(pair.repo, links), nested=True)
         last = manifest.entries(pair)
         todo = plan(machine, stored, last)
         entries, done, skipped = apply(todo, places, last)
@@ -146,7 +146,7 @@ def preview_project(
 ) -> Preview:
     """What sync_project would do. stored is what the memory repo holds for the project."""
     own = without_links(claude_projects, folders)
-    machine = {folder: read(claude_projects / folder / "memory", memory_place(folder)) for folder in own}
+    machine = {folder: read(claude_projects / folder / "memory", memory_place(folder), nested=True) for folder in own}
     found = preview(machine, {folder: _pair(project, folder) for folder in own}, stored, manifest)
     return replace(found, left_out={**_not_synced(claude_projects, folders), **found.left_out})
 
@@ -305,7 +305,7 @@ def was_started_over(folder: Folder, claude: Path, manifest: Manifest) -> bool:
     }
     in_cloud = cloud_memory.in_cloud(claude, synced)
     found = [
-        read(claude / place, place)
+        read(claude / place, place, nested=True)
         for folder, place in synced.items()
         if folder not in in_cloud and not is_a_link(claude / place)
     ]

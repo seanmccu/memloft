@@ -531,8 +531,10 @@ def _previews(home: Home, copy: WorkingCopy, scope: Scope, last: Manifest) -> _P
     last = _forget_agents_skills(home, scope, _without_new_folders(home, scope, last))
     own = _home_folders(home, scope)
     places = [folder.repo_home for folder in own]
-    places += [*map(repo_folder, scope.projects), *map(project_folder, scope.checkouts)]
-    stored = copy.stored(places, trees=[tree.pair.repo for tree in _trees(home, scope)])
+    places += [*map(project_folder, scope.checkouts)]
+    stored_trees = [tree.pair.repo for tree in _trees(home, scope)]
+    stored_trees += [*map(repo_folder, scope.projects)]
+    stored = copy.stored(places, trees=stored_trees)
     previews = _Previews([], left_out)
     for folder in own:
         root, whole = home.of(folder), _Group(None, "", folder.shown)

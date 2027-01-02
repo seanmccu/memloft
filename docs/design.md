@@ -33,7 +33,7 @@ Only files that belong to the user. Files committed in a project are never synce
 | Where | Files |
 |---|---|
 | Each checkout | `CLAUDE.local.md` |
-| Home folder | `~/.claude/CLAUDE.md`, the user's [rules](#rules) in `~/.claude/rules/`, the `SKILL.md` of each of the user's [skills](#skills) in `~/.claude/skills/`, each project's auto memory (`~/.claude/projects/<folder>/memory/`) |
+| Home folder | `~/.claude/CLAUDE.md`, the user's [rules](#rules) in `~/.claude/rules/`, the `SKILL.md` of each of the user's [skills](#skills) in `~/.claude/skills/`, each project's auto memory (`~/.claude/projects/<folder>/memory/`, including its `.md` notes in folders inside it, at any depth) |
 | Home folder, with [Copilot CLI](#copilot-cli) on | `~/.copilot/copilot-instructions.md`, the `.instructions.md` files in `~/.copilot/instructions/`, and the skills in `~/.copilot/skills/` and `~/.agents/skills/` |
 | Home folder, with [skills shared](#sharing-skills-between-agents) | the skills in `~/.claude/skills/` and `~/.agents/skills/`, as one set |
 
@@ -279,12 +279,13 @@ How memloft can tell is [below](#9-notes-in-the-users-account).
 ## How a sync compares
 
 Each note is compared three ways: this machine's copy, the memory repo's, and both as they were at the last sync, which
-the manifest records. If only one side changed, added or deleted a note, the other side gets the same change. The rest
-are conflicts, and a conflict loses nothing:
+the manifest records. Notes in folders inside a memory folder are compared the same way, at any depth. If only one
+side changed, added or deleted a note, the other side gets the same change. The rest are conflicts, and a conflict
+loses nothing:
 
-- **Both sides changed it:** the repo's version keeps the name, and this machine's is kept next to it as
-  `<note>.conflict-<hash>.md`, on both sides. The hash comes from the contents, so every machine gives the same version
-  the same name. Every machine sees the conflict, and it is over when the second file is deleted.
+- **Both sides changed it:** the repo's version keeps the name, and this machine's is kept next to it, in the same
+  folder, as `<note>.conflict-<hash>.md`, on both sides. The hash comes from the contents, so every machine gives the
+  same version the same name. Every machine sees the conflict, and it is over when the second file is deleted.
 - **One side deleted it, the other changed it:** the changed version is kept. The machine that found it flags it in its
   manifest until somebody changes or deletes the note again, or [consolidation](#the-semantic-pass) leaves it as it is.
 
@@ -335,8 +336,8 @@ Some rules are there only so that nothing is lost:
 - **Some files are left out,** on both sides, and reported: links, names Windows can't have, names that aren't UTF-8,
   and names that differ only in upper and lower case or in how accents are stored, which would overwrite each other on
   Windows and macOS.
-- **What isn't a note is reported too,** since the user could think it is backed up: a folder in a memory folder, a file
-  that doesn't end in `.md`, and text that is only in `MEMORY.md`.
+- **What isn't a note is reported too,** since the user could think it is backed up: a file that doesn't end in `.md`,
+  in a folder inside the memory folder too, a link, a name Windows can't have, and text that is only in `MEMORY.md`.
 - **A memory folder that is a link is left alone.** What it leads to can be anything, and something else manages it.
 - **What is a link in the memory repo is up to git's record,** not the files in the working copy, since git for Windows
   checks a link out as a plain file. Nothing at a link, or in a folder that is one, is read, written or deleted, on any
@@ -429,7 +430,8 @@ instead of merging the copies from each machine, so it can't conflict or drift f
 
 A line is `- [name](file.md) — description`, from the note's frontmatter, and the lines are in order of file name, so
 every machine writes the same list. What Claude wrote in an index line itself isn't kept: the note's own name and
-description replace it, and a line for a note that isn't there goes.
+description replace it, and a line for a note that isn't there goes. Only notes directly in the memory folder get a
+line: one in a folder inside it doesn't.
 
 - **Other text in the file stays,** above the list. It isn't in any note, so dropping it would lose it. It stays on
   that machine, and `memloft status` says so. Titles don't count.

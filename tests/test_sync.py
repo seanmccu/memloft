@@ -8,7 +8,7 @@ from conftest import crash_on_write, link
 
 from memloft import files
 from memloft.manifest import Entry, Manifest, Pair
-from memloft.notes import IN_A_FOLDER, LINK, NOT_MD, read
+from memloft.notes import LINK, NOT_MD, read
 from memloft.sync import OWN_TEXT, Result, Side, apply, plan, sync_project
 from memloft.versions import conflict_name, digest
 
@@ -51,7 +51,7 @@ def put(folder: Path, name: str, content: bytes | None) -> None:
     if content is None:
         (folder / name).unlink(missing_ok=True)
     else:
-        folder.mkdir(parents=True, exist_ok=True)
+        (folder / name).parent.mkdir(parents=True, exist_ok=True)
         (folder / name).write_bytes(content)
 
 
@@ -206,14 +206,37 @@ def test_only_notes_are_read(machine: Machine) -> None:
         put(machine.memory(), name, b"")
     put(machine.memory() / "deeper", "note.md", b"private")
     result = machine.sync()
-    assert result.writes == ()
-    assert not machine.stored.exists()
+    assert result.writes
+    assert (machine.stored / "deeper/note.md").read_bytes() == b"private"
     assert result.left_out == {
         "secrets.json": NOT_MD,
         "half-written.md.tmp": NOT_MD,
-        "deeper/": IN_A_FOLDER,
         "MEMORY.md": OWN_TEXT,
     }
+
+
+def test_what_isnt_synced_in_a_folder_is_named_by_its_path(machine: Machine) -> None:
+    put(machine.memory() / "deeper", "note.md", b"note")
+    put(machine.memory() / "deeper", "data.json", b"{}")
+    put(machine.memory() / "deeper", ".DS_Store", b"")
+    result = machine.sync()
+    assert result.left_out == {"deeper/data.json": NOT_MD}
+    assert (machine.stored / "deeper/note.md").read_bytes() == b"note"
+
+
+def test_a_conflict_in_a_folder_keeps_both_versions_in_that_folder(machine: Machine) -> None:
+    put(machine.memory(), "deeper/build.md", b"last")
+    machine.sync()
+    put(machine.memory(), "deeper/build.md", b"ours")
+    put(machine.stored, "deeper/build.md", b"theirs")
+    result = machine.sync()
+    copy = conflict_name("deeper/build.md", b"ours")
+    assert result.conflicts == ("deeper/build.md",)
+    assert (machine.memory() / "deeper/build.md").read_bytes() == b"theirs"
+    assert (machine.stored / "deeper/build.md").read_bytes() == b"theirs"
+    assert (machine.memory() / copy).read_bytes() == b"ours"
+    assert (machine.stored / copy).read_bytes() == b"ours"
+    assert machine.sync().writes == ()
 
 
 def test_a_memory_folder_that_is_a_link_is_left_alone(tmp_path: Path) -> None:

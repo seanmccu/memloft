@@ -119,8 +119,16 @@ def _candidates(folder: Folder, root: Path) -> set[Path]:
         top, deep, _ = pattern.partition("/**/")
         if not deep:
             paths |= set(root.glob(pattern))
-        elif (root / top).is_dir():
-            paths |= {root / top / name for name, _ in walk(root / top)}
+        else:
+            # Walk from the first folder in the pattern with no wildcard. The names it yields are still checked against
+            # the allowlist, since a folder that matches a wildcard may hold ones the pattern leaves out.
+            parts = top.split("/")
+            start = 0
+            while start < len(parts) and not any(char in parts[start] for char in "*?["):
+                start += 1
+            base = root.joinpath(*parts[:start])
+            if base.is_dir():
+                paths |= {base / name for name, _ in walk(base)}
     return paths
 
 

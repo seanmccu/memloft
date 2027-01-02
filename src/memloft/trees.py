@@ -22,15 +22,18 @@ Listing = Mapping[str, bytes | None]
 Synced = Callable[[str], bool]
 
 
-def walk(folder: Path, inside: str = "") -> Iterator[tuple[str, os.DirEntry[str]]]:
+def walk(folder: Path, inside: str = "", *, folders: bool = False) -> Iterator[tuple[str, os.DirEntry[str]]]:
     """Every file in a folder and the folders in it, by path. A link is one file: what it leads to isn't looked at.
+    With folders, the folders that aren't links are yielded too, before what is in them.
 
     Path.glob and os.walk follow junctions, also one that leads back to a folder it is in."""
     with os.scandir(folder) as found:
         entries = sorted(found, key=lambda entry: entry.name)
     for entry in entries:
         if entry.is_dir() and not is_a_link(Path(entry.path)):
-            yield from walk(Path(entry.path), f"{inside}{entry.name}/")
+            if folders:
+                yield inside + entry.name, entry
+            yield from walk(Path(entry.path), f"{inside}{entry.name}/", folders=folders)
         else:
             yield inside + entry.name, entry
 

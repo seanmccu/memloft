@@ -322,6 +322,9 @@ def test_the_fingerprint_changes_with_the_notes_only(tmp_path: Path) -> None:
     (tmp_path / "rules" / "code").mkdir(parents=True)
     (tmp_path / "rules" / "code" / "style.md").write_text("one")
     marks.append(fingerprint({CLAUDE: tmp_path}))
+    (memory / "deeper").mkdir()
+    (memory / "deeper" / "note.md").write_text("one")
+    marks.append(fingerprint({CLAUDE: tmp_path}))
     link(tmp_path / "rules" / "loop", tmp_path / "rules")  # it isn't followed, or this would never end
     assert len(set(marks)) == len(marks)
     (memory / "MEMORY.md").write_text("index")
