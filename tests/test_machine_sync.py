@@ -1062,6 +1062,27 @@ def test_a_conflict_in_a_checkouts_file_waits(first: Machine, second: Machine) -
     assert second.sync().conflicts == second.state().conflicts == (LOCAL,)
 
 
+def test_a_folder_named_like_a_note_in_the_memory_repo_is_left_alone_in_status_and_diff(
+    first: Machine,
+) -> None:
+    first.put("build.md", "mine")
+    first.put("MEMORY.md", "- [build](build.md)\n")
+    copy = machine_sync.open_repo(first.home, URL)
+    folder = f"claude-code/repos/{APP}/memory"
+    copy.commit({f"{folder}/build.md/note.md": b"repo\n"}, "A folder named like a note", "pc")
+    copy.push(private)
+    left_out = {
+        File(APP, "memory/build.md"): "not a regular file",
+        File(APP, "memory/build.md/note.md"): "not a regular file",
+    }
+    outlook = first.look_ahead()
+    assert outlook.edits == () and left_out.items() <= outlook.left_out.items()
+    state = first.state()
+    assert state.waiting == () and left_out.items() <= state.left_out.items()
+    report = first.sync()
+    assert report.changes == () and left_out.items() <= report.left_out.items()
+
+
 def test_what_isnt_synced_is_named_before_and_by_the_sync(first: Machine) -> None:
     (path,) = add_checkouts(first, "work")
     (path / "CLAUDE.local.md").write_bytes(b"the project's")

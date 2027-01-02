@@ -275,6 +275,14 @@ def sort_out(
         return Snapshot(notes, left_out, new)
     if kinds is None:
         kinds = {name: "file" if text is not None else "link" for name, text in texts.items()}
+        inferred: dict[str, bytes | None] = {}
+        for name in texts:
+            for folder in folders_of(name):
+                if folder not in kinds and permits(posixpath.join(place, folder)):
+                    kinds[folder] = "folder"
+                    inferred[folder] = None
+        if inferred:
+            texts = {**texts, **inferred}
     blocker_kinds: dict[str, str] = {}
     for name, kind in kinds.items():
         key = folded(name)
