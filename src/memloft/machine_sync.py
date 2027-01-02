@@ -551,7 +551,7 @@ def _previews(home: Home, copy: WorkingCopy, scope: Scope, last: Manifest) -> _P
         previews.files.extend((_group(tree), preview) for tree, preview in found_in.items())
     for project, folders in scope.projects.items():
         # The allowlist is the same for each of the folders
-        notes = sort_out(stored[repo_folder(project)], memory_place(folders[0]))
+        notes = sort_out(stored[repo_folder(project)], memory_place(folders[0]), nested=True)
         found = preview_project(home.claude_projects, notes, project, folders, last)
         previews.files.append((_Group(project, NOTES), found))
     for project, paths in scope.checkouts.items():

@@ -23,6 +23,8 @@ from memloft.files import is_a_link
 from memloft.index import has_own_text, rebuild
 from memloft.manifest import Entries, Entry, Manifest, Pair, home_pair
 from memloft.notes import (
+    IN_A_FILE,
+    IN_A_LINK,
     LINK,
     LOOK_ALIKE,
     RESTORING,
@@ -320,7 +322,28 @@ def plan(machine: Snapshot, repo: Snapshot, last: Entries) -> Plan:
         # an earlier sync was cut short doing that, a note here may be a new one, by someone who never saw the old one.
         lost, last = last.keys(), {}
     left_out = {**repo.left_out, **machine.left_out}
-    names = sorted((machine.notes.keys() | repo.notes.keys() | last.keys()) - left_out.keys())
+    blockers: dict[str, str] = {}
+
+    def add_blocker(name: str, why: str) -> None:
+        key = folded(name)
+        if key not in blockers or why == IN_A_LINK:
+            blockers[key] = why
+
+    for source in (repo.blockers, machine.blockers):
+        for name, why in source.items():
+            add_blocker(name, why)
+    for name in (*machine.notes, *repo.notes):
+        add_blocker(name, IN_A_FILE)
+    for name, why in left_out.items():
+        add_blocker(name, why)
+    names_without = machine.notes.keys() | repo.notes.keys() | last.keys()
+    for name in sorted(names_without):
+        if name in left_out:
+            continue
+        blocked = next((blockers[folded(folder)] for folder in folders_of(name) if folded(folder) in blockers), None)
+        if blocked is not None:
+            left_out[name] = blocked
+    names = sorted(names_without - left_out.keys())
     steps = {name: _step(name, machine, repo, last, left_out) for name in names}
     alike = look_alikes({name for step in steps.values() for name in step.entries})
     # One that is left out, such as a link, is in the way of another spelling too
@@ -382,7 +405,7 @@ def _once_done(plan: Plan, side: Side, snapshot: Snapshot) -> Snapshot:
                 notes[write.name] = write.after
             elif write.side is side:
                 notes.pop(write.name, None)
-    return Snapshot(notes, snapshot.left_out)
+    return Snapshot(notes, snapshot.left_out, blockers=snapshot.blockers)
 
 
 def waiting_conflicts(entries: Entries) -> set[str]:

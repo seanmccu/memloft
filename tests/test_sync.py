@@ -1,6 +1,7 @@
 import itertools
 import os
 import random
+import shutil
 from pathlib import Path
 
 import pytest
@@ -8,7 +9,7 @@ from conftest import crash_on_write, link
 
 from memloft import files
 from memloft.manifest import Entry, Manifest, Pair
-from memloft.notes import LINK, NOT_MD, read
+from memloft.notes import IN_A_FILE, IN_A_LINK, LINK, NOT_MD, read, repo_folder
 from memloft.sync import OWN_TEXT, Result, Side, apply, plan, sync_project
 from memloft.versions import conflict_name, digest
 
@@ -237,6 +238,84 @@ def test_a_conflict_in_a_folder_keeps_both_versions_in_that_folder(machine: Mach
     assert (machine.memory() / copy).read_bytes() == b"ours"
     assert (machine.stored / copy).read_bytes() == b"ours"
     assert machine.sync().writes == ()
+
+
+def test_a_link_folder_where_notes_are_leaves_both_sides_alone(machine: Machine, tmp_path: Path) -> None:
+    put(machine.memory(), "deeper/note.md", b"note")
+    machine.sync()
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    shutil.rmtree(machine.memory() / "deeper")
+    link(machine.memory() / "deeper", elsewhere)
+    result = machine.sync()
+    assert result.left_out == {"deeper": LINK, "deeper/note.md": IN_A_LINK}
+    assert (machine.stored / "deeper/note.md").read_bytes() == b"note"
+    assert not list(elsewhere.iterdir())
+
+
+def test_a_git_link_folder_leaves_the_machine_and_the_other_folder_alone(machine: Machine, tmp_path: Path) -> None:
+    put(machine.memory(), "deeper/note.md", b"one")
+    machine.sync()
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    shutil.rmtree(machine.stored / "deeper")
+    link(machine.stored / "deeper", elsewhere)
+    put(machine.memory(), "deeper/note.md", b"two")
+    links = {f"{repo_folder(PROJECT)}/deeper"}
+    manifest, result = sync_project(
+        machine.claude / "projects", machine.repo, PROJECT, machine.folders, machine.manifest, links
+    )
+    assert result.writes == ()
+    assert result.left_out == {"deeper": LINK, "deeper/note.md": IN_A_LINK}
+    assert (machine.memory() / "deeper/note.md").read_bytes() == b"two"
+    assert not list(elsewhere.iterdir())
+    assert manifest == machine.manifest
+
+
+def test_a_git_link_folder_only_in_the_records_leaves_the_machine_alone(machine: Machine) -> None:
+    put(machine.memory(), "deeper/note.md", b"one")
+    machine.sync()
+    put(machine.memory(), "deeper/note.md", b"two")
+    links = {f"{repo_folder(PROJECT)}/deeper"}
+    manifest, result = sync_project(
+        machine.claude / "projects", machine.repo, PROJECT, machine.folders, machine.manifest, links
+    )
+    assert result.writes == ()
+    assert result.left_out == {"deeper": LINK, "deeper/note.md": IN_A_LINK}
+    assert (machine.memory() / "deeper/note.md").read_bytes() == b"two"
+    assert (machine.stored / "deeper/note.md").read_bytes() == b"one"
+    assert manifest == machine.manifest
+
+
+def test_a_file_where_a_folder_is_needed_leaves_both_sides_alone(machine: Machine) -> None:
+    put(machine.memory(), "deeper/note.md", b"note")
+    machine.sync()
+    shutil.rmtree(machine.memory() / "deeper")
+    put(machine.memory(), "deeper", b"plain")
+    result = machine.sync()
+    assert result.left_out == {"deeper": NOT_MD, "deeper/note.md": IN_A_FILE}
+    assert (machine.stored / "deeper/note.md").read_bytes() == b"note"
+    assert (machine.memory() / "deeper").read_bytes() == b"plain"
+
+
+def test_a_file_in_the_repo_where_a_folder_is_needed_leaves_the_machine_note_alone(machine: Machine) -> None:
+    put(machine.memory(), "deeper/note.md", b"mine")
+    put(machine.stored, "deeper", b"plain")
+    result = machine.sync()
+    assert result.left_out == {"deeper": NOT_MD, "deeper/note.md": IN_A_FILE}
+    assert (machine.memory() / "deeper/note.md").read_bytes() == b"mine"
+    assert (machine.stored / "deeper").read_bytes() == b"plain"
+
+
+def test_a_folder_named_like_a_note_leaves_both_sides_alone(machine: Machine) -> None:
+    put(machine.memory(), "build.md", b"note")
+    machine.sync()
+    (machine.memory() / "build.md").unlink()
+    put(machine.memory() / "build.md", "note.md", b"nested")
+    result = machine.sync()
+    assert result.left_out == {"build.md": "not a regular file", "build.md/note.md": "not a regular file"}
+    assert (machine.stored / "build.md").read_bytes() == b"note"
+    assert (machine.memory() / "build.md/note.md").read_bytes() == b"nested"
 
 
 def test_a_memory_folder_that_is_a_link_is_left_alone(tmp_path: Path) -> None:

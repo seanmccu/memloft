@@ -20,6 +20,9 @@ REPOS = CLAUDE.repo_projects
 REPO_HOME = CLAUDE.repo_home
 
 LINK = "it is a link, so something else manages it"
+IN_A_LINK = "a folder it is in is a link, so something else manages it"
+IN_A_FILE = "a file has the name of a folder it is in"
+A_FOLDER = "a folder has the same name"
 NOT_MD = "its name doesn't end in .md"
 NOT_UTF8 = "its name isn't UTF-8"
 LOOK_ALIKE = "another file's name differs only in upper and lower case or in how accents are stored"
@@ -60,6 +63,8 @@ class Snapshot:
     left_out: Mapping[str, str] = field(default_factory=dict)  # names memloft won't sync, and why
     new: bool = False  # no notes and no index: nobody has used this folder yet
     restoring: bool = False  # a sync that was bringing its notes back was cut short
+    # Entries in the way of notes under them, and why those notes are left out
+    blockers: Mapping[str, str] = field(default_factory=dict)
 
 
 def project_folder(project: str) -> str:
@@ -159,14 +164,11 @@ def read(
     though they can look like files here. With nested, the files in folders inside it too, by their path in it.
 
     A note that can't be read is an error, since leaving it out would look like a deletion."""
+    if nested:
+        return _read_nested(folder, place, permits, links)
     try:
-        if nested:
-            from memloft.trees import walk
-
-            found: list[tuple[str, os.DirEntry[str]]] = list(walk(folder, folders=True))
-        else:
-            with os.scandir(folder) as entries:
-                found = [(entry.name, entry) for entry in sorted(entries, key=lambda entry: entry.name)]
+        with os.scandir(folder) as entries:
+            found = [(entry.name, entry) for entry in sorted(entries, key=lambda entry: entry.name)]
     except FileNotFoundError:
         return Snapshot({}, new=True)
     texts = {
@@ -179,24 +181,149 @@ def read(
     return replace(snapshot, restoring=RESTORING in names)
 
 
+def _read_nested(folder: Path, place: str, permits: Callable[[str], bool], links: Collection[str]) -> Snapshot:
+    from memloft.trees import walk
+
+    try:
+        found = list(walk(folder, folders=True))
+    except FileNotFoundError:
+        return Snapshot({}, new=True)
+    walked = {name: entry for name, entry in found}
+    linked = {folded(link) for link in links}
+    all_names = sorted(set(walked) | set(links))
+    kinds: dict[str, str] = {}
+    paths: dict[str, str] = {}
+    for name in all_names:
+        entry = walked.get(name)
+        if folded(name) in linked or entry is None:
+            kinds[name] = "link"
+        elif is_a_link(Path(entry.path)):
+            kinds[name] = "link"
+        elif entry.is_dir():
+            if permits(posixpath.join(place, name)):
+                kinds[name] = "folder"
+        elif entry.is_file(follow_symlinks=False):
+            kinds[name] = "file"
+            paths[name] = entry.path
+        else:
+            kinds[name] = "other"
+    blockers: dict[str, str] = {}
+    for name, kind in kinds.items():
+        key = folded(name)
+        current = blockers.get(key)
+        if current is None or _BLOCKER_PRIORITY[kind] < _BLOCKER_PRIORITY[current]:
+            blockers[key] = kind
+    texts: dict[str, bytes | None] = {}
+    for name, kind in kinds.items():
+        if kind != "file":
+            texts[name] = None
+            continue
+        in_the_way = any(folded(folder) in blockers for folder in folders_of(name))
+        if not in_the_way and permits(posixpath.join(place, name)):
+            texts[name] = Path(paths[name]).read_bytes()
+        else:
+            texts[name] = b""
+    present = any(permits(posixpath.join(place, name)) for name in all_names)
+    snapshot = sort_out(texts, place, permits, new=not present and INDEX not in all_names, kinds=kinds, nested=True)
+    return replace(snapshot, restoring=RESTORING in all_names)
+
+
+_BLOCKER_PRIORITY = {"link": 0, "file": 1, "folder": 2, "other": 2}
+
+
+def _descendant_reason(kind: str) -> str:
+    if kind == "link":
+        return IN_A_LINK
+    if kind == "file":
+        return IN_A_FILE
+    return "not a regular file"
+
+
+def _in_the_way(name: str, blockers: Mapping[str, str]) -> str | None:
+    for folder in folders_of(name):
+        why = blockers.get(folded(folder))
+        if why is not None:
+            return why
+    return None
+
+
 def sort_out(
-    texts: Mapping[str, bytes | None], place: str, permits: Callable[[str], bool] = allowed, *, new: bool = False
+    texts: Mapping[str, bytes | None],
+    place: str,
+    permits: Callable[[str], bool] = allowed,
+    *,
+    new: bool = False,
+    kinds: Mapping[str, str] | None = None,
+    nested: bool = False,
 ) -> Snapshot:
-    """Which of the files in a folder memloft syncs. None stands for something that isn't a regular file."""
+    """Which of the files in a folder memloft syncs. None stands for something that isn't a regular file. With nested,
+    entries not on the allowlist can be in the way of notes under them."""
     notes: dict[str, bytes] = {}
     left_out: dict[str, str] = {}
-    for name, text in texts.items():
-        if not permits(posixpath.join(place, name)):
-            continue
-        if text is None:
-            left_out[name] = "not a regular file"  # a link could lead to a file that isn't on the allowlist
-        elif not is_utf8(name):
-            left_out[name] = NOT_UTF8
-        elif not portable_path(name):
-            left_out[name] = "Windows doesn't allow this name"
+    if not nested:
+        for name, text in texts.items():
+            if not permits(posixpath.join(place, name)):
+                continue
+            if text is None:
+                left_out[name] = "not a regular file"  # a link could lead to a file that isn't on the allowlist
+            elif not is_utf8(name):
+                left_out[name] = NOT_UTF8
+            elif not portable_path(name):
+                left_out[name] = "Windows doesn't allow this name"
+            else:
+                notes[name] = text
+        return Snapshot(notes, left_out, new)
+    if kinds is None:
+        kinds = {name: "file" if text is not None else "link" for name, text in texts.items()}
+    blocker_kinds: dict[str, str] = {}
+    for name, kind in kinds.items():
+        key = folded(name)
+        current = blocker_kinds.get(key)
+        if current is None or _BLOCKER_PRIORITY[kind] < _BLOCKER_PRIORITY[current]:
+            blocker_kinds[key] = kind
+    blockers = {name: _descendant_reason(kind) for name, kind in kinds.items()}
+    blocker_reasons = {name: _descendant_reason(kind) for name, kind in blocker_kinds.items()}
+    for name in sorted(texts):
+        kind = kinds.get(name, "file" if texts[name] is not None else "link")
+        text = texts[name]
+        permitted = permits(posixpath.join(place, name))
+        skip = any(part.startswith(".") or LITTER.fullmatch(part) for part in name.split("/"))
+        if kind == "link":
+            reason = "not a regular file" if permitted else None if skip else LINK
+        elif kind in ("folder", "other"):
+            reason = None if skip and not permitted else "not a regular file"
+        elif kind == "file":
+            if permitted:
+                if not is_utf8(name):
+                    reason = NOT_UTF8
+                elif not portable_path(name):
+                    reason = "Windows doesn't allow this name"
+                else:
+                    reason = None
+            elif skip:
+                reason = None
+            elif not is_utf8(name):
+                reason = NOT_UTF8
+            elif not portable_path(name):
+                reason = "Windows doesn't allow this name"
+            elif not name.endswith(".md"):
+                reason = NOT_MD
+            else:
+                reason = None  # MEMORY.md, the index
         else:
-            notes[name] = text
-    return Snapshot(notes, left_out, new)
+            reason = None
+        in_the_way = _in_the_way(name, blocker_reasons)
+        if permitted:
+            if in_the_way is not None:
+                left_out[name] = in_the_way
+            elif reason is not None:
+                left_out[name] = reason
+            else:
+                assert text is not None
+                notes[name] = text
+        elif reason is not None:
+            left_out[name] = in_the_way or reason
+    return Snapshot(notes, left_out, new, blockers=blockers)
 
 
 def link_at(path: str, links: Iterable[str]) -> str | None:
