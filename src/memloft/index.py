@@ -35,7 +35,9 @@ def has_own_text(folder: Path) -> bool:
 def preview(folder: Path, before: Mapping[str, bytes], after: Mapping[str, bytes]) -> tuple[bytes | None, bytes | None]:
     """A folder's MEMORY.md now, and what rebuild would make it once the notes in before have become those in after."""
     old, notes = _read(folder)
-    return old, _wanted(old, {name: note for name, note in notes.items() if name not in before} | dict(after))
+    merged = {name: note for name, note in notes.items() if name not in before} | dict(after)
+    # Like _read: only notes directly in the folder get a line, not notes in folders inside it
+    return old, _wanted(old, {name: note for name, note in merged.items() if "/" not in name})
 
 
 def _read(folder: Path) -> tuple[bytes | None, dict[str, bytes]]:

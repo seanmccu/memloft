@@ -8,6 +8,7 @@ from memloft.allowlist import allowed
     "path",
     [
         "projects/C--Users-you-git-app/memory/build-steps.md",
+        "projects/app/memory/deeper/note.md",
         "CLAUDE.md",
         "CLAUDE.conflict-1f0c5a7e9b21.md",
         "skills/release/SKILL.md",
@@ -48,8 +49,8 @@ def test_what_is_synced_is_allowed(path: str) -> None:
         "projects/app/notes.md",
         "projects/app/memory/MEMORY.md",
         "projects/app/memory/memory.md",  # the index too, where upper and lower case are the same
+        "projects/app/memory/deeper/MEMORY.md",
         "projects/app/memory/notes.txt",
-        "projects/app/memory/deeper/note.md",
         "projects/../memory/note.md",
         "something-new/app/memory/note.md",
         "",

@@ -168,7 +168,7 @@ If something doesn't work, see [troubleshooting.md](https://github.com/seanmccu/
 
 | Synced | Where it is |
 |---|---|
-| each project's notes, which Claude Code writes | `~/.claude/projects/<folder>/memory/*.md` |
+| each project's notes, which Claude Code writes | the `.md` files in `~/.claude/projects/<folder>/memory/` and in folders inside it, at any depth |
 | your instructions for one project, unless they are committed there | `CLAUDE.local.md` in each checkout |
 | your instructions for every project | `~/.claude/CLAUDE.md` |
 | your rules | the `.md` files in `~/.claude/rules` |

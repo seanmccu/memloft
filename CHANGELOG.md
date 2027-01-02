@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Features
+  - Notes in folders inside a project's `memory` folder now sync too, at any depth, and `memloft status` reports what in them can't be synced ([#222](https://github.com/seanmccu/memloft/pull/222))
 - Bugfixes
   - A memory folder that two projects' checkouts share, such as one named after `my-app` and `my_app`, is left alone instead of moving between the projects ([#217](https://github.com/seanmccu/memloft/pull/217))
   - `memloft consolidate` can settle a second version whose first was deleted, for rules, skills, `CLAUDE.local.md` and Copilot CLI's files ([#214](https://github.com/seanmccu/memloft/pull/214))

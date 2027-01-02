@@ -19,7 +19,10 @@ def test_only_notes_are_gathered_with_linux_line_endings(tmp_path: Path) -> None
     write(tmp_path, "app", "session.jsonl", b"{}")
     write(tmp_path, "unplaced", "memory/private.md", b"stays here")
     notes = gather(tmp_path, {"github.com/you/app": ["app"], "github.com/you/new": ["no-memory-yet"]})
-    assert notes.files == {"claude-code/repos/github.com/you/app/memory/build.md": b"line\nline\n\xff"}
+    assert notes.files == {
+        "claude-code/repos/github.com/you/app/memory/build.md": b"line\nline\n\xff",
+        "claude-code/repos/github.com/you/app/memory/sub/deep.md": b"deep",
+    }
     assert notes.projects == 1
 
 
@@ -38,13 +41,18 @@ def test_two_checkouts_share_one_project(tmp_path: Path) -> None:
 
 def test_a_link_is_not_followed(tmp_path: Path) -> None:
     write(tmp_path, "app", "memory/build.md", b"build")
-    (tmp_path / "credentials").write_bytes(b"secret")
+    write(tmp_path, "app", "memory/sub/nested.md", b"nested")
+    write(tmp_path, "credentials", "nested.md", b"secret")
     try:
-        (tmp_path / "app/memory/link.md").symlink_to(tmp_path / "credentials")
+        (tmp_path / "app/memory/link.md").symlink_to(tmp_path / "credentials" / "nested.md")
+        (tmp_path / "app/memory/sub/outside").symlink_to(tmp_path / "credentials")
     except OSError:
         pytest.skip("this user can't make symbolic links")
     notes = gather(tmp_path, {"host/app": ["app"]})
-    assert list(notes.files) == ["claude-code/repos/host/app/memory/build.md"]
+    assert list(notes.files) == [
+        "claude-code/repos/host/app/memory/build.md",
+        "claude-code/repos/host/app/memory/sub/nested.md",
+    ]
 
 
 def test_names_that_look_alike_in_two_checkouts_are_left_out(tmp_path: Path) -> None:

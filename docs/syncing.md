@@ -53,16 +53,17 @@ machine or on several, whether they use HTTPS or SSH. Worktrees share their main
 
 ## Notes
 
-**Only notes are synced and backed up:** the `.md` files directly in a project's `memory` folder. These stay on their
-machine, and `status` names them:
+**Only notes are synced and backed up:** the `.md` files in a project's `memory` folder, also in folders inside it, at
+any depth. These stay on their machine, and `status` names them:
 
-- files in a folder inside the `memory` folder;
-- files of another kind than `.md`;
+- files of another kind than `.md`, in a folder inside it too;
+- links, and names Windows can't have;
 - text that is only in `MEMORY.md`, and not in a note;
 - a `memory` folder that is a link.
 
-`MEMORY.md` lists the notes, and Claude Code loads it into every session. memloft writes that list again from each
-note's own name and description, so what Claude wrote only in such a line is lost.
+`MEMORY.md` lists the notes directly in the folder, and Claude Code loads it into every session. memloft writes that
+list again from each note's own name and description, so what Claude wrote only in such a line is lost. A note in a
+folder inside the memory folder gets no line.
 
 ### A note that is true on one machine only
 
@@ -165,7 +166,7 @@ Until it is settled, each agent works with what it finds:
 
 | File | While the conflict waits |
 |---|---|
-| a note | both versions are in the project's `MEMORY.md` |
+| a note | both versions are next to each other in its folder, and in the project's `MEMORY.md` if it is directly in the memory folder |
 | a rule | Claude Code loads both versions, since it loads every `.md` file in the folder |
 | `CLAUDE.md`, `CLAUDE.local.md`, a skill | Claude Code uses only the one with the normal name |
 | any of Copilot CLI's files | Copilot CLI uses only the one with the normal name |

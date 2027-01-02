@@ -14,7 +14,7 @@ from memloft import log
 from memloft.agents import CLAUDE, COPILOT, FOLDERS, SHARED
 from memloft.allowlist import allowed
 from memloft.frontmatter import body, fields
-from memloft.notes import REPO_HOME, REPOS, is_own_file, look_alikes, memory_place, portable, repo_folder
+from memloft.notes import REPO_HOME, REPOS, is_own_file, look_alikes, memory_place, portable_path
 from memloft.personal import LOCAL
 from memloft.rules import RULES
 from memloft.skills import SKILLS
@@ -134,13 +134,14 @@ def project_of(path: str) -> str | None:
             if not ("/" in inside or is_own_file(home, inside)) or not allowed(inside, home):
                 return None
             return OWN[home, inside.startswith(f"{SKILLS.name}/")][0]
-    folder, name = posixpath.split(path)
-    if not folder.startswith(f"{REPOS}/"):
+    if not path.startswith(f"{REPOS}/"):
         return None
     if _is_local(path):
-        return folder.removeprefix(f"{REPOS}/")
-    project = folder.removeprefix(f"{REPOS}/").removesuffix("/memory")
-    return project if folder == repo_folder(project) and allowed(f"{memory_place('any')}/{name}") else None
+        return posixpath.dirname(path).removeprefix(f"{REPOS}/")
+    project, memory, name = path.removeprefix(f"{REPOS}/").rpartition("/memory/")
+    if not memory or not project or not allowed(f"{memory_place('any')}/{name}"):
+        return None
+    return project
 
 
 def find_tasks(files: Files, kept: Collection[str] = ()) -> list[Task]:
@@ -371,7 +372,7 @@ def _problem(path: str, content: str | None, files: Files, shown: Collection[str
             "a new file has to be a note of a project in the memory repo, or the first version of a second version "
             "shown"
         )
-    return None if portable(posixpath.basename(path)) else "Windows doesn't allow this name"
+    return None if portable_path(path) else "Windows doesn't allow this name"
 
 
 def _is_first_version(path: str, shown: Collection[str]) -> bool:
